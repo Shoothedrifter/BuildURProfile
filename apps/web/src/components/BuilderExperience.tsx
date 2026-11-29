@@ -149,7 +149,7 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
   const content = <>
     <h2 id="avatar-heading">个人头像</h2>
     <p>{pixel
-      ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片保留 1 天，候选头像保留 7 天，仅用于当前编辑预览，分享和导出使用默认角色。"
+      ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
       : direct
         ? "照片可选。上传后存储于私有资产区，并在作品集中直接展示原图；不发送给图像生成供应商，保存作品时嵌入页面。"
         : "照片可选；此处不展示原图，生成后再查看与模板匹配的头像。"}</p>
@@ -670,11 +670,11 @@ export function BuilderExperience(props: BuilderExperienceProps) {
               <ProofButton ref={publishButton} variant="primary" disabled={exporting}
                 onClick={() => props.onRequestDelivery("share")}>发布并获取链接 →</ProofButton>
             </div>
-            {pixelResult && <p className="proof-note">分享和导出将使用默认角色。</p>}
+            {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
             {previewError && <p className="proof-inline-error" role="alert">{previewError}</p>}
           </> : <>
             <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
-            {pixelResult && <p className="proof-note">分享和导出将使用默认角色。</p>}
+            {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>
               <p>拿到链接的人可以查看你选择公开的资料。分享链接有有效期，也可以提前撤销。</p>

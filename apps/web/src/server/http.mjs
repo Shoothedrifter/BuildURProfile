@@ -209,15 +209,17 @@ export function createRequestHandler({ db, service, generationService = null, re
             await service.revokeShare(sessionId, id, parts[4]); sendJson(res, 200, { ok: true }); return;
           }
           if (parts[3] === "export" && req.method === "POST") {
-            const download = await service.issueDownload(sessionId, id);
-            sendJson(res, 200, { ...download, url: `/api/downloads/${download.token}` }); return;
+            const pixelAvatarAssetId = url.searchParams.get("pixelAvatarAssetId");
+            const download = await service.issueDownload(sessionId, id, { pixelAvatarAssetId });
+            const query = download.pixelAvatarAssetId ? `?pixelAvatarAssetId=${encodeURIComponent(download.pixelAvatarAssetId)}` : "";
+            sendJson(res, 200, { ...download, url: `/api/downloads/${download.token}${query}` }); return;
           }
           if (parts[3] === "orders" && req.method === "GET") {
             sendJson(res, 200, await service.orderHistory(sessionId, id)); return;
           }
         }
         if (parts[1] === "downloads" && parts[2] && req.method === "GET") {
-          const download = await service.getDownload(sessionId, parts[2]);
+          const download = await service.getDownload(sessionId, parts[2], { pixelAvatarAssetId: url.searchParams.get("pixelAvatarAssetId") });
           const format = url.searchParams.get("format") ?? "html";
           if (format !== "html") throw new ServiceError(400, "导出格式无效。");
           let file;

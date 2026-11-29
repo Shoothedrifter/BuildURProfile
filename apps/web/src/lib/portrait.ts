@@ -1,6 +1,36 @@
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 350 * 1024;
 
+/** Decode the generated portrait before revealing the complete portfolio. */
+export async function preloadPortraitImage(src: string, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const image = new Image();
+    let settled = false;
+    const finish = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      image.onload = image.onerror = null;
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error); else resolve();
+    };
+    const abort = () => {
+      image.removeAttribute("src");
+      finish(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    image.onload = async () => {
+      try {
+        if (image.decode) await image.decode();
+        signal.throwIfAborted();
+        finish();
+      } catch { finish(new Error("个性化头像加载失败，请重新生成。")); }
+    };
+    image.onerror = () => finish(new Error("个性化头像加载失败，请重新生成。"));
+    signal.addEventListener("abort", abort, { once: true });
+    image.src = src;
+  });
+}
+
 export async function preparePortrait(file: File): Promise<string> {
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > MAX_FILE_BYTES) {
     throw new Error("请选择 10 MiB 以内的 PNG、JPEG 或 WebP 单人照片。");

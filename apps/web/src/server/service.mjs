@@ -36,8 +36,26 @@ async function publicProject(project, db, time) {
     pendingAmountFen: pending?.amount_fen ?? null };
 }
 export function createPaymentService(db, { gateway, paymentConfig, configurationError = null, now = () => Date.now(),
-  readHeroPhotoAsset = null }) {
+  readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
   const media=createResumeMediaStore({db,now});
+  // 仅将本人已完成的原创 v10 像素资产叠加到本次导出，不写入项目或分享快照。
+  async function embedPixelAvatar(sessionId, config, assetId) {
+    if (assetId == null) return config;
+    const unavailable = () => new ServiceError(400, "个人像素头像不可用或已过期，请重新生成后导出。");
+    if (config.templateId !== "pixel-world-v1" || !readPixelAvatarAsset ||
+        typeof assetId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(assetId)) throw unavailable();
+    const asset = await db.prepare(`SELECT a.id FROM avatar_assets a JOIN generations g ON g.output_asset_id=a.id
+      WHERE a.id=? AND a.owner_session_id=? AND g.owner_session_id=? AND a.kind='hero' AND a.expires_at>?
+      AND g.status='SUCCEEDED' AND g.style_id='pixel-halfbody-v1' AND g.workflow_version='python-agent-v10'`)
+      .get(assetId, sessionId, sessionId, now());
+    if (!asset) throw unavailable();
+    let image;
+    try { image = await readPixelAvatarAsset(sessionId, assetId); }
+    catch (error) { if (error instanceof ServiceError && error.status === 404) throw unavailable(); throw error; }
+    if (!["image/png", "image/webp"].includes(image.mime)) throw unavailable();
+    return { ...config, heroArtwork: { assetUrl: `data:${image.mime};base64,${image.bytes.toString("base64")}`,
+      styleId: "pixel-halfbody-v1", alt: "个人像素头像" } };
+  }
   // 保存时把暖调马卡龙的直出照片从会话内预览 URL 内嵌为 data URL（服务端权威，镜像 heroArtwork 的内嵌约束）。
   async function embedHeroPhoto(sessionId, config) {
     if (!config?.heroPhoto) return config;
@@ -296,9 +314,11 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
       await media.pruneProject(projectId);
     });
   }
-  async function issueDownload(sessionId, projectId) {
+  async function issueDownload(sessionId, projectId, { pixelAvatarAssetId } = {}) {
     const project = await ownedProject(db, sessionId, projectId);
-    assertDeliverableConfig(JSON.parse(project.config_json));
+    const config = JSON.parse(project.config_json);
+    assertDeliverableConfig(config);
+    await embedPixelAvatar(sessionId, config, pixelAvatarAssetId);
     const value = token(), expiry = now() + DOWNLOAD_TTL;
     await db.prepare("INSERT INTO downloads(token,project_id,revision,expires_at) VALUES(?,?,?,?)")
       .run(value, projectId, project.revision, expiry);
@@ -307,13 +327,15 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
         status=CASE WHEN deliveries.status='DELIVERED' THEN 'DELIVERED' ELSE 'PENDING' END,
         error=NULL`)
       .run(projectId);
-    return { token: value, expiresAt: expiry };
+    return { token: value, expiresAt: expiry, ...(pixelAvatarAssetId != null ? { pixelAvatarAssetId } : {}) };
   }
-  async function getDownload(sessionId, value) {
+  async function getDownload(sessionId, value, { pixelAvatarAssetId } = {}) {
     const record = await db.prepare("SELECT downloads.*,projects.config_json,projects.owner_session_id,projects.deleted_at FROM downloads JOIN projects ON projects.id=downloads.project_id WHERE downloads.token=?").get(value);
     if (!record || record.owner_session_id !== sessionId || record.deleted_at != null || record.expires_at <= now()) notFound();
-    const config = JSON.parse(record.config_json);
+    let config = JSON.parse(record.config_json);
     assertDeliverableConfig(config);
+    config = await embedPixelAvatar(sessionId, config, pixelAvatarAssetId);
+    assertDeliverableConfig(config, { pixelAvatarExport: true });
     return { projectId: record.project_id, config };
   }
   async function markDownload(projectId, value) {

@@ -20,7 +20,7 @@ import { parseResumePages, toResumeContent, validateResumeDraft } from "./lib/re
 import { githubPagesApi, paymentApi, submitAlipayForm } from "./lib/paymentApi";
 import { toPublishedConfig } from "./lib/publication";
 import { generationApi } from "./lib/generationApi";
-import { preparePortrait } from "./lib/portrait";
+import { preparePortrait, preloadPortraitImage } from "./lib/portrait";
 import { createDefaultSkillRegistry } from "../../../packages/skills/src/registry";
 import { TEMPLATE_PORTRAIT_POLICIES } from "../../../packages/skills/src/avatar-catalog";
 import { resumeApi } from "./lib/resumeApi";
@@ -107,7 +107,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     return () => { active = false; pixelAvatarRequest.current?.abort(); };
   }, []);
   useEffect(() => {
-    if (phase !== "result") {
+    if (phase !== "result" && phase !== "delivery") {
       pixelAvatarRequest.current?.abort();
       setPixelArtwork(null);
     }
@@ -509,12 +509,14 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     const content = confirmation.content;
-    const sourcePhoto = portrait ? photoDataRef.current : null;
+    const pixelPhoto = selectedTemplate === "pixel-world-v1" && pixelAvatarEnabled ? photoDataUrl : null;
+    const sourcePhoto = portrait || pixelPhoto ? photoDataRef.current : null;
     const version = ++generationVersion.current;
     void generationApi.cancelSavedGeneration();
     setGeneratingAvatar(true);
     setError("");
     setProgress(portrait ? "正在上传肖像，准备 Agent 工作流…" : "正在提交 Agent 工作流…");
+    let avatarController: AbortController | null = null;
     try {
       const result = await generationApi.generatePortfolio(agentDraft
         ? { resumeId: agentDraft.resumeId, revision: agentDraft.revision, role, templateId: selectedTemplate }
@@ -525,18 +527,28 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         });
       if (version !== generationVersion.current || (sourcePhoto && sourcePhoto !== photoDataRef.current)) return;
       if (!isRenderableConfig(result.config)) throw new Error("生成任务返回的作品配置不完整，请重试。");
+      let artwork: NonNullable<DesignConfig["heroArtwork"]> | null = null;
+      if (pixelPhoto) {
+        pixelAvatarRequest.current?.abort();
+        avatarController = new AbortController();
+        pixelAvatarRequest.current = avatarController;
+        setProgress("正在生成你的个性化像素 IP，完成后将一起展示作品集…");
+        artwork = await generationApi.generatePixelAvatar(pixelPhoto, result.config, avatarController.signal);
+        if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
+        await preloadPortraitImage(artwork.assetUrl, avatarController.signal);
+        if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
+      }
       if (result.projectId) { setProjectId(result.projectId); setProjectPaid(result.projectPaid ?? false); }
       setResultResumeId(result.projectId ? result.resumeId ?? null : result.resumeId ?? agentDraft?.resumeId ?? null);
       void paymentApi.projects().then(setProjects).catch(()=>{});
       showResult({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
         ...(result.heroPhoto ? { heroPhoto: result.heroPhoto } : {}) } as DesignConfig);
-      if (selectedTemplate === "pixel-world-v1" && pixelAvatarEnabled && photoDataUrl) {
-        await runAvatarGeneration(result.config, true);
-      }
+      if (artwork) setPixelArtwork(artwork);
     } catch (cause) {
-      if (version !== generationVersion.current) return;
+      if (version !== generationVersion.current || avatarController?.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "作品生成失败，请重试。");
     } finally {
+      if (avatarController && pixelAvatarRequest.current === avatarController) pixelAvatarRequest.current = null;
       if (version === generationVersion.current) {
         setProgress("");
         setGeneratingAvatar(false);
@@ -603,7 +615,12 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setShareSnapshot(JSON.stringify(config));
       await syncShares(id);
     } else {
-      const download = await paymentApi.export(id);
+      let pixelAvatarAssetId: string | undefined;
+      if ("templateId" in config && config.templateId === "pixel-world-v1" && pixelArtwork) {
+        pixelAvatarAssetId = /^\/api\/hero-assets\/([a-f0-9-]{36})$/i.exec(pixelArtwork.assetUrl)?.[1];
+        if (!pixelAvatarAssetId) throw new Error("个人像素头像无法导出，请重新生成后重试。");
+      }
+      const download = pixelAvatarAssetId ? await paymentApi.export(id, pixelAvatarAssetId) : await paymentApi.export(id);
       const response = await fetch(download.url, { credentials: "same-origin" });
       if (!response.ok) throw new Error("导出文件生成失败，请重试。");
       const url = URL.createObjectURL(await response.blob());

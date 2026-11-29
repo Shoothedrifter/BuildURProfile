@@ -42,7 +42,8 @@ export const paymentApi = {
   publish: (id: string) => request<PublishedShare>(`/api/projects/${encodeURIComponent(id)}/publish`, "POST"),
   shares: (id: string) => request<Array<{ token: string; expires_at: number }>>(`/api/projects/${encodeURIComponent(id)}/shares`),
   revoke: (id: string, token: string) => request<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/shares/${encodeURIComponent(token)}`, "DELETE"),
-  export: (id: string) => request<{ url: string; expiresAt: number }>(`/api/projects/${encodeURIComponent(id)}/export`, "POST"),
+  export: (id: string, pixelAvatarAssetId?: string) => request<{ url: string; expiresAt: number }>(
+    `/api/projects/${encodeURIComponent(id)}/export${pixelAvatarAssetId ? `?pixelAvatarAssetId=${encodeURIComponent(pixelAvatarAssetId)}` : ""}`, "POST"),
   readShare: (token: string) => request<{ config: DesignConfig; expiresAt: number }>(`/api/shares/${encodeURIComponent(token)}`)
 };
 

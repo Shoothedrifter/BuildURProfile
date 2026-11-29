@@ -9,7 +9,8 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
   const interactionRef = useRef<HTMLElement>(null);
   const [failedPortrait, setFailedPortrait] = useState<string | null>(null);
   const portrait = artwork?.assetUrl;
-  const showPortrait = portrait && /^\/api\/hero-assets\/[a-f0-9-]{36}$/i.test(portrait) && failedPortrait !== portrait;
+  const showPortrait = portrait && (/^\/api\/hero-assets\/[a-f0-9-]{36}$/i.test(portrait) ||
+    /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(portrait)) && failedPortrait !== portrait;
   return <section ref={interactionRef} id="top" data-pixel-chapter="top" className="pixel-hero pixel-width">
     <div className="pixel-hero-copy">
       {role && <p className="pixel-role">{role}</p>}

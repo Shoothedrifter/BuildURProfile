@@ -44,7 +44,7 @@ test("concurrent checkout reuses one pending order and a server price snapshot",
   assert.equal((await db.prepare("SELECT amount_fen FROM orders").get()).amount_fen, 199);
 });
 
-test("a v10 Pixel World candidate cannot be persisted or delivered", async t => {
+test("an owned v10 pixel IP can be exported while project persistence and hosted sharing stay default", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-delivery-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
   const base = pixelConfig();
@@ -75,6 +75,30 @@ test("a v10 Pixel World candidate cannot be persisted or delivered", async t => 
   const art = readFileSync("apps/web/public/pixel-world-base.svg").toString("base64");
   assert.ok(html.includes(`data:image/svg+xml;base64,${art}`));
   assert.ok(!html.includes(assetId));
+  const exporter = createPaymentService(db, { gateway, paymentConfig: merchant, now: () => time,
+    readPixelAvatarAsset: (sessionId, assetId) => generation.readArtworkAsset(sessionId, assetId) });
+  const options = { pixelAvatarAssetId: assetId };
+  const personalized = await exporter.issueDownload("owner", id, options);
+  const exported = (await exporter.getDownload("owner", personalized.token, options)).config;
+  assert.equal(exported.heroArtwork?.assetUrl, `data:image/png;base64,${image}`);
+  const personalHtml = buildStaticHtml(exported, "", "");
+  assert.ok(personalHtml.includes(`data:image/png;base64,${image}`));
+  assert.ok(!personalHtml.includes(`data:image/svg+xml;base64,${art}`));
+  assert.ok(!personalHtml.includes(`/api/hero-assets/${assetId}`));
+  assert.deepEqual((await service.readShare(share.token)).config, unchanged);
+  const otherProject = await service.createProject("other", base);
+  await assert.rejects(() => exporter.issueDownload("other", otherProject.id, options), { status: 400 });
+  await assert.rejects(() => exporter.getDownload("other", personalized.token, options), { status: 404 });
+  await assert.rejects(() => exporter.issueDownload("owner", id, {pixelAvatarAssetId:"invalid"}), { status: 400 });
+  for (const [field, value, restore] of [["workflow_version", "python-agent-v9", "python-agent-v10"],
+    ["style_id", "wibi-v1", "pixel-halfbody-v1"], ["status", "FAILED", "SUCCEEDED"]]) {
+    await db.prepare(`UPDATE generations SET ${field}=? WHERE id=?`).run(value, task.id);
+    await assert.rejects(() => exporter.issueDownload("owner", id, options), { status: 400 });
+    await assert.rejects(() => exporter.getDownload("owner", personalized.token, options), { status: 400 });
+    await db.prepare(`UPDATE generations SET ${field}=? WHERE id=?`).run(restore, task.id);
+  }
+  await db.prepare("UPDATE avatar_assets SET expires_at=? WHERE id=?").run(time, assetId);
+  await assert.rejects(() => exporter.getDownload("owner", personalized.token, options), { status: 400 });
   await db.prepare("UPDATE projects SET config_json=? WHERE id=?").run(JSON.stringify(withPortrait), id);
   await assert.rejects(async () => await service.publish("owner", id), { status: 400 });
   await assert.rejects(async () => await service.issueDownload("owner", id), { status: 400 });
@@ -94,6 +118,46 @@ test("Pixel World default art is exportable for free and sharing requires entitl
   await service.notify(paidNotice(await service.checkout("owner", id, "share")));
   const share = await service.publish("owner", id);
   assert.deepEqual((await service.readShare(share.token)).config.content.resume, base.content.resume);
+});
+
+test("personal pixel HTML routes preserve the avatar selection and enforce CSRF and session ownership", async t => {
+  const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-http-"));
+  t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const exporter = createPaymentService(db, { gateway, paymentConfig: merchant, now: () => time,
+    readPixelAvatarAsset: (sessionId, assetId) => generation.readArtworkAsset(sessionId, assetId) });
+  const server = createPaymentHttpServer({db, service: exporter, paymentConfig: merchant,
+    secret: Buffer.alloc(32, 3), htmlBuilder: config => buildStaticHtml(config, "", "")});
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const session = await fetch(`${origin}/api/session`);
+  const cookie = session.headers.get("set-cookie").split(";")[0], {csrfToken} = await session.json();
+  const owner = cookie.split("=")[1].split(".")[0], base = pixelConfig();
+  const project = await exporter.createProject(owner, base);
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
+  const photo = await generation.savePortrait(owner, `data:image/png;base64,${image}`);
+  const task = await generation.enqueue(owner, {config: base, portraitAssetId: photo.id, idempotencyKey: "http-personal"});
+  const lease = await generation.leaseNext({supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true});
+  const assetId = await generation.storeOutput(task.id, {bytes: Buffer.from(image, "base64"), mime:"image/png"}, lease.lease_token);
+  await generation.complete(task.id, {config:base, leaseToken:lease.lease_token});
+  const path = `/api/projects/${project.id}/export?pixelAvatarAssetId=${assetId}`;
+  assert.equal((await fetch(`${origin}${path}`, {method:"POST", headers:{cookie}})).status, 403);
+  const issued = await fetch(`${origin}${path}`, {method:"POST", headers:{cookie, "x-csrf-token":csrfToken}});
+  assert.equal(issued.status, 200);
+  const {url} = await issued.json();
+  assert.equal(new URL(url, origin).searchParams.get("pixelAvatarAssetId"), assetId);
+  const downloaded = await fetch(`${origin}${url}`, {headers:{cookie}});
+  assert.equal(downloaded.status, 200);
+  const html = await downloaded.text();
+  assert.ok(html.includes(`data:image/png;base64,${image}`));
+  assert.ok(!html.includes(`/api/hero-assets/${assetId}`));
+  assert.equal((await fetch(`${origin}${url}`)).status, 401);
+  const otherSession = await fetch(`${origin}/api/session`);
+  const otherCookie = otherSession.headers.get("set-cookie").split(";")[0];
+  assert.equal((await fetch(`${origin}${url}`, {headers:{cookie:otherCookie}})).status, 404);
+  assert.equal((await fetch(`${origin}${url.replace(assetId, photo.id)}`, {headers:{cookie}})).status, 400);
+  assert.equal((await exporter.getProject(owner, project.id)).config.heroArtwork, undefined);
 });
 
 test("warm macaron hero photo stays embedded in share and export after the portrait expires", async t => {

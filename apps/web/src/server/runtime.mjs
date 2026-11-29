@@ -88,6 +88,7 @@ async function createRuntime() {
   const generationService = createGenerationService({ db, assetRoot, allowPortraits: avatarDemoEnabled });
   // 项目保存时把直出照片内嵌为 data URL，需要读到私有资产区里的本人照片。
   const service = createPaymentService(db, { gateway, paymentConfig: config, configurationError,
+    readPixelAvatarAsset: (sessionId, id) => generationService.readArtworkAsset(sessionId, id),
     readHeroPhotoAsset: (sessionId, id) => generationService.readAsset(sessionId, id, "portrait") });
   const resumeRepository = createResumeRepository({db, root: process.env.RESUME_FILE_ROOT || join(repoRoot, "data/resume-files")});
   const cleanups = [resumeRepository.cleanup, generationService.cleanupResumeMedia, generationService.purgeExpired];

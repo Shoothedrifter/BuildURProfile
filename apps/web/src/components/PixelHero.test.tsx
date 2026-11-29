@@ -18,3 +18,11 @@ it("uses the gaze layer for personal portraits and retains a default fallback", 
   expect(view.container.querySelector("canvas.pixel-gaze-overlay")).toBeInTheDocument();
   expect(screen.getByRole("img",{name:"个人像素头像"})).toBeInTheDocument();
 });
+
+it("displays the embedded personal portrait in an offline HTML export", () => {
+  const src = "data:image/png;base64,iVBORw0KGgo=";
+  render(<PixelHero name="合成用户" role="" intro="" defaultPortraitUrl="data:image/svg+xml,test"
+    artwork={{assetUrl:src,styleId:"pixel-halfbody-v1",alt:"个人像素头像"}} />);
+  expect(screen.getByRole("img", {name:"个人像素头像"})).toHaveAttribute("src", src);
+  expect(screen.queryByRole("img", {name:"像素世界风默认角色"})).toBeNull();
+});

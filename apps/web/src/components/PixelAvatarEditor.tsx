@@ -74,7 +74,7 @@ export function PixelAvatarEditor({ config, applied, onApply }: {
   if (!enabled) return null;
   return <section className="proof-pixel-avatar" aria-labelledby="pixel-avatar-heading">
     <h2 id="pixel-avatar-heading">个人像素头像</h2>
-    <p>点击「识别照片特征」后，照片会发送给 Cloudflare Workers AI，用于识别发型、发色、镜框和可见的头颈配饰。当前可应用短发、齐肩发、长发、单马尾、双马尾、不同刘海造型、暖棕和粉色等发色，以及镜框。原照片在本机保留 1 天，候选头像保留 7 天。选用的头像仅用于当前编辑预览，分享和导出使用默认角色。</p>
+    <p>点击「识别照片特征」后，照片会发送给 Cloudflare Workers AI，用于识别发型、发色、镜框和可见的头颈配饰。当前可应用短发、齐肩发、长发、单马尾、双马尾、不同刘海造型、暖棕和粉色等发色，以及镜框。原照片在本机保留 1 天，候选头像保留 7 天。选用的头像可用于当前编辑预览和 HTML 导出，正式分享使用默认角色。</p>
     <label className="proof-avatar-upload"><strong>{photo ? "重新选择照片" : "选择照片"}</strong>
       <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择个人像素头像照片" onChange={choosePhoto} />
     </label>

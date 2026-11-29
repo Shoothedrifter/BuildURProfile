@@ -4,10 +4,13 @@ export class ServiceError extends Error {
   constructor(status, message) { super(message); this.name = "ServiceError"; this.status = status; }
 }
 
-export function assertDeliverableConfig(config) {
+export function assertDeliverableConfig(config, { pixelAvatarExport = false } = {}) {
   if (config?.heroArtwork != null &&
       (config.templateId === "pixel-world-v1" || config.heroArtwork.styleId === "pixel-halfbody-v1")) {
-    throw new ServiceError(400, "个人像素头像仅用于本机预览。请使用默认角色交付作品。");
+    if (pixelAvatarExport && config.templateId === "pixel-world-v1" &&
+        config.heroArtwork.styleId === "pixel-halfbody-v1" && !config.heroArtwork.cutoutAssetUrl &&
+        /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(config.heroArtwork.assetUrl ?? "")) return;
+    throw new ServiceError(400, "个人像素头像请通过专用 HTML 导出入口交付；正式分享使用默认角色。");
   }
 }
 

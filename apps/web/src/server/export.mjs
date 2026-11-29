@@ -33,7 +33,7 @@ function exportAssets() {
 }
 
 export function buildStaticHtml(config, javascript, css, mediaReader, fontSubset = null) {
-  assertDeliverableConfig(config);
+  assertDeliverableConfig(config, { pixelAvatarExport: true });
   if (javascript === undefined || css === undefined) {
     const assets = exportAssets();
     javascript ??= assets.javascript;
