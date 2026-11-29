@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import type { TemplateId } from "../../../../packages/contracts/src/config";
 import { demoTemplates } from "../demo/showcaseDemo";
-import { DemoWorkbench } from "./DemoWorkbench";
 import "./LaunchPage.css";
 
 type LaunchPageProps = {
@@ -15,17 +14,70 @@ type LaunchPageProps = {
 };
 
 const navigation = [
-  { target: "write", label: "了解功能" },
+  { target: "features", label: "了解功能" },
   { target: "design", label: "作品集样例" },
-  { target: "editor", label: "预览与编辑" }
+  { target: "tips", label: "温馨提示" }
 ] as const;
 
 const fragments = ["产品体验设计师", "城市通勤服务", "用户研究", "交互原型", "让复杂变简单", "Figma / Design", "项目经历", "你的下一种可能"];
-const original = "负责通勤产品的用户研究和页面设计。";
-const suggestion = "通过站点访谈与换乘任务测试，梳理通勤信息层级，完成路线比较交互原型。";
+
+// 文案照设计稿功能区
+const features = [
+  { title: "AI智能解析", description: "智能识别基本信息、教育背景、实习经历、项目经历、校园经历等模块。" },
+  { title: "模块化补充", description: "每段经历单独成条，可补充作品集链接、文字说明、相应图片，让经历更加生动。" },
+  { title: "挑选网站风格", description: "根据内容类型和个人偏好选择网页风格，让版式服务于你的表达。" },
+  { title: "一键发布", description: "预览后可自由编辑，一键发布生成专属链接，随时分享给身边的人，手机和桌面轻松浏览。" }
+];
+
+// 四步流程文案照设计稿 .process-timeline
+const steps = ["上传 PDF", "确认内容", "选择风格", "预览发布"];
+
+// 文案照设计稿温馨提示区；第 3 条与当前服务端保存 30 天的策略不符，产品确认前照抄设计稿原文
+const tips = [
+  { title: "免费试用", description: "新用户可以免费试用一次，对作品不满意不收费。" },
+  { title: "按次购买", description: "一键发布生成专属网站链接算一次，按次购买即可。" },
+  { title: "数据安全", description: "用户的简历只保存在用户的浏览器中，我们的服务器不进行保存，平台在使用过程中不会泄露个人信息。" }
+];
 
 function clamp(value: number, min = 0, max = 1) {
   return Math.max(min, Math.min(max, value));
+}
+
+function FeatureOverview() {
+  const cards = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    const list = cards.current;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: no-preference)");
+    if (!list || !motion?.matches || !("IntersectionObserver" in window)) return;
+    const items = Array.from(list.children) as HTMLElement[];
+    // 设计稿：首张卡进入视口 20% 后逐张入场，只播一次
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      if (!motion.matches) return;
+      items.forEach((item, index) => item.animate(
+        [
+          { opacity: 0, transform: "translateY(12px) scale(.98)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" }
+        ],
+        { duration: 280, delay: index * 65, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }
+      ));
+    }, { threshold: .2 });
+    observer.observe(items[0]!);
+    return () => observer.disconnect();
+  }, []);
+
+  return <section className="journey-features" id="features" aria-labelledby="journey-features-title">
+    <h2 id="journey-features-title">不是套模板，而是重新组织你的故事。</h2>
+    <ol className="journey-feature-grid" role="list" ref={cards}>
+      {features.map(({ title, description }, index) => <li key={title}>
+        <span className="journey-feature-number">{String(index + 1).padStart(2, "0")}</span>
+        <h3>{title}</h3>
+        <p>{description}</p>
+      </li>)}
+    </ol>
+  </section>;
 }
 
 function IntroScene() {
@@ -36,7 +88,9 @@ function IntroScene() {
       </div>
       <div className="journey-title">
         <h1 id="journey-title">你的经历，<br />值得<em>被看见。</em></h1>
-        <p>让一份静态简历，成为可交互的能力证明。</p>
+        <p>上传个人简历，自由补充板块细节，生成专属于你的动态网站，快来开启创作之旅吧~</p>
+        {/* 设计稿 demo 里此按钮会展开示例流程；产品里与顶部按钮一样进入 /upload */}
+        <a className="journey-hero-entry" href="/upload">开始制作作品集 →</a>
       </div>
       <div className="journey-assembled journey-paper" aria-label="由简历整理的作品集样张">
         <small>个人作品集</small>
@@ -58,50 +112,8 @@ function IntroScene() {
       <p className="journey-side-title journey-side-title--right" aria-hidden="true">到你的<br /><em>个人网站。</em></p>
       <div className="journey-intro-footer">
         <span>滚动探索，你的经历如何成为作品。</span>
-        <a href="#write">继续向下 ↓</a>
+        <a href="#features">继续向下 ↓</a>
       </div>
-    </div>
-  </section>;
-}
-
-type SuggestionDecision = "accept" | "keep" | "undo" | null;
-
-function WritingScene() {
-  const [decision, setDecision] = useState<SuggestionDecision>(null);
-  const status = decision === "accept" ? "已接受建议" :
-    decision === "keep" ? "已保留原文" : decision === "undo" ? "已撤销选择" : "";
-
-  return <section className="journey-scene" id="write" aria-labelledby="journey-write-title">
-    <div className="journey-stage journey-split">
-      <div className="journey-copy">
-        <small>功能介绍 · 解析与补充</small>
-        <h2 id="journey-write-title">把经历，<br /><em>讲清楚。</em></h2>
-        <p>补充你负责的工作、使用的方法和交付的成果。每项建议都可以接受、保留原文或撤销。</p>
-        <p className="journey-flourish" aria-hidden="true">Aa <span>↗</span></p>
-      </div>
-      <article className="journey-writing journey-paper">
-        <small>项目案例 · 城市通勤服务</small>
-        <hr />
-        <h3>把项目过程，变成能力证明</h3>
-        <p>我的角色 · 体验设计 / 用户研究</p>
-        <div className="journey-rewrite" data-decision={decision ?? "pending"}>
-          {decision !== "accept" && <p className="journey-original">{original}</p>}
-          {decision !== "keep" && <p className="journey-suggestion">{suggestion}</p>}
-        </div>
-        <div className="journey-note">
-          <h4>项目补充建议</h4>
-          <p>试着给这段示例经历补上设计方法和交付物。</p>
-          <div className="journey-note-actions">
-            <button type="button" className="journey-button journey-button--primary" aria-pressed={decision === "accept"}
-              onClick={() => setDecision("accept")}>接受建议</button>
-            <button type="button" className="journey-button" aria-pressed={decision === "keep"}
-              onClick={() => setDecision("keep")}>保留原文</button>
-            {(decision === "accept" || decision === "keep") && <button type="button" className="journey-button"
-              onClick={() => setDecision("undo")}>撤销</button>}
-          </div>
-          <small role="status">{status}</small>
-        </div>
-      </article>
     </div>
   </section>;
 }
@@ -150,9 +162,11 @@ function ComparisonScene({ onSample }: { onSample: () => void }) {
   const template = demoTemplates.find(option => option.id === templateId);
 
   return <section className="journey-comparison" id="design" aria-labelledby="journey-design-title">
-    <small>作品集样例 · 网站风格</small>
-    <h2 id="journey-design-title">同一份经历，<em>你的表达。</em></h2>
-    <p>拖动滑杆对比排版，切换模板时保留同一份示例内容。</p>
+    {/* 标题块照设计稿 .design-title：eyebrow 与 h2 同一块内排列，不吃 flex 间距 */}
+    <div className="journey-comparison-title">
+      <small>作品集样例 · 网站风格</small>
+      <h2 id="journey-design-title">同一份经历，<em>你的表达。</em></h2>
+    </div>
     <div className="journey-comparison-frame">
       <PortfolioSheet />
       <div className="journey-comparison-overlay" style={{ clipPath: `inset(0 ${100 - reveal}% 0 0)` }}>
@@ -160,34 +174,39 @@ function ComparisonScene({ onSample }: { onSample: () => void }) {
       </div>
       <div className="journey-divider" style={{ left: `${reveal}%` }} aria-hidden="true"><span>↔</span></div>
     </div>
-    <label className="journey-range">
-      <span>拖动对比</span>
-      <input type="range" aria-label="样式对比滑杆" min={0} max={100} value={reveal}
-        onChange={event => setReveal(event.currentTarget.valueAsNumber)} />
-    </label>
-    <div className="journey-template-options" aria-label="样例模板">
-      {demoTemplates.map(option => <button type="button" key={option.id} className="journey-button"
-        aria-pressed={option.id === templateId} onClick={() => setTemplateId(option.id)}>{option.name}</button>)}
+    {/* 控件组照设计稿 .design-controls：滑杆与模板按钮之间 12px，与上方对比框之间 14px */}
+    <div className="journey-comparison-controls">
+      <label className="journey-range">
+        <span>拖动对比</span>
+        <input type="range" aria-label="样式对比滑杆" min={0} max={100} value={reveal}
+          onChange={event => setReveal(event.currentTarget.valueAsNumber)} />
+      </label>
+      <div className="journey-template-options" aria-label="样例模板">
+        {demoTemplates.map(option => <button type="button" key={option.id} className="journey-button"
+          aria-pressed={option.id === templateId} onClick={() => setTemplateId(option.id)}>{option.name}</button>)}
+      </div>
     </div>
+    <p className="journey-comparison-caption">切换风格，内容保留。<br />拖动滑杆，比较前后效果。</p>
     <div className="journey-comparison-actions">
-      <a className="journey-link" href="#editor">试着编辑样例 ↓</a>
       <button type="button" className="journey-link" onClick={onSample}>查看完整作品集样例</button>
     </div>
   </section>;
 }
 
+// 简历纸内容照设计稿 #inspect
 function EvidenceContent() {
   return <div className="journey-evidence-content">
-    <small>精选项目</small>
-    <h3>城市通勤服务</h3>
-    <p>从站点访谈到换乘原型，记录一次出行体验改版。</p>
+    <small>个人作品集</small>
+    <h3 className="journey-evidence-name">林予安</h3>
+    <p>产品体验设计师</p>
     <hr />
+    <h3>城市通勤服务</h3>
+    <p>通过站点访谈与换乘任务测试，梳理通勤信息层级，完成路线比较交互原型。</p>
     <h4>我的角色与过程</h4>
     <p>访谈 → 信息架构 → 原型验证</p>
     <p>负责研究计划、流程设计和可交互原型。</p>
-    <hr />
     <h4>成果与作品链接</h4>
-    <p>用户旅程、路线比较流程及 Figma 原型。</p>
+    <p>Figma / 用户研究 / 信息架构<br />lin@example.com</p>
   </div>;
 }
 
@@ -210,7 +229,8 @@ function EvidenceScene() {
     const onResize = () => {
       if (!card.current) return;
       const { width, height } = card.current.getBoundingClientRect();
-      placeLens(width * .68, height * .43);
+      // 初始镜心照设计稿：落在「城市通勤服务」标题上
+      placeLens(width * .18, height * .35);
     };
     onResize();
     window.addEventListener("resize", onResize);
@@ -236,12 +256,10 @@ function EvidenceScene() {
     event.preventDefault();
   };
 
-  return <section className="journey-evidence journey-split" id="check" aria-labelledby="journey-evidence-title">
+  return <section className="journey-evidence" id="check" aria-labelledby="journey-evidence-title">
     <div className="journey-copy">
-      <small>作品详情 · 过程与成果</small>
-      <h2 id="journey-evidence-title">让能力，<br /><em>有据可查。</em></h2>
-      <p>用图片、文字和作品链接，说明你如何解决问题。</p>
-      <p className="journey-evidence-path">项目背景 → 我的角色 → 设计过程 → 作品成果</p>
+      <h2 id="journey-evidence-title">四步开启<br /><em>创作之旅</em></h2>
+      <ol className="journey-timeline">{steps.map(step => <li key={step}>{step}</li>)}</ol>
       <p className="journey-lens-help" id="journey-lens-help">移动鼠标或用方向键查看细节，点击按钮固定放大镜。</p>
     </div>
     <div className="journey-inspect journey-paper" ref={card} onPointerMove={track}>
@@ -259,6 +277,21 @@ function EvidenceScene() {
   </section>;
 }
 
+function Tips() {
+  return <section className="journey-tips" id="tips" aria-labelledby="journey-tips-title">
+    <div>
+      <h2 id="journey-tips-title">温馨提示</h2>
+      <p>了解免费试用、发布计费与简历保存方式。</p>
+    </div>
+    <ol className="journey-tips-list" role="list">
+      {tips.map(({ title, description }) => <li key={title}>
+        <h3>{title}</h3>
+        <p>{description}</p>
+      </li>)}
+    </ol>
+  </section>;
+}
+
 export function LaunchPage({ projectCount, onProjects, onSample, onLegacyParse }: LaunchPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState("");
@@ -266,19 +299,27 @@ export function LaunchPage({ projectCount, onProjects, onSample, onLegacyParse }
   useEffect(() => {
     const home = root.current;
     if (!home) return;
-    const scenes = Array.from(home.querySelectorAll<HTMLElement>(".journey-scene"));
-    const sections = Array.from(home.querySelectorAll<HTMLElement>("#write, #design, #check, #editor"));
+    const intro = home.querySelector<HTMLElement>("#intro");
+    const sections = Array.from(home.querySelectorAll<HTMLElement>("#features, #design, #tips"));
     let frame = 0;
+    let done: boolean | undefined;
     const paint = () => {
       frame = 0;
       const height = window.innerHeight;
-      for (const scene of scenes) {
-        const { top, height: sectionHeight } = scene.getBoundingClientRect();
-        const progress = clamp(-top / Math.max(1, sectionHeight - height));
-        scene.style.setProperty("--journey-progress", String(progress));
+      if (intro) {
+        // 滚动进度只驱动 Hero 舞台（0 → 1）
+        const { top, height: sceneHeight } = intro.getBoundingClientRect();
+        const progress = clamp(-top / Math.max(1, sceneHeight - height));
+        intro.style.setProperty("--journey-progress", String(progress));
+        // 标题在进度 ≥ .5 时完全淡出，此时同步收掉 Hero 按钮，避免「看不见却能 Tab 到、能点到」
+        const finished = progress >= .5;
+        if (finished !== done) {
+          done = finished;
+          intro.toggleAttribute("data-journey-done", finished);
+        }
       }
       const visible = sections.filter(section => section.getBoundingClientRect().top < height * .5).at(-1)?.id;
-      setActive(visible === "check" ? "design" : visible ?? "");
+      setActive(visible ?? "");
     };
     const requestPaint = () => { if (!frame) frame = window.requestAnimationFrame(paint); };
     window.addEventListener("scroll", requestPaint, { passive: true });
@@ -309,17 +350,10 @@ export function LaunchPage({ projectCount, onProjects, onSample, onLegacyParse }
 
     <main>
       <IntroScene />
-      <WritingScene />
+      <FeatureOverview />
       <ComparisonScene onSample={onSample} />
       <EvidenceScene />
-      <DemoWorkbench />
-      <section className="journey-process" id="process" aria-labelledby="journey-process-title">
-        <h2 id="journey-process-title">从简历到作品集</h2>
-        <ol>
-          {["上传 PDF", "确认内容", "选择风格", "预览与发布"].map(step => <li key={step}>{step}</li>)}
-        </ol>
-        <a className="journey-button journey-button--primary" href="/upload">上传简历，免费开始</a>
-      </section>
+      <Tips />
     </main>
 
     <footer className="journey-footer">

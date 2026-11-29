@@ -37,7 +37,8 @@ function touchInput(): boolean {
 
 function hasExplicitHomeTarget(): boolean {
   const hash = window.location.hash;
-  return hash.startsWith("#share=") || /^#(?:intro|write|design|check|editor|process)$/.test(hash);
+  // 首页现存分区锚点：带锚点进入时不打断用户去恢复未完成的生成
+  return hash.startsWith("#share=") || /^#(?:intro|features|design|check|tips)$/.test(hash);
 }
 
 function shareToken(): string | null {

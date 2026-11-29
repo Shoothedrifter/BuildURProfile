@@ -481,7 +481,7 @@ describe("showcase builder", () => {
   it("starts on the scrolling launch page and keeps real samples and projects available", async () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: /你的经历.*值得被看见/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /开始制作/ })).toHaveAttribute("href", "/upload");
+    expect(screen.getByRole("link", { name: "开始制作 →" })).toHaveAttribute("href", "/upload");
     fireEvent.click(screen.getByRole("button", { name: /查看完整作品集样例/ }));
     expect(await screen.findByRole("heading", { name: /Alex Morgan/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /返回生成器/ }));
@@ -490,7 +490,9 @@ describe("showcase builder", () => {
   });
 
   it.each([
-    ["#editor", "作品集预览与编辑"]
+    ["#features", "不是套模板，而是重新组织你的故事。"],
+    ["#design", "同一份经历，你的表达。"],
+    ["#tips", "温馨提示"]
   ])("keeps the direct %s target available despite a previously started generation", (hash, section) => {
     window.history.replaceState(null, "", "/" + hash);
     try {
@@ -521,11 +523,11 @@ describe("showcase builder", () => {
       render(<App />);
       openUpload();
       fireEvent.click(screen.getByRole("button", { name: "制作流程" }));
-      await waitFor(() => expect(visitedIds).toEqual(["process"]));
+      await waitFor(() => expect(visitedIds).toEqual(["check"]));
 
       openUpload();
       fireEvent.click(screen.getByRole("button", { name: "产品介绍" }));
-      await waitFor(() => expect(visitedIds).toEqual(["process", "write"]));
+      await waitFor(() => expect(visitedIds).toEqual(["check", "features"]));
     } finally {
       Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }

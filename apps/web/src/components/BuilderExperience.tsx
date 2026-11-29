@@ -311,7 +311,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
       window.location.assign("/upload");
       return;
     }
-    const id = section === "about" ? "write" : section;
+    // 独立流程区已并入四步区，制作流程入口落到 #check
+    const id = section === "about" ? "features" : section === "process" ? "check" : undefined;
     const url = id ? `/#${id}` : "/";
     if (window.location.pathname !== "/") {
       window.location.assign(url);
