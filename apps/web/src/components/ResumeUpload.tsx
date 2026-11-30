@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { resumeApi } from "../lib/resumeApi";
+import { preflightPdf } from "../lib/pdfPreflight";
 import { ProofButton, ProofCard, StepHeader } from "./BuilderChrome";
 
 const savedResumeKey = "burp-agent-resume-id";
@@ -30,6 +31,13 @@ const REJECT_COPY: Record<string, string> = {
   RATE_LIMITED: "操作太频繁，请稍后再试。"
 };
 
+// 前端预检结果：idle 空态 / checking 选中后检查中 / ok 可上传 / error 页数超限或不可读
+type Check =
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "ok"; pageCount: number }
+  | { status: "error"; pageCount?: number; code: string };
+
 // 部分拒绝原因附带操作提示（不外链）
 const HINTS: Record<string, string> = {
   PDF_PAGE_LIMIT: "提示：导出时缩小图片或拆分文档可减少页数与体积。"
@@ -52,10 +60,15 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   const [errorCode, setErrorCode] = useState("");
   const [ocrAvailable, setOcrAvailable] = useState(false);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
+  const [check, setCheck] = useState<Check>({ status: "idle" });
   // 拖拽高亮：用计数器而非布尔值，避免拖入子元素时 dragleave 误触发导致闪烁
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const sequence = useRef(0);
+  // 预检序号：换了文件或移除后递增，让先选文件晚到的预检结果作废
+  const preflightSeq = useRef(0);
+  // 文件 input 常驻 DOM（拖拽框收起后也要能被「重新选择」打开）
+  const inputRef = useRef<HTMLInputElement>(null);
   // 标记 resumeId 是否由本次页面会话的 start() 发起：
   // 会话内解析成功才自动进入编辑器；从编辑器返回（sessionStorage 恢复的已完成任务）只给手动入口，
   // 否则用户会被强制弹回编辑器、永远回不到上传页换新简历。
@@ -134,6 +147,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     sessionStorage.removeItem(savedFileKey);
     setFile(null); setFileId(null); setResumeId(null); setPages(null); setEmptyPages(0); setDoneResumeId(null);
     setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setErrorCode(""); setOcrAvailable(false);
+    setCheck({ status: "idle" });
   };
 
   const choose = (next: File | undefined) => {
@@ -144,6 +158,32 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     if (next.size > 10_000_000) { setError(REJECT_COPY.FILE_TOO_LARGE); return; }
     resetFile();
     setFile(next);
+    // 前端预检：选中瞬间取页数与加密状态，不等上传；seq 守卫丢弃过期结果
+    const seq = ++preflightSeq.current;
+    setCheck({ status: "checking" });
+    void preflightPdf(next).then(({ pageCount }) => {
+      if (seq !== preflightSeq.current) return;
+      if (pageCount > 20) {
+        setErrorCode("PDF_PAGE_LIMIT"); setError(REJECT_COPY.PDF_PAGE_LIMIT);
+        setCheck({ status: "error", pageCount, code: "PDF_PAGE_LIMIT" });
+        return;
+      }
+      setPages(pageCount);
+      setCheck({ status: "ok", pageCount });
+    }, (cause: { code?: string } | null) => {
+      if (seq !== preflightSeq.current) return;
+      const code = cause?.code ?? "FILE_TYPE_INVALID";
+      setErrorCode(code); setError(REJECT_COPY[code] ?? REJECT_COPY.FILE_TYPE_INVALID);
+      setCheck({ status: "error", code });
+    });
+  };
+
+  // 移除文件回到空态：同时作废在途预检，避免它晚到后把 check 又写回去
+  const remove = () => {
+    if (busy) return;
+    preflightSeq.current++;
+    setFile(null); setPages(null); setCheck({ status: "idle" });
+    setError(""); setErrorCode("");
   };
 
   const start = async (ocrRequested = false) => {
@@ -191,7 +231,9 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     ? { number: 2, title: "正在整理你的经历…", description: parsing
         ? "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
         : "解析未完成，可在下方重试或换一份文件。" }
-    : { number: 1, title: "从你的经历开始制作作品集", description: "上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。" };
+    : { number: 1, title: "从你的经历开始制作作品集", description: file && check.status === "ok"
+        ? "文件已通过校验，确认无误后开始解析。"
+        : "上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。" };
 
   // 已用时：用真实时间每秒重算，不依赖轮询节奏
   useEffect(() => {
@@ -225,35 +267,43 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               </ul>
             </details>
           </div>
-          <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+          {/* input 常驻 DOM（拖拽框收起后「重新选择」仍要能打开它）；空态用 label 关联，点击框内按钮即选文件 */}
+          <input ref={inputRef} id="proof-upload-input" className="proof-upload-input" type="file" disabled={busy}
+            accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
+            onChange={(event) => choose(event.currentTarget.files?.[0])} />
+          {!file && <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
             onDragOver={(event) => event.preventDefault()}
             onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
             onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
             onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
             <span className="proof-upload-arrow" aria-hidden="true">↑</span>
             <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
-            <label className="proof-upload-trigger">
-              <input type="file" disabled={busy} accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
-                onChange={(event) => choose(event.currentTarget.files?.[0])} />
+            <label className="proof-upload-trigger" htmlFor="proof-upload-input">
               <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
             </label>
             <p className="proof-microcopy">或按 Enter 选择文件</p>
-          </ProofCard>
+          </ProofCard>}
           {/* 解析进行中隐藏文件行与操作区，取消入口收进解析卡 */}
-          {file && !parsing && <div className="proof-file-ready">
+          {file && !parsing && <div className="proof-file-chip">
+            <span className="proof-file-thumb" aria-hidden="true" />
             <div>
               <strong>{file.name}</strong>
-              <span>{(file.size / 1_048_576).toFixed(1)}MB
-                {pages ? ` · ${pages} 页 · 校验通过` : " · 待上传校验"}</span>
+              <span className="proof-file-meta">{(file.size / 1_048_576).toFixed(1)}MB
+                {check.status === "checking" ? <span> 正在检查文件…</span>
+                  : check.status === "ok" ? <b className="ok"> ✓ 页数 {check.pageCount} / 20 · 未加密</b>
+                  : null}</span>
             </div>
-            <ProofButton variant="quiet" onClick={() => { setFile(null); setPages(null); }}>重新选择</ProofButton>
+            <ProofButton variant="quiet" disabled={busy} onClick={() => inputRef.current?.click()}>重新选择</ProofButton>
+            <ProofButton variant="quiet" disabled={busy} aria-label="移除文件" onClick={remove}>✕</ProofButton>
           </div>}
           {!parsing && <div className="proof-actions">
-            <ProofButton variant="primary" disabled={busy || (!file && !fileId)} onClick={() => void start()}>
-              {fileId ? "重试 Agent 解析" : "上传并解析简历"}</ProofButton>
+            {/* 选了新文件要等预检通过才能上传；刷新恢复的 fileId 没有本地文件，直接可重试 */}
+            <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" : !fileId)} onClick={() => void start()}>
+              {fileId ? "重试 Agent 解析" : "上传并解析简历 →"}</ProofButton>
             {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
               尝试本机 OCR</ProofButton>}
             {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+            {file && !busy && <ProofButton variant="quiet" onClick={remove}>再看看别的文件</ProofButton>}
             {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
             {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
           </div>}
@@ -297,9 +347,9 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             ? <ProofCard as="section" className="proof-upload-rules" aria-label="解析会做什么">
               <h3>解析会做什么</h3>
               <ol>
-                <li>提取文本，按模块整理</li>
-                <li>生成原文对照，可回溯页码</li>
-                <li>显示的模块全部进入作品集，低置信度条目需核对</li>
+                <li>提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）</li>
+                <li>生成原文对照，每条内容都可回溯到 PDF 页码</li>
+                <li>显示的模块内全部条目进入作品集，低置信度条目需核对</li>
               </ol>
             </ProofCard>
             : <ProofCard as="section" className="proof-upload-rules" aria-label="上传规则">

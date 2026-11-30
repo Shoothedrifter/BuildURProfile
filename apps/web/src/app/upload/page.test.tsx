@@ -3,10 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import UploadPage from "./page";
 import { ResumeUpload } from "../../components/ResumeUpload";
 import { resumeApi } from "../../lib/resumeApi";
+import { preflightPdf } from "../../lib/pdfPreflight";
 
 vi.mock("../../lib/resumeApi", () => ({ resumeApi: {
   upload: vi.fn(), parse: vi.fn(), status: vi.fn(), cancel: vi.fn()
 } }));
+// 预检依赖 pdf.js worker，jsdom 下整体 mock；默认当作 2 页可读 PDF
+vi.mock("../../lib/pdfPreflight", () => ({ preflightPdf: vi.fn() }));
 
 it("作为独立步骤页渲染上传流程，而不是重定向回首页锚点", () => {
   const view = render(<UploadPage />);
@@ -25,6 +28,8 @@ beforeEach(() => {
   vi.mocked(resumeApi.parse).mockReset();
   vi.mocked(resumeApi.status).mockReset();
   vi.mocked(resumeApi.cancel).mockReset();
+  vi.mocked(preflightPdf).mockReset();
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
   // jsdom 未实现导航；用 spy 捕获跳转调用
   const assign = vi.fn();
   Object.defineProperty(window, "location", {
@@ -52,7 +57,8 @@ it("本次会话上传的简历解析成功后仍自动进入编辑器", async (
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  await screen.findByText(/✓ 页数/);
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   await waitFor(() => expect((globalThis as Record<string, unknown>).locationAssignSpy)
     .toHaveBeenCalledWith("/editor/resume-1"));
   view.unmount();
@@ -72,7 +78,8 @@ it("discloses retention and OpenAI before uploading, then queues Agent parse", a
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  await screen.findByText(/✓ 页数/);
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   // 解析阶段映射到四步列表的「AI 正在按模块整理」，同时展示百分比进度
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("AI 正在按模块整理"));
@@ -183,7 +190,8 @@ it("explains a rejected upload with the readable copy and a hint", async () => {
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  await screen.findByText(/✓ 页数/);
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("PDF 超过 20 页，请拆分后再上传。");
   expect(alert).toHaveTextContent("提示：导出时缩小图片或拆分文档可减少页数与体积。");
@@ -199,7 +207,8 @@ it("falls back to the server message when the errorCode is not in the readable t
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  await screen.findByText(/✓ 页数/);
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Quota exceeded");
   // 未知码既不暴露原始码，也没有操作提示
@@ -219,7 +228,7 @@ it("offers a clean restart after a failed parse", async () => {
   expect(resumeApi.cancel).toHaveBeenCalledWith("resume-1");
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "重试 Agent 解析" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "上传并解析简历" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeDisabled();
   expect(sessionStorage.getItem("burp-agent-resume-id")).toBeNull();
   expect(sessionStorage.getItem("burp-agent-file-id")).toBeNull();
   view.unmount();
@@ -238,7 +247,8 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
       target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
     });
-    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+    await screen.findByText(/✓ 页数/);
+    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
     const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
     expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页空白）");
@@ -255,7 +265,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     expect(document.querySelectorAll(".proof-skeleton-card")).toHaveLength(10);
     expect(document.querySelector(".proof-parse-skeleton")).toHaveAttribute("aria-hidden", "true");
     // 进行中隐藏文件行与操作区，避免与卡内「取消解析」重复
-    expect(document.querySelector(".proof-file-ready")).not.toBeInTheDocument();
+    expect(document.querySelector(".proof-file-chip")).not.toBeInTheDocument();
     expect(document.querySelector(".proof-actions")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
     act(() => { vi.setSystemTime(4000); });
@@ -275,7 +285,8 @@ it("omits the blank-page note when the upload reports no blank pages", async () 
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  await screen.findByText(/✓ 页数/);
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   expect(await screen.findByText(/已上传 synthetic\.pdf/)).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 1 页 · 未加密）");
   expect(screen.queryByText(/页空白/)).not.toBeInTheDocument();
   view.unmount();
@@ -320,7 +331,8 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
       target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
     });
-    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+    await screen.findByText(/✓ 页数/);
+    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     await screen.findByText(/已上传 synthetic\.pdf/);
     // 解析中：kick 切 02，标题与副文案换成 Mockup 文案
     expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 02");
@@ -349,4 +361,77 @@ it("shows the timeout notice only after the 90 second deadline", async () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("解析仍在进行");
     view.unmount();
   } finally { vi.useRealTimers(); }
+});
+
+it("shows a file chip with the preflight page count and gates the upload until it finishes", async () => {
+  let resolve!: (value: { pageCount: number }) => void;
+  vi.mocked(preflightPdf).mockReturnValue(new Promise((r) => { resolve = r; }));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  // 预检中：拖拽框收起，chip 显示检查中，主按钮禁用
+  expect(document.querySelector(".proof-upload-card")).not.toBeInTheDocument();
+  expect(screen.getByText("正在检查文件…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeDisabled();
+  resolve({ pageCount: 3 });
+  expect(await screen.findByText("✓ 页数 3 / 20 · 未加密")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "移除文件" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "再看看别的文件" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "重新选择" })).toBeInTheDocument();
+  // 副文案切 Mockup 的已选态
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("文件已通过校验，确认无误后开始解析。");
+  // 拖拽框收起后 input 仍在 DOM 里
+  expect(screen.getByLabelText(/选择或拖入 PDF 简历/)).toBeInTheDocument();
+  view.unmount();
+});
+
+it("keeps the second file when the first file's preflight resolves late", async () => {
+  const resolvers: Array<(value: { pageCount: number }) => void> = [];
+  // 每次调用都要一个新的未决 promise，所以用 mockImplementation 而非 mockReturnValue
+  vi.mocked(preflightPdf).mockImplementation(() => new Promise((r) => { resolvers.push(r); }));
+  const view = render(<ResumeUpload />);
+  const input = screen.getByLabelText(/选择或拖入 PDF 简历/);
+  fireEvent.change(input, { target: { files: [new File(["%PDF-a"], "a.pdf", { type: "application/pdf" })] } });
+  fireEvent.change(input, { target: { files: [new File(["%PDF-b"], "b.pdf", { type: "application/pdf" })] } });
+  resolvers[0]({ pageCount: 9 });
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.queryByText("✓ 页数 9 / 20 · 未加密")).not.toBeInTheDocument();
+  resolvers[1]({ pageCount: 2 });
+  expect(await screen.findByText("✓ 页数 2 / 20 · 未加密")).toBeInTheDocument();
+  expect(screen.getByText("b.pdf")).toBeInTheDocument();
+  view.unmount();
+});
+
+it("returns to the empty state after removing the file and accepts another drop", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 1 });
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  await screen.findByText("✓ 页数 1 / 20 · 未加密");
+  fireEvent.click(screen.getByRole("button", { name: "移除文件" }));
+  const zone = screen.getByText("将 PDF 拖到这里，或点击选择文件").closest(".proof-upload-card")!;
+  expect(zone).not.toHaveAttribute("data-dragging");
+  expect(screen.queryByText("synthetic.pdf")).not.toBeInTheDocument();
+  fireEvent.drop(zone, { dataTransfer: { files: [new File(["%PDF-next"], "next.pdf", { type: "application/pdf" })] } });
+  expect(await screen.findByText("✓ 页数 1 / 20 · 未加密")).toBeInTheDocument();
+  expect(screen.getByText("next.pdf")).toBeInTheDocument();
+  view.unmount();
+});
+
+it("describes what parsing does with the Mockup copy and the module-level third line", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 1 });
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  await screen.findByText("✓ 页数 1 / 20 · 未加密");
+  const guide = screen.getByRole("region", { name: "解析会做什么" });
+  expect(within(guide).getByText("提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）")).toBeInTheDocument();
+  expect(within(guide).getByText("生成原文对照，每条内容都可回溯到 PDF 页码")).toBeInTheDocument();
+  expect(within(guide).getByText("显示的模块内全部条目进入作品集，低置信度条目需核对")).toBeInTheDocument();
+  expect(within(guide).queryByText(/勾选/)).not.toBeInTheDocument();
+  view.unmount();
 });

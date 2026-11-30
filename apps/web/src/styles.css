@@ -297,8 +297,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-card.has-file { background: #fffaf7; }
 /* 拖拽悬停：实线强调边 + 浅底 + 箭头上浮 + 轻微放大（reduced-motion 下关掉 transform） */
 .proof-upload-card[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); transform: scale(1.008); }
-.proof-upload-card:focus-within, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
-.proof-upload-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* input 常驻在拖拽框外面，键盘聚焦时用兄弟选择器给框画焦点环 */
+.proof-upload-input:focus-visible ~ .proof-upload-card, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
+.proof-upload-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; transition: transform .15s ease; }
 .proof-upload-card[data-dragging] .proof-upload-arrow { transform: translateY(-4px); }
 .proof-upload-card > strong { font-size: 28px; line-height: 1.5; }
@@ -323,6 +324,23 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-file-ready > div { display: grid; gap: 8px; }
 .proof-file-ready strong { font-size: 22px; }
 .proof-file-ready p { margin: 0; color: var(--proof-muted); font-size: 15px; }
+/* 已选文件 chip：缩略图 + 文件名/预检结果 + 「重新选择」「移除」两个安静按钮；窄屏自动换行 */
+.proof-file-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--proof-line);
+  border-radius: var(--proof-radius);
+  background: var(--proof-surface);
+  box-shadow: var(--proof-shadow);
+}
+.proof-file-chip > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.proof-file-chip strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proof-file-chip .proof-file-meta { font-size: 12px; color: var(--proof-muted); }
+.proof-file-chip .ok { color: var(--workflow-success); font-weight: 600; }
+.proof-file-thumb { flex: none; width: 42px; height: 52px; border: 1.5px solid var(--proof-line); border-radius: 4px; background-image: repeating-linear-gradient(#e8d9cf 0 1.5px, transparent 1.5px 8px); background-size: 78% 70%; background-position: center 10px; background-repeat: no-repeat; }
 .proof-error-card { margin-top: 24px; border-color: #7f2d24; box-shadow: 4px 4px 0 #7f2d24; }
 .proof-error-card strong { color: #7f2d24; }
 .proof-edge-section { margin-top: 32px; display: grid; gap: 16px; }
