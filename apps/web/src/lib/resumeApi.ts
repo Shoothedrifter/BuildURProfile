@@ -32,7 +32,8 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 }
 
 export const resumeApi = {
-  async upload(file: File, onProgress?: (percent: number) => void): Promise<{ fileId: string; pageCount: number; emptyPages?: number }> {
+  // emptyPages 是空白页的页码列表（服务端 packages/storage files.mjs），与 OCR 候选的页码一致
+  async upload(file: File, onProgress?: (percent: number) => void): Promise<{ fileId: string; pageCount: number; emptyPages?: number[] }> {
     const token = await csrfToken();
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();

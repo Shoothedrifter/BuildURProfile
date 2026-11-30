@@ -187,6 +187,22 @@ it("explains a rejected upload with the readable copy and a hint", async () => {
   view.unmount();
 });
 
+it("falls back to the server message when the errorCode is not in the readable table", async () => {
+  // 未知 errorCode：不能崩、不能误查表，原样显示服务端 message
+  vi.mocked(resumeApi.upload).mockRejectedValue(Object.assign(new Error("Quota exceeded"), { code: "SOME_NEW_CODE" }));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Quota exceeded");
+  // 未知码既不暴露原始码，也没有操作提示
+  expect(alert).not.toHaveTextContent("SOME_NEW_CODE");
+  expect(alert).not.toHaveTextContent("提示：");
+  view.unmount();
+});
+
 it("offers a clean restart after a failed parse", async () => {
   sessionStorage.setItem("burp-agent-resume-id", "resume-1");
   sessionStorage.setItem("burp-agent-file-id", "file-1");
@@ -209,7 +225,8 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(0);
   try {
-    vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2, emptyPages: 1 });
+    // 服务端返回的 emptyPages 是空白页页码数组（packages/storage files.mjs），不是数字
+    vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2, emptyPages: [2, 4] });
     vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
     vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
     const view = render(<UploadPage />);
@@ -219,7 +236,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
     // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
     const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
-    expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 1 页空白）");
+    expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页空白）");
     expect(card).toHaveTextContent("约 60% · 已用时 0 秒 · 预计 10–30 秒");
     const steps = within(card).getAllByRole("listitem");
     expect(steps).toHaveLength(4);
@@ -242,6 +259,21 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
   } finally { vi.useRealTimers(); }
 });
 
+it("omits the blank-page note when the upload reports no blank pages", async () => {
+  // 空数组是 truthy：不能把服务端的页码数组直接插进文案
+  vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 1, emptyPages: [] });
+  vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "queued", progress: 5 });
+  const view = render(<UploadPage />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  expect(await screen.findByText(/已上传 synthetic\.pdf/)).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 1 页 · 未加密）");
+  expect(screen.queryByText(/页空白/)).not.toBeInTheDocument();
+  view.unmount();
+});
+
 it("switches the step bar for a parse resumed after refresh without redirecting", async () => {
   sessionStorage.setItem("burp-agent-resume-id", "resume-1");
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "verify_evidence", progress: 90 });
@@ -256,6 +288,11 @@ it("switches the step bar for a parse resumed after refresh without redirecting"
   expect(steps[1]).toHaveAttribute("data-state", "done");
   expect(steps[2]).toHaveAttribute("data-state", "done");
   expect(steps[3]).toHaveAttribute("data-state", "active");
+  expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
+  // 轮询中任务完成：刷新恢复的任务只给手动入口，仍不自动跳编辑器（下一轮轮询在 1.5s 后）
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "SUCCEEDED" });
+  expect(await screen.findByRole("link", { name: /打开编辑器/ }, { timeout: 3000 })).toBeInTheDocument();
+  expect(screen.queryByText("生成原文对照")).not.toBeInTheDocument();
   expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
   view.unmount();
 });

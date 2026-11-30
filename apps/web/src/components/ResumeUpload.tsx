@@ -158,7 +158,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
         id = uploaded.fileId;
         setFileId(id);
         setPages(uploaded.pageCount);
-        setEmptyPages(uploaded.emptyPages ?? 0);
+        setEmptyPages(uploaded.emptyPages?.length ?? 0);
         sessionStorage.setItem(savedFileKey, id);
       }
       setStatus("已上传，等待 Agent 领取解析任务…");
