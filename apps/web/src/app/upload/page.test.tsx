@@ -537,3 +537,125 @@ it("keeps the retry entry when the upload fails without a validation code", asyn
   expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("文件已通过校验，确认无误后开始解析。");
   view.unmount();
 });
+
+// 在途预检：每次调用返回新的未决 promise，由测试决定何时完成
+function pendingPreflight() {
+  const pending: Array<{ resolve: (value: { pageCount: number }) => void }> = [];
+  vi.mocked(preflightPdf).mockImplementation(() => new Promise((resolve) => { pending.push({ resolve }); }));
+  return pending;
+}
+const choosePdf = (name: string, bytes: string | ArrayBuffer = "%PDF-synthetic") =>
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), { target: { files: [new File([bytes], name, { type: "application/pdf" })] } });
+const chooseTxt = () =>
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), { target: { files: [new File(["plain"], "notes.txt", { type: "text/plain" })] } });
+const flush = () => act(async () => { await Promise.resolve(); });
+
+it("ignores the first file's late preflight after an oversized file replaces it", async () => {
+  const pending = pendingPreflight();
+  const view = render(<ResumeUpload />);
+  choosePdf("a.pdf");
+  // 第二个文件超体积：同步进红框态，不发预检
+  choosePdf("big.pdf", new ArrayBuffer(11_000_000));
+  expect(await screen.findByRole("alert")).toHaveTextContent("文件超过 10MB（10.5MB）。");
+  expect(pending).toHaveLength(1);
+  pending[0].resolve({ pageCount: 7 });
+  await flush();
+  // 第一份文件的页数不能串到第二份文件的红框上
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).toHaveAttribute("data-error", "true");
+  expect(zone).toHaveTextContent("big.pdf · 10.5MB");
+  expect(zone).not.toHaveTextContent("7 页");
+  expect(screen.queryByText(/页数 7 \/ 20/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
+  view.unmount();
+});
+
+it("ignores the first file's late preflight after a non-PDF replaces it", async () => {
+  const pending = pendingPreflight();
+  const view = render(<ResumeUpload />);
+  choosePdf("a.pdf");
+  // 非 PDF 只能从拖拽或选择器的「所有文件」进来
+  chooseTxt();
+  expect(await screen.findByRole("alert")).toHaveTextContent("请选择 PDF 文件。");
+  pending[0].resolve({ pageCount: 28 });
+  await flush();
+  // 第一份文件的超限结果不能覆盖「请选择 PDF 文件」
+  expect(screen.getByRole("alert")).toHaveTextContent("请选择 PDF 文件。");
+  expect(screen.queryByText(/页数超出限制/)).not.toBeInTheDocument();
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).not.toHaveAttribute("data-error");
+  expect(zone).toHaveTextContent("将 PDF 拖到这里，或点击选择文件");
+  view.unmount();
+});
+
+it("ignores a late preflight after the file is removed", async () => {
+  const pending = pendingPreflight();
+  const view = render(<ResumeUpload />);
+  choosePdf("a.pdf");
+  // 预检未完成也能移除
+  fireEvent.click(screen.getByRole("button", { name: "移除文件" }));
+  pending[0].resolve({ pageCount: 28 });
+  await flush();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).not.toHaveAttribute("data-error");
+  expect(zone).toHaveTextContent("将 PDF 拖到这里，或点击选择文件");
+  view.unmount();
+});
+
+it("turns the drop zone red for an oversized file before any preflight runs", () => {
+  const view = render(<ResumeUpload />);
+  fireEvent.drop(document.querySelector(".proof-upload-card")!, {
+    dataTransfer: { files: [new File([new Uint8Array(11_000_000)], "big.pdf", { type: "application/pdf" })] }
+  });
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("文件超过 10MB（10.5MB）。");
+  expect(alert).toHaveTextContent("可以压缩图片或拆分后再上传。");
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).toHaveAttribute("data-error", "true");
+  expect(zone).toHaveTextContent("big.pdf · 10.5MB");
+  expect(alert.compareDocumentPosition(zone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
+  expect(screen.getByText("了解如何压缩 PDF")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "上传并解析简历 →" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "常见校验失败" })).toBeInTheDocument();
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("选中的文件未通过校验，修正后即可继续。");
+  expect(preflightPdf).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it("clears the previous file when a non-PDF is chosen instead", async () => {
+  const view = render(<ResumeUpload />);
+  choosePdf("a.pdf");
+  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  chooseTxt();
+  expect(screen.getByRole("alert")).toHaveTextContent("请选择 PDF 文件。");
+  // 上一份文件的状态一并清掉：chip 收起、拖拽框回到空态而不是红框
+  expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).not.toHaveAttribute("data-error");
+  expect(zone).toHaveTextContent("将 PDF 拖到这里，或点击选择文件");
+  expect(screen.queryByRole("button", { name: "移除文件" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeDisabled();
+  view.unmount();
+});
+
+it("lets the server validate when the preflight itself cannot run", async () => {
+  // pdf.js chunk 加载不到（部署后旧标签页）等基础设施失败：不是文件的问题，不进红框
+  vi.mocked(preflightPdf).mockRejectedValue(Object.assign(new Error("PREFLIGHT_UNAVAILABLE"), { code: "PREFLIGHT_UNAVAILABLE" }));
+  vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2 });
+  vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "queued", progress: 5 });
+  const view = render(<ResumeUpload />);
+  choosePdf("synthetic.pdf");
+  expect(await screen.findByText("未能预检，上传后由服务端校验")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "重新选择文件" })).not.toBeInTheDocument();
+  expect(document.querySelector(".proof-upload-card")).not.toBeInTheDocument();
+  expect(screen.queryByText(/未加密/)).not.toBeInTheDocument();
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。");
+  // 主按钮放行，点击后正常上传，由服务端做最终校验
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
+  await waitFor(() => expect(resumeApi.upload).toHaveBeenCalledTimes(1));
+  view.unmount();
+});

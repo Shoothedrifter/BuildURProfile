@@ -32,7 +32,7 @@ PDF → 首页 `/#upload` 私有上传 → Web 复用浏览器解析算法固定
 | `src/components/CyberCreatorPage.css`、`src/components/WarmMacaronPage.css` | 随模板组件显式加载的独立样式；单文件导出内嵌同一份样式，保证预览与交付一致 |
 | `src/ShowcasePage.tsx`、`src/components/CyberCreatorPage.tsx`、`src/components/PixelWorldPage.tsx`、`src/components/PixelWorldProjects.tsx`、`src/components/PixelAvatarEditor.tsx`、`src/components/WarmMacaronPage.tsx`、`src/components/WarmMacaronSections.tsx`、`src/components/WarmMacaronModals.tsx` | 按显式模板标识分流的作品页、旧骨架、跑马灯、堆叠卡片、像素世界章节与作品档案/详情、本机像素头像候选编辑、暖调马卡龙分幕页面与模态 |
 | `src/lib/pdf.ts`、`src/lib/resume.ts` | 本地 PDF 提取与规则解析 |
-| `src/lib/pdfPreflight.ts` | 上传页选中文件后的前端预检：pdf.js worker 读取页数与加密状态，服务端仍做最终校验 |
+| `src/lib/pdfPreflight.ts` | 上传页选中文件后的前端预检：pdf.js worker 读取页数与加密状态（含仅设 owner password、空密码可打开的文档），服务端仍做最终校验 |
 | `src/lib/*Api.ts` | 带会话与 CSRF 的同源服务端请求 |
 | `src/lib/presentation.ts`、`src/lib/resumePresentation.ts` | 项目、技能和经历的保守展示规则 |
 | `src/demo/`、`src/fixtures/` | 公开视觉样例与合成回归样例 |
@@ -48,10 +48,10 @@ PDF → 首页 `/#upload` 私有上传 → Web 复用浏览器解析算法固定
 `/upload` 由 `ResumeUpload.tsx` 实现，标题用 `StepHeader`（「制作流程 / 0N」+ 标题 + 描述），左右两栏桌面按 `1.6fr / .9fr` 分配，`860px` 以下单栏。页面按状态呈现：
 
 - **空态**（01「从你的经历开始制作作品集」）：左栏依次为披露行与拖拽框（箭头、「将 PDF 拖到这里，或点击选择文件」、「选择 PDF 文件」按钮、Enter 提示）；右栏「上传规则」卡五条：仅 PDF · 单次 1 个；≤10MB · 1–20 页；不支持加密文件，选中后即时提示；扫描版 PDF 解析失败后可尝试本机 OCR；原件与草稿保留 30 天，可随时提前删除。披露行说明整理所需文字由配置的模型供应商（OpenAI / 智谱 / 硅基流动）处理，「查看数据与保留说明」内联展开保留期限、供应商只接收逐条格式化的必要文字、照片只在主动提交后交给图像供应商。
-- **已选**（描述切「文件已通过校验，确认无误后开始解析。」）：选中瞬间由 `lib/pdfPreflight.ts` 用 pdf.js worker 读取页数与加密状态，不等上传；拖拽框收起为文件 chip（纸纹缩略图、文件名、体积、「正在检查文件…」→「✓ 页数 N / 20 · 未加密」、重新选择、移除），预检通过前主按钮禁用；右栏切「解析会做什么」三条。预检只是前端提示，服务端 `POST /api/resumes/upload` 仍做最终校验。
+- **已选**（描述切「文件已通过校验，确认无误后开始解析。」）：选中瞬间由 `lib/pdfPreflight.ts` 用 pdf.js worker 读取页数与加密状态，不等上传；拖拽框收起为文件 chip（纸纹缩略图、文件名、体积、「正在检查文件…」→「✓ 页数 N / 20 · 未加密」、重新选择、移除），预检通过前主按钮禁用；右栏切「解析会做什么」三条。预检本身没跑起来时（如部署后旧标签页的 pdf.js chunk 已失效）chip 改显示「未能预检，上传后由服务端校验」且主按钮放行，不进红框态。换了文件或移除后，先选文件晚到的预检结果一律作废。预检只是前端提示，服务端 `POST /api/resumes/upload` 仍做最终校验。
 - **校验失败**（描述切「选中的文件未通过校验，修正后即可继续。」）：预检超限或加密、前端体积校验、服务端上传拒绝都进入同一呈现——横幅上移到拖拽框上方（主句带实际值，如「页数超出限制（28 页 > 20 页）。」，超限类附解法句），拖拽框转红框只显示「文件名 · 体积 · 页数」，操作区只留「重新选择文件」与超限时的「了解如何压缩 PDF」内联折叠；右栏切「常见校验失败」（加密 / 超限 / 扫描版）。
 - **解析中**（02「正在整理你的经历…」，描述「通常需要 30–90 秒」，步骤条切第 2 步）：隐藏 chip 与操作区，解析卡四步（✓ 已上传文件名（体积 · 页数 · 未加密，空白页时加「含 N 页空白」）/ 文本提取完成 / AI 正在按模块整理 / 生成原文对照）+ 斜纹进度条 + 「约 N% · 已用时 N 秒」+「取消解析」；轮询 deadline 90s，超时只提示不中断，刷新后可继续查看；右栏 10 张线状 shimmer 骨架卡（`aria-hidden`）。完成后 `location.assign('/editor/:id')`。
-- **解析失败 / 超时**：横幅在 chip 上方；按钮「重新解析原 PDF」（刷新恢复后 `fileId` 仍在，无需重新上传）+「尝试本机 OCR」（`PDF_NO_TEXT` 且可用时）+「换一份文件」。从编辑器返回时只给手动入口「继续核对 · 打开编辑器 →」，不自动弹回编辑器。
+- **解析失败 / 超时**：横幅在 chip 上方；按钮「重新解析原 PDF」（刷新恢复后 `fileId` 仍在，无需重新上传）+「尝试本机 OCR」（服务端报告本机 OCR 可用时显示）+「换一份文件」。从编辑器返回时只给手动入口「继续核对 · 打开编辑器 →」，不自动弹回编辑器。
 
 ## 页面宽度与响应式布局
 

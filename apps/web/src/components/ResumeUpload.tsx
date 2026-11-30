@@ -32,11 +32,13 @@ const REJECT_COPY: Record<string, string> = {
   RATE_LIMITED: "操作太频繁，请稍后再试。"
 };
 
-// 前端预检结果：idle 空态 / checking 选中后检查中 / ok 可上传 / error 页数超限或不可读
+// 前端预检结果：idle 空态 / checking 选中后检查中 / ok 可上传 / error 页数超限或不可读 /
+// skipped 预检本身没跑起来（pdf.js chunk 加载不到等），不是文件的问题，放行上传交给服务端校验
 type Check =
   | { status: "idle" }
   | { status: "checking" }
   | { status: "ok"; pageCount: number }
+  | { status: "skipped" }
   | { status: "error"; pageCount?: number; code: string };
 
 // 拒绝主句：页数 / 体积带上实际值；没有实际值（服务端只给码）时退回不带 N 的句式；其他码查表
@@ -154,10 +156,12 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     return () => { sequence.current++; clearTimeout(timer); };
   }, [resumeId]);
 
-  // 回到空态：取消未完成的任务、清掉持久化 ID 与所有解析状态
+  // 回到空态：取消未完成的任务、清掉持久化 ID 与所有解析状态；同时作废在途预检，
+  // 否则先选的文件晚到的预检结果会写进新文件的红框（同步校验分支不经过 preflightSeq）
   const resetFile = () => {
     if (resumeId) void resumeApi.cancel(resumeId).catch(() => {});
     sequence.current++;
+    preflightSeq.current++;
     sessionStarted.current = false;
     sessionStorage.removeItem(savedResumeKey);
     sessionStorage.removeItem(savedFileKey);
@@ -199,6 +203,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     }, (cause: { code?: string } | null) => {
       if (seq !== preflightSeq.current) return;
       const code = cause?.code ?? "FILE_TYPE_INVALID";
+      // 预检本身没跑起来：不提示、不进红框，让服务端做最终校验
+      if (code === "PREFLIGHT_UNAVAILABLE") { setCheck({ status: "skipped" }); return; }
       setErrorCode(code); setError(rejectTitle(code) ?? REJECT_COPY.FILE_TYPE_INVALID);
       setCheck({ status: "error", code });
     });
@@ -342,6 +348,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               <span className="proof-file-meta">{(file.size / 1_048_576).toFixed(1)}MB
                 {check.status === "checking" ? <span> 正在检查文件…</span>
                   : check.status === "ok" ? <b className="ok"> ✓ 页数 {check.pageCount} / 20 · 未加密</b>
+                  : check.status === "skipped" ? <span> 未能预检，上传后由服务端校验</span>
                   : null}</span>
             </div>
             <ProofButton variant="quiet" disabled={busy} onClick={() => inputRef.current?.click()}>重新选择</ProofButton>
@@ -358,8 +365,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
                 </details>}
               </>
               : <>
-                {/* 选了新文件要等预检通过才能上传；刷新恢复的 fileId 没有本地文件，直接可重试 */}
-                <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" : !fileId)} onClick={() => void start()}>
+                {/* 选了新文件要等预检通过才能上传（预检本身没跑起来时放行，交给服务端）；刷新恢复的 fileId 没有本地文件，直接可重试 */}
+                <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" && check.status !== "skipped" : !fileId)} onClick={() => void start()}>
                   {fileId ? "重新解析原 PDF" : "上传并解析简历 →"}</ProofButton>
                 {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
                   尝试本机 OCR</ProofButton>}

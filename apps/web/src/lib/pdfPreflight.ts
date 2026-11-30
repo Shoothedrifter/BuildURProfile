@@ -3,26 +3,40 @@
 
 let workerConfigured = false;
 
-type PreflightCode = "PDF_ENCRYPTED" | "FILE_TYPE_INVALID";
+// PDF_ENCRYPTED / FILE_TYPE_INVALID 是文件的问题，页面进入红框态；
+// PREFLIGHT_UNAVAILABLE 是预检基础设施本身没跑起来（chunk 加载不到、文件读不出），页面跳过预检交给服务端
+type PreflightCode = "PDF_ENCRYPTED" | "FILE_TYPE_INVALID" | "PREFLIGHT_UNAVAILABLE";
+
+// 用函数声明而非推断类型的箭头函数：TS 只对「声明返回 never 的函数」做不可达收窄，catch 里调它才算不正常退出
+function coded(code: PreflightCode): never { throw Object.assign(new Error(code), { code }); }
+const hasCode = (cause: unknown): cause is { code: string } =>
+  typeof (cause as { code?: unknown } | null)?.code === "string";
 
 export async function preflightPdf(file: File): Promise<{ pageCount: number }> {
-  const pdfjs = await import("pdfjs-dist");
-  if (!workerConfigured) {
-    // worker 交给打包器处理；Turbopack 若拒绝此写法，回落到 public/ 静态文件
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-    workerConfigured = true;
+  // 动态 import、worker 配置、读字节、建任务任一失败都不是文件的问题
+  let task: import("pdfjs-dist").PDFDocumentLoadingTask;
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    if (!workerConfigured) {
+      // worker 交给打包器（webpack）处理；若打包器拒绝此写法，回落到 public/ 静态文件
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+      workerConfigured = true;
+    }
+    const data = await file.arrayBuffer();
+    task = pdfjs.getDocument({ data });
+  } catch {
+    coded("PREFLIGHT_UNAVAILABLE");
   }
-  const data = await file.arrayBuffer();
-  const task = pdfjs.getDocument({ data });
   try {
     const doc = await task.promise;
+    // 服务端同款口径：空密码能打开的 owner-password 文档也算加密（files.mjs 以 getPermissions() !== null 拒绝）
+    if (await doc.getPermissions() !== null) coded("PDF_ENCRYPTED");
     return { pageCount: doc.numPages };
   } catch (cause) {
-    // 加密文档在 getDocument 阶段就抛 PasswordException，与服务端口径一致
-    const encrypted = cause instanceof pdfjs.PasswordException
-      || (cause as { name?: string } | null)?.name === "PasswordException";
-    const code: PreflightCode = encrypted ? "PDF_ENCRYPTED" : "FILE_TYPE_INVALID";
-    throw Object.assign(new Error(code), { code });
+    if (hasCode(cause)) throw cause;
+    // 加密文档在 getDocument 阶段抛 PasswordException，与服务端口径一致
+    const encrypted = cause instanceof Error && cause.name === "PasswordException";
+    coded(encrypted ? "PDF_ENCRYPTED" : "FILE_TYPE_INVALID");
   } finally {
     void task.destroy();
   }
