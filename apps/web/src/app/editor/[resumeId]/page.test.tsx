@@ -613,3 +613,22 @@ it('shows an unchanged save result and opens empty or failed image management wi
   fireEvent.click(within(panel).getByRole('button', {name:'关闭未保存图片'}));
   expect(screen.queryByRole('region', {name:'未保存图片'})).not.toBeInTheDocument();
 });
+
+it("shows a three-column skeleton while reading and retries a failed read", async () => {
+  let failFirst = true;
+  vi.mocked(resumeApi.read).mockImplementation(async () => {
+    if (failFirst) { failFirst = false; throw new Error("网络抖动"); }
+    return { draft: normalizeResumeDraft(fixture), revision: 1, expiresAt: "" };
+  });
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  const skeleton = screen.getByLabelText("正在读取草稿");
+  expect(skeleton).toHaveAttribute("aria-busy", "true");
+  expect(within(skeleton).queryByRole("heading")).not.toBeInTheDocument();
+  expect(within(skeleton).queryByRole("button")).not.toBeInTheDocument();
+  // 读取失败后不只有「返回上传」，还能原地重试
+  fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+  expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("正在读取草稿")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  view.unmount();
+});

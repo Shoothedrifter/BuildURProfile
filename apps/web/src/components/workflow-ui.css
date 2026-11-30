@@ -263,6 +263,36 @@
   height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
 }
 
+/* 编辑器读取中：三栏骨架（清单线 / 条目卡 / 原文面板），复用上传页的 proof-skeleton 动画 */
+.workflow-ui .proof-confirm-skeleton > [aria-hidden] {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
+  animation: proof-skeleton 1.2s ease-in-out infinite alternate;
+}
+
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-line {
+  display: block;
+  height: 14px;
+  margin-block: 4px;
+  background: var(--proof-accent-soft);
+}
+
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-card {
+  min-height: 120px;
+  border: 1px solid var(--proof-line);
+  background: var(--proof-surface);
+}
+
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-card--pdf {
+  position: sticky;
+  top: var(--workflow-sticky-offset);
+  min-height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
+}
+
 .workflow-ui .proof-style-layout {
   grid-template-columns: minmax(0, 1.85fr) minmax(360px, 1fr);
   gap: 24px;
@@ -377,7 +407,8 @@
     transition: none;
     transform: none;
   }
-  .workflow-ui .proof-skeleton-card span {
+  .workflow-ui .proof-skeleton-card span,
+  .workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
     animation: none;
   }
 }

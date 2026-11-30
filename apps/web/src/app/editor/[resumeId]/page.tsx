@@ -54,6 +54,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 读取失败后原地重试：递增让 read effect 重跑
+  const [reloadKey, setReloadKey] = useState(0);
   const [savedAt, setSavedAt] = useState("");
   const [saveStatus,setSaveStatus]=useState<'saved'|'dirty'|'saving'|'offline'|'conflict'|'invalid'>('saved');
   const [saveFeedback, setSaveFeedback] = useState('');
@@ -158,7 +160,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         [blockId, { blockId, page, text }])));
     }).catch(() => { /* 原文对照不可用即隐藏 */ });
     return () => { active = false; };
-  }, [resumeId]);
+  }, [resumeId, reloadKey]);
 
   useEffect(()=>{
     if(!draft||!resumeId||!baseDraftRef.current)return;
@@ -498,7 +500,11 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       <ProofCard className="proof-error-card">
         <h1>简历不存在或已过期</h1>
         <p>{error}</p>
-        <ProofButton onClick={() => window.location.assign("/upload")}>返回上传</ProofButton>
+        <div className="proof-actions" style={{ marginTop: 16 }}>
+          {/* 网络抖动等临时错误可原地重读；真正过期时重试只会再次失败 */}
+          <ProofButton onClick={() => { setError(""); setReloadKey((key) => key + 1); }}>重试</ProofButton>
+          <ProofButton onClick={() => window.location.assign("/upload")}>返回上传</ProofButton>
+        </div>
       </ProofCard>
     </section>
   </AgentChrome>;
@@ -571,6 +577,12 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         })}</div>
         </>}
       </section>}
+      {/* 读取中：三栏骨架占位（清单 / 条目卡 / 原文面板），不含任何可操作元素 */}
+      {!draft && <div className="proof-confirm-layout proof-confirm-skeleton" aria-busy="true" aria-label="正在读取草稿">
+        <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <span key={index} className="proof-skeleton-line" />)}</div>
+        <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card" />)}</div>
+        <div aria-hidden="true" className="proof-skeleton-card proof-skeleton-card--pdf" />
+      </div>}
       {draft && <div className="proof-confirm-layout">
         <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
           label: labels[section.kind], pending: section.items.some((item) => item.needsReview) }))}
