@@ -49,7 +49,7 @@ test("an owned v10 pixel IP can be exported while project persistence and hosted
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
   const base = pixelConfig();
   const { id, revision } = await service.createProject("owner", base);
-  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
   const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
   const photo = await generation.savePortrait("owner", `data:image/png;base64,${image}`);
   const task = await generation.enqueue("owner", { config: base, portraitAssetId: photo.id, idempotencyKey: "delivery-preview" });
@@ -123,7 +123,7 @@ test("Pixel World default art is exportable for free and sharing requires entitl
 test("personal pixel HTML routes preserve the avatar selection and enforce CSRF and session ownership", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-http-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
-  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
   const exporter = createPaymentService(db, { gateway, paymentConfig: merchant, now: () => time,
     readPixelAvatarAsset: (sessionId, assetId) => generation.readArtworkAsset(sessionId, assetId) });
   const server = createPaymentHttpServer({db, service: exporter, paymentConfig: merchant,

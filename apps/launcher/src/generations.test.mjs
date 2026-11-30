@@ -1,3 +1,4 @@
+import { seedLegacyPortrait } from "./test-fixtures/legacy-portrait.mjs";
 import { openDatabase as openLegacyDatabase } from "../../../packages/storage/src/legacy-sqlite.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { createAssetStore } from "../../../packages/storage/src/generation/asset
 import { createPaymentHttpServer } from "../../web/src/server/http.mjs";
 import { cleanConfig, createPaymentService } from "../../web/src/server/service.mjs";
 
+const pixelConfig = { ...JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config, templateId: "pixel-world-v1" };
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
 const brief = {
   role: "frontend-creative-developer",
@@ -85,7 +87,7 @@ test("generation keeps original and optional cutout as separate private assets",
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
     const portrait = (await service.savePortrait("owner", png)).id;
     const config = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v1.json", "utf8")).expected.config;
-    const task = await service.enqueue("owner", { portraitAssetId: portrait, styleId: "lofi-print-anime", config, idempotencyKey: "dual-artwork" });
+    const task = await seedLegacyPortrait(db, "owner", { portraitAssetId: portrait, config, idempotencyKey: "dual-artwork" });
     const leased = await service.leaseNext();
     const bytes = Buffer.from(png.split(",")[1], "base64");
     const originalId = await service.storeOutput(task.id, { bytes, mime: "image/png" }, leased.lease_token);
@@ -177,13 +179,13 @@ test("production policy requires confirmed brief and denies portrait generation 
   const root = mkdtempSync(join(tmpdir(), "burp-generation-policy-"));
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1,
-      allowPortraits: false, requireBrief: true });
-    // 门控拆分：allowPortraits 只约束「发送给图像供应商」，上传照片进入私有资产区在生产亦可用。
+      requireBrief: true });
+
     const uploaded = await service.savePortrait("owner", png);
     assert.match(uploaded.id, /^[a-f0-9-]{36}$/);
     await assert.rejects(async () => await service.enqueue("owner", { idempotencyKey: "missing" }), /确认简历/);
     await assert.rejects(async () => await service.enqueue("owner", { brief, portraitAssetId: "avatar", styleId: "lofi-print-anime",
-      idempotencyKey: "portrait" }), /未启用肖像/);
+      idempotencyKey: "portrait" }), /暂不支持照片/);
     await assert.rejects(async () => await service.enqueueResume("owner", { resumeId: "missing", revision: 1,
       role: brief.role, templateId: "cyber-creator-v1", portraitAssetId: uploaded.id, idempotencyKey: "vendor-photo" }), /不存在/);
     assert.equal((await service.enqueue("owner", { brief, idempotencyKey: "text" })).status, "QUEUED");
@@ -224,8 +226,8 @@ test("stale worker cannot publish an avatar asset after a replacement lease", as
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time, leaseMs: 1000 });
     const portrait = await service.savePortrait("owner", png);
-    const task = await service.enqueue("owner", { brief, portraitAssetId: portrait.id,
-      styleId: "lofi-print-anime", idempotencyKey: "fence" });
+    const task = await seedLegacyPortrait(db, "owner", { brief, portraitAssetId: portrait.id,
+      idempotencyKey: "fence" });
     const first = await service.leaseNext();
     time += 1001;
     const second = await service.leaseNext();
@@ -281,8 +283,8 @@ test("running cancellation is visible and fences output; worker acknowledgment f
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
     const portrait = await service.savePortrait("owner", png);
-    const task = await service.enqueue("owner", { brief, portraitAssetId: portrait.id,
-      styleId: "lofi-print-anime", idempotencyKey: "cancel-running" });
+    const task = await seedLegacyPortrait(db, "owner", { brief, portraitAssetId: portrait.id,
+      idempotencyKey: "cancel-running" });
     const lease = await service.leaseNext();
     assert.equal((await service.getLeasedTask(task.id, lease.lease_token))?.id, task.id);
     assert.equal(await service.getLeasedTask(task.id, "wrong"), null);
@@ -337,7 +339,7 @@ test("private hero serves a compact sidecar and removes both files after expiry"
   let time = Date.now();
   try {
     await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", time, time + 8 * 24 * 60 * 60 * 1000);
-    const assets = createAssetStore({ db, assetRoot: root, minPixels: 1, now: () => time, allowPortraits: true });
+    const assets = createAssetStore({ db, assetRoot: root, minPixels: 1, now: () => time });
     const original = Buffer.from(png.split(",")[1], "base64");
     const compact = Buffer.from("synthetic compact image");
     const { id } = await assets.store("owner", "hero", original, "image/png");
@@ -384,8 +386,8 @@ test("new Pixel World photo tasks are local, session-owned and use the layered h
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
   const now = Date.now();
   for (const owner of ["owner", "other"]) await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(owner, now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
-  const closed = createGenerationService({ db, assetRoot: root, minPixels: 1, allowPortraits: false });
+  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
+  const closed = createGenerationService({ db, assetRoot: root, minPixels: 1 });
   const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const config = { ...expected.config, templateId: "pixel-world-v1" };
   const { id: portraitAssetId } = await service.savePortrait("owner", png);
@@ -393,9 +395,9 @@ test("new Pixel World photo tasks are local, session-owned and use the layered h
   const task = await service.enqueue("owner", options);
   assert.equal((await service.enqueue("owner", options)).id, task.id);
   assert.equal((await db.prepare("SELECT style_id FROM generations WHERE id=?").get(task.id)).style_id, "pixel-halfbody-v1");
-  const lease = await service.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true });
+  const lease = await closed.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true });
   assert.equal(lease?.workflow_version, "python-agent-v10");
-  // 门控拆分：allowPortraits=false 只禁止「发送给图像供应商」，上传照片进私有资产区仍可用。
+
   const directPhoto = await closed.savePortrait("owner", png);
   assert.match(directPhoto.id, /^[a-f0-9-]{36}$/);
   await assert.rejects(() => closed.enqueue("owner", options), { status: 403 });
@@ -413,7 +415,7 @@ for (const workflowVersion of ["python-agent-v7", "python-agent-v8", "python-age
     t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
     let now = Date.now();
     await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", now, now + 2 * 86400000);
-    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => now });
+    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => now });
     const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
     const config = { ...expected.config, templateId: "pixel-world-v1" };
     const { id: portraitAssetId } = await service.savePortrait("owner", png);
@@ -437,7 +439,7 @@ for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-age
     t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
     let now = Date.now();
     await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", now, now + 86400000);
-    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => now, leaseMs: 1000, maxAttempts: 1 });
+    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => now, leaseMs: 1000, maxAttempts: 1 });
     const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
     const photo = await service.savePortrait("owner", png);
     const task = await service.enqueue("owner", { config: { ...expected.config, templateId: "pixel-world-v1" },
@@ -462,7 +464,7 @@ for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-age
   });
 }
 
-test("cyber template derives its fixed portrait style and rejects a mismatched choice", async () => {
+test("new cyber portrait jobs are rejected whether pixel generation is enabled or disabled", async () => {
   const db = await openDatabase();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 99999);
   const root = mkdtempSync(join(tmpdir(), "burp-cyber-portrait-"));
@@ -471,11 +473,11 @@ test("cyber template derives its fixed portrait style and rejects a mismatched c
     const portrait = await service.savePortrait("owner", png);
     const saved = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;
     const cyber = { ...saved, templateId: "cyber-creator-v1" };
-    const task = await service.enqueue("owner", { config: cyber, portraitAssetId: portrait.id, idempotencyKey: "cyber-auto" });
-    assert.equal((await db.prepare("SELECT style_id FROM generations WHERE id=?").get(task.id)).style_id, "lofi-print-anime");
-    assert.equal((await service.enqueue("owner", { config: cyber, portraitAssetId: portrait.id, idempotencyKey: "cyber-auto" })).id, task.id);
-    await assert.rejects(async () => await service.enqueue("owner", { config: cyber, portraitAssetId: portrait.id,
-      styleId: "retro-flat-anime-head", idempotencyKey: "cyber-retro" }), /头像风格|模板/);
+    for (const pixelAvatarEnabled of [false, true]) {
+      const runtime = createGenerationService({ db, assetRoot: root, pixelAvatarEnabled });
+      await assert.rejects(() => runtime.enqueue("owner", { config: cyber, portraitAssetId: portrait.id,
+        idempotencyKey: "cyber-portrait" }), /暂不支持/);
+    }
     await assert.rejects(async () => await service.enqueue("owner", { config: { ...saved, templateId: "warm-v1" },
       portraitAssetId: portrait.id, idempotencyKey: "warm-photo" }), /暂不支持/);
   } finally { await db.close(); rmSync(root, { recursive: true, force: true }); }
@@ -533,8 +535,8 @@ test("warm macaron delivers the uploaded photo directly without a vendor portrai
     idempotencyKey: "macaron-missing" }), { status: 404 });
   const foreign = await service.savePortrait("other", png);
   await assert.rejects(async () => await service.enqueueResume("owner", { ...input, photoAssetId: foreign.id, idempotencyKey: "macaron-foreign" }), { status: 404 });
-  // 门控拆分：allowPortraits=false 只拦「发送给图像供应商」，直出链路在生产同样可用。
-  const closed = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time, allowPortraits: false });
+
+  const closed = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time });
   const closedPhoto = await closed.savePortrait("owner", png);
   assert.equal((await closed.enqueueResume("owner", { ...input, photoAssetId: closedPhoto.id,
     idempotencyKey: "macaron-closed" })).status, "QUEUED");
@@ -585,14 +587,14 @@ test("generation enqueue is idempotent and owner-only", async () => {
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("b", 1, Date.now() + 99999);
   const root = mkdtempSync(join(tmpdir(), "burp-avatar-"));
   try {
-    const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
+    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
     const asset = await service.savePortrait("a", png);
-    const task = await service.enqueue("a", { portraitAssetId: asset.id, styleId: "lofi-print-anime", idempotencyKey: "first" });
-    assert.equal((await service.enqueue("a", { portraitAssetId: asset.id, styleId: "lofi-print-anime", idempotencyKey: "first" })).id, task.id);
+    const task = await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, idempotencyKey: "first" });
+    assert.equal((await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, idempotencyKey: "first" })).id, task.id);
     assert.equal((await service.getTask("a", task.id)).status, "QUEUED");
     await assert.rejects(async () => await service.getTask("b", task.id), /不存在|无权/);
-    await assert.rejects(async () => await service.enqueue("a", { portraitAssetId: asset.id, styleId: "retro-flat-anime-head", idempotencyKey: "retired" }), /未知肖像风格/);
-    await assert.rejects(async () => await service.enqueue("a", { portraitAssetId: asset.id, styleId: "yellow-hair-doodle", idempotencyKey: "second" }), /未知肖像风格/);
+    await assert.rejects(async () => await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, styleId: "retro-flat-anime-head", idempotencyKey: "retired" }), /头像风格/);
+    await assert.rejects(async () => await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, styleId: "yellow-hair-doodle", idempotencyKey: "second" }), /头像风格/);
   } finally { await db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -603,7 +605,7 @@ test("output storage is idempotent across worker restarts", async () => {
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
     const portrait = await service.savePortrait("a", png);
-    const task = await service.enqueue("a", { portraitAssetId: portrait.id, styleId: "lofi-print-anime", idempotencyKey: "once" });
+    const task = await seedLegacyPortrait(db, "a", { portraitAssetId: portrait.id, idempotencyKey: "once" });
     const bytes = Buffer.from(png.split(",")[1], "base64");
     const first = await service.storeOutput(task.id, { bytes, mime: "image/png" });
     assert.equal(await service.storeOutput(task.id, { bytes, mime: "image/png" }), first);
@@ -614,7 +616,7 @@ test("output storage is idempotent across worker restarts", async () => {
 test("HTTP generation endpoints require CSRF and do not expose another session's asset", async () => {
   const db = await openDatabase();
   const root = mkdtempSync(join(tmpdir(), "burp-avatar-"));
-  const generationService = createGenerationService({ db, assetRoot: root, minPixels: 1 });
+  const generationService = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
   const server = createPaymentHttpServer({ db, service: {}, generationService, paymentConfig: null, priceFen: null });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -630,7 +632,7 @@ test("HTTP generation endpoints require CSRF and do not expose another session's
     assert.equal((await fetch(`${base}/api/hero-assets/${id}`, { headers: { cookie } })).status, 404);
     const queued = await fetch(`${base}/api/generations`, { method: "POST", headers: {
       cookie, "x-csrf-token": csrfToken, "content-type": "application/json"
-    }, body: JSON.stringify({ brief, portraitAssetId: id, styleId: "lofi-print-anime", idempotencyKey: "http-hero" }) });
+    }, body: JSON.stringify({ config: pixelConfig, portraitAssetId: id, idempotencyKey: "http-hero" }) });
     assert.equal(queued.status, 201);
     const task = await queued.json();
     const heroId = await generationService.storeOutput(task.id, { bytes: Buffer.from(png.split(",")[1], "base64"), mime: "image/png" });
@@ -676,10 +678,10 @@ test("local generation allows repeated portrait tests and removes expired photo 
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("a", 1, time + 2 * 86400000);
   const root = mkdtempSync(join(tmpdir(), "burp-avatar-"));
   try {
-    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time });
+    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
     const portrait = await service.savePortrait("a", png);
     for (let i = 0; i < 7; i++) {
-      assert.equal((await service.enqueue("a", { portraitAssetId: portrait.id, styleId: "lofi-print-anime", idempotencyKey: `try-${i}` })).status, "QUEUED");
+      assert.equal((await service.enqueue("a", { portraitAssetId: portrait.id, config: pixelConfig, idempotencyKey: `try-${i}` })).status, "QUEUED");
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM generations WHERE owner_session_id='a' AND portrait_asset_id IS NOT NULL").get()).count, 7);
     const path = (await db.prepare("SELECT path FROM avatar_assets WHERE id=?").get(portrait.id)).path;
@@ -697,7 +699,7 @@ test("expired hero is not returned as a successful preview", async () => {
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time });
     const photo = await service.savePortrait("a", png);
-    const task = await service.enqueue("a", { portraitAssetId: photo.id, styleId: "lofi-print-anime", idempotencyKey: "expiry" });
+    const task = await seedLegacyPortrait(db, "a", { portraitAssetId: photo.id, idempotencyKey: "expiry" });
     await service.storeOutput(task.id, { bytes: Buffer.from(png.split(",")[1], "base64"), mime: "image/png" });
     await service.complete(task.id);
     time += 7 * 86400000 + 1;
@@ -713,7 +715,7 @@ test("an attached Pixel World candidate with a missing file cannot be reused", a
   try {
     const time = Date.now();
     await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("a", time, time + 86400000);
-    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => time });
+    const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
     const config = JSON.parse(readFileSync(new URL("../../../packages/contracts/fixtures/agent-golden.v3.json", import.meta.url))).expected.config;
     const portrait = await service.savePortrait("a", png);
     const task = await service.enqueue("a", { portraitAssetId: portrait.id, idempotencyKey: "missing-result",

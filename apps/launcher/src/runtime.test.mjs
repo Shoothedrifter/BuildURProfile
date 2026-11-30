@@ -6,12 +6,64 @@ import { join } from "node:path";
 import { testDatabaseUrl, testSchema } from "./postgres-test-db.mjs";
 import { handleNextRouteRequest, getAppRuntime } from "../../web/src/server/runtime.mjs";
 
+test("the same pixel avatar switch governs the catalog and admission in development and production", async (t) => {
+  const config = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;
+  const dataUrl = "data:image/webp;base64," + readFileSync(new URL("../../web/public/pixel-world-default.webp", import.meta.url)).toString("base64");
+  for (const [mode, host, payment] of [["development", "127.0.0.1", "sandbox"], ["production", "0.0.0.0", "production"]]) {
+    for (const enabled of [false, true]) {
+      await t.test(`${mode}: ${enabled ? "enabled" : "disabled"}`, async () => {
+        const root = mkdtempSync(join(tmpdir(), "burp-avatar-switch-"));
+        const schema = testSchema();
+        const settings = {
+          NODE_ENV: mode, SERVER_HOST: host, PAYMENT_ENV: payment, PIXEL_AVATAR_ENABLED: enabled ? "1" : "0",
+          DATABASE_URL: testDatabaseUrl(), DATABASE_SCHEMA: schema, AGENT_SERVICE_TOKEN: "t".repeat(64),
+          AVATAR_ASSET_ROOT: join(root, "avatars"), RESUME_FILE_ROOT: join(root, "resumes")
+        };
+        const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+        const savedRuntime = globalThis.__buildurprofile_next_runtime__;
+        delete globalThis.__buildurprofile_next_runtime__;
+        Object.assign(process.env, settings);
+        const route = (path, init) => handleNextRouteRequest(new Request(`http://127.0.0.1${path}`, init));
+        try {
+          const session = await route("/api/session");
+          const cookie = session.headers.get("set-cookie").split(";")[0];
+          const headers = { cookie, "x-csrf-token": (await session.json()).csrfToken, "content-type": "application/json" };
+          const catalog = await route("/api/avatar-styles", { headers });
+          assert.equal(catalog.status, 200);
+          assert.deepEqual((await catalog.json()).styles.map(({ id }) => id), enabled ? ["pixel-halfbody-v1"] : []);
+          const upload = await route("/api/portraits", { method: "POST", headers, body: JSON.stringify({ dataUrl }) });
+          assert.equal(upload.status, 201);
+          const portraitAssetId = (await upload.json()).id;
+          const generation = await route("/api/generations", { method: "POST", headers, body: JSON.stringify({
+            config: { ...config, templateId: "pixel-world-v1" }, portraitAssetId, idempotencyKey: "pixel-parity"
+          }) });
+          assert.equal(generation.status, enabled ? 201 : 403);
+        } finally {
+          try {
+            const runtime = await globalThis.__buildurprofile_next_runtime__;
+            if (runtime) {
+              await runtime.db.exec(`DROP SCHEMA "${schema}" CASCADE`);
+              await runtime.close();
+            }
+          } finally {
+            globalThis.__buildurprofile_next_runtime__ = savedRuntime;
+            for (const [key, value] of Object.entries(previous)) {
+              if (value === undefined) delete process.env[key]; else process.env[key] = value;
+            }
+            rmSync(root, { recursive: true, force: true });
+          }
+        }
+      });
+    }
+  }
+});
+
 test("development replaces a stale global runtime before validating macaron photo requests", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "burp-runtime-reload-"));
   const schema = testSchema();
   const settings = {
     NODE_ENV: "development", DATABASE_URL: testDatabaseUrl(), DATABASE_SCHEMA: schema,
-    AGENT_SERVICE_TOKEN: "t".repeat(64), AVATAR_DEMO_ENABLED: "0",
+    AGENT_SERVICE_TOKEN: "t".repeat(64), PIXEL_AVATAR_ENABLED: "0",
     AVATAR_ASSET_ROOT: join(root, "avatars"), RESUME_FILE_ROOT: join(root, "resumes")
   };
   const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));

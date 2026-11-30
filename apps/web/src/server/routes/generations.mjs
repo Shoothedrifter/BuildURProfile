@@ -1,11 +1,10 @@
 import { ServiceError } from "../service.mjs";
-import { listAvatarStyles } from "../../../../../packages/skills/src/avatar-catalog.ts";
 
 /** Session and CSRF checks are completed by the HTTP shell before this router runs. */
-export async function handleGenerationRoutes({ req, res, url, parts, sessionId, service, portraitEnabled,
+export async function handleGenerationRoutes({ req, res, url, parts, sessionId, service,
   bodyJson, sendJson }) {
   if (req.method === "GET" && url.pathname === "/api/avatar-styles") {
-    sendJson(res, 200, { styles: portraitEnabled ? listAvatarStyles() : [] }); return true;
+    sendJson(res, 200, { styles: service.avatarStyles }); return true;
   }
   if (req.method === "POST" && url.pathname === "/api/portraits") {
     sendJson(res, 201, await service.savePortrait(sessionId, (await bodyJson(req, 14 * 1024 * 1024)).dataUrl)); return true;
@@ -24,7 +23,6 @@ export async function handleGenerationRoutes({ req, res, url, parts, sessionId, 
     if (!input?.resumeId && !input?.brief && !(input?.portraitAssetId && input?.config)) {
       throw new ServiceError(400, "请先确认简历内容并完成测评。未上传照片时不能提交旧版配置。");
     }
-    if (input.portraitAssetId && !portraitEnabled) throw new ServiceError(403, "当前环境未启用肖像生成。");
     if (!input.resumeId && ["resume-v2","resume-v3"].includes(input.brief?.content?.resume?.version)) throw new ServiceError(400,"请使用已保存草稿生成作品。");
     sendJson(res, 201, input.resumeId ? await service.enqueueResume(sessionId, input) : await service.enqueue(sessionId, input)); return true;
   }

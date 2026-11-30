@@ -7,7 +7,7 @@
 | 样例 | 用途 | 实际目标或注入方式 |
 | --- | --- | --- |
 | [apps/launcher/.env.local.example](../../apps/launcher/.env.local.example) | 本机 Next.js 与开发启动器 | 根 `.env` |
-| [apps/launcher/.env.example](../../apps/launcher/.env.example) | Compose 的 Next.js 支付配置 | 根 `.env.api` |
+| [apps/launcher/.env.example](../../apps/launcher/.env.example) | Compose 的 Next.js 支付与像素头像配置 | 根 `.env.api` |
 | [apps/agent/.env.example](../../apps/agent/.env.example) | Python 图像与简历文本供应商 | 根 `.env.agent` |
 | [deploy/.env.compose.example](../../deploy/.env.compose.example) | Compose 的共享服务令牌和 PostgreSQL 密码 | 补入根 `.env` |
 
@@ -28,7 +28,7 @@
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
 2. 运行 `npm ci` 和 `uv sync --project apps/agent --frozen --extra test`。
    若需在本机处理扫描页，另安装 Tesseract 可执行文件及 `eng`、`chi_sim` 语言包，并验证 `tesseract --list-langs` 包含两者；Compose 的 Agent 镜像已安装这些组件。缺少组件时普通文本解析仍可使用，OCR 会返回专用错误码。
-3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。旧浏览器解析与无照片预览可直接运行 `npm run dev`。新 Agent 简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，按所选 OpenAI 或 GLM 供应商填入模型和对应 Key；需要支付时，再从 `apps/launcher/.env.local.example` 准备根 `.env`；需要肖像时运行 `npm run setup:avatar` 并配置图像供应商。修改 `.env.agent` 后重启 `npm run dev`，运行中的 Python Agent 不会自动重新读取它。
+3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。旧浏览器解析与无照片预览可直接运行 `npm run dev`。新 Agent 简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，按所选供应商填入模型和对应 Key；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
 4. 打开 `http://127.0.0.1:5173`；Next.js 开发服务默认监听 5173（前后端同源），Agent 默认 8788。图像服务配置见[Agent](../agent/README.md)，支付字段见[支付文档](../api/payment.md)。
 
 启动脚本会自动检测 `apps/agent/.venv/bin/python`（Unix）与 `apps/agent/.venv/Scripts/python.exe`（Windows），也可通过环境变量 `PYTHON` 显式指定 Python 路径。
@@ -69,6 +69,12 @@ docker compose -p buildurprofile-production -f compose.agent.yml ps
 ```
 
 Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上的 Nginx 负责 HTTPS 和反向代理至 `http://127.0.0.1:8787`，并在转发前拒绝 `/_internal/agent/` 和 `/api/_internal/agent/` 及其子路径；支付宝通知路径 `/api/payment/notify` 必须允许 POST 且不重定向。两个 PostgreSQL 数据库和应用文件卷均需备份；不要使用 `down -v` 删除生产卷。确认 `/healthz` 和 `/readyz` 正常，以及公网内部接口不可访问。支付宝回调和真实付款仍须在域名及生产凭据就绪后按[支付上线验收](../api/payment.md)逐项验证。
+
+### 像素头像启用与验收
+
+1. 在 Compose 的 `.env.api` 或本地根 `.env` 设置 `PIXEL_AVATAR_ENABLED=1`。这是 Web 服务端开关，默认关闭；不区分监听地址、支付环境或构建模式。旧 `AVATAR_DEMO_ENABLED` 不再读取。赛博科技的旧肖像任务不再接受新提交；像素头像无需安装旧版风格资源。
+2. 只在 Agent 的 `.env.agent` 中配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，确保 Agent 能访问 Cloudflare Workers AI。生产部署使用现有 Compose 项目名执行上文的更新命令；仅改环境变量时也需重建对应容器，不要删除卷。
+3. 用有效会话检查 `GET /api/avatar-styles`：开启时只返回 `pixel-halfbody-v1`，关闭时返回空列表。再用获准传输的合成肖像完成一次像素头像生成，检查预览与单文件 HTML 及正式分享的默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
 
 ### GitHub Pages 授权与验收
 

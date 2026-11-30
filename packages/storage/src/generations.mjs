@@ -4,17 +4,19 @@ import { ServiceError } from '../../contracts/src/validation.mjs';
 import { transaction } from './database.mjs';
 import { createAssetStore } from "./generation/assets.mjs";
 import { createGenerationQueue } from "./generation/queue.mjs";
+import { listAvatarStyles, PIXEL_AVATAR_STYLE_ID } from "../../skills/src/avatar-catalog.ts";
 
 export { cleanGenerationBrief } from "./generation/brief.mjs";
 
 /** API/worker storage facade. Payment and graph modules depend on this port, not on each other. */
 export function createGenerationService({ db, assetRoot = "data/avatar-assets", minPixels = 256, now = () => Date.now(),
-  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, allowPortraits = true, requireBrief = false }) {
-  const assets = createAssetStore({ db, assetRoot, minPixels, now, allowPortraits });
+  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, pixelAvatarEnabled = false, requireBrief = false }) {
+  const assets = createAssetStore({ db, assetRoot, minPixels, now });
   const media = createResumeMediaStore({db,now});
   const queue = createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-    allowPortraits, requireBrief });
+    pixelAvatarEnabled, requireBrief });
   return {
+    avatarStyles: pixelAvatarEnabled ? listAvatarStyles().filter(({ id }) => id === PIXEL_AVATAR_STYLE_ID) : [],
     savePortrait: assets.savePortrait,
     readAsset: assets.readAsset,
     readArtworkAsset: assets.readArtworkAsset,

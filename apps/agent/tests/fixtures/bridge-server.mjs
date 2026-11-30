@@ -1,3 +1,4 @@
+import { seedLegacyPortrait } from "../../../launcher/src/test-fixtures/legacy-portrait.mjs";
 import { pdf } from '../../../launcher/src/test-fixtures/resume-pdf.mjs';
 import { createResumeRepository } from '../../../../packages/storage/src/resumes/repository.mjs';
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -20,14 +21,13 @@ const portraitMime = portraitPath ? ({ ".jpg": "image/jpeg", ".jpeg": "image/jpe
   ".webp": "image/webp" })[extname(portraitPath).toLowerCase()] : "image/png";
 if (!portraitMime) throw new Error("Unsupported test portrait format");
 const portrait = await generationService.savePortrait("test-owner", `data:${portraitMime};base64,${portraitBytes.toString("base64")}`);
-const queuedPortrait = await generationService.enqueue("test-owner", { brief, idempotencyKey: "python-bridge-photo",
-  portraitAssetId: portrait.id, styleId: "lofi-print-anime" });
+const queuedPortrait = await seedLegacyPortrait(db, "test-owner", { brief, idempotencyKey: "python-bridge-photo", portraitAssetId: portrait.id });
 const resumeRepository = createResumeRepository({db,root:join(root,'resumes')});
 const ocrRequested=process.env.AGENT_TEST_OCR==='1';
 const uploadedResume = await resumeRepository.upload('test-owner',pdf(1,!ocrRequested),'synthetic.pdf','application/pdf');
 const parsedResume = await resumeRepository.queue.parse('test-owner',{fileId:uploadedResume.fileId,idempotencyKey:'python-resume-bridge',ocrRequested});
 const token = process.env.AGENT_SERVICE_TOKEN;
-const server = createPaymentHttpServer({ db, service: {}, generationService, resumeRepository, portraitEnabled: true,
+const server = createPaymentHttpServer({ db, service: {}, generationService, resumeRepository,
   agentToken: token, secret: Buffer.alloc(32, 7), agentStyleLoader: (id) => ({ id, version: "test-v1",
     license: "MIT AND LicenseRef-Wibi-Personal-NonCommercial-1.0", sourceCommit: "test", manifestVersion: "1",
     attribution: "test", instructions: "flat anime portrait with solid colored background",

@@ -4,7 +4,7 @@ import { createResumeMediaStore } from './resume-media.mjs';
 import { randomUUID } from "node:crypto";
 import { ServiceError, cleanConfig } from "../../../contracts/src/validation.mjs";
 import { transaction } from "../database.mjs";
-import { DEFAULT_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID, TEMPLATE_PORTRAIT_POLICIES } from "../../../skills/src/avatar-catalog.ts";
+import { PIXEL_AVATAR_STYLE_ID } from "../../../skills/src/avatar-catalog.ts";
 import { cleanGenerationBrief } from "./brief.mjs";
 import { validateImage } from "./assets.mjs";
 
@@ -20,7 +20,7 @@ export function isPixelCandidateWorkflow(version) {
 }
 
 export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-  allowPortraits, requireBrief }) {
+  pixelAvatarEnabled, requireBrief }) {
   const media=createResumeMediaStore({db,now});
   async function publicTask(row) {
     const deleted = row.project_id && (await db.prepare("SELECT deleted_at FROM projects WHERE id=?").get(row.project_id))?.deleted_at != null;
@@ -66,23 +66,19 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
   }
   async function enqueue(sessionId, { portraitAssetId = null, styleId = null, idempotencyKey, config = null, brief = null }) {
     if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(idempotencyKey)) throw new ServiceError(400, "生成请求标识无效。");
-    if (portraitAssetId && !allowPortraits) throw new ServiceError(403, "当前环境未启用肖像生成。");
+    if (portraitAssetId && config?.templateId === "pixel-world-v1" && !pixelAvatarEnabled) {
+      throw new ServiceError(403, "当前部署未启用像素头像生成。");
+    }
     if (requireBrief && !brief) throw new ServiceError(400, "请先确认简历内容并完成测评。");
     if (brief && config) throw new ServiceError(400, "生成请求不能同时包含已生成配置和确认内容。");
     const safeConfig = config ? cleanConfig(config) : null;
     const safeBrief = brief ? JSON.stringify(cleanGenerationBrief(brief)) : null;
     const templateId = brief?.templateId ?? config?.templateId;
     if (portraitAssetId) {
-      if (templateId === "pixel-world-v1" && brief) throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
-      if (templateId) {
-        const policy = TEMPLATE_PORTRAIT_POLICIES[templateId];
-        if (!policy) throw new ServiceError(400, "当前模板暂不支持照片生成。");
-        if (styleId && styleId !== policy.styleId) throw new ServiceError(400, "头像风格与网站模板不匹配。");
-        styleId = policy.styleId;
-      } else {
-        styleId ??= DEFAULT_AVATAR_STYLE_ID;
-        if (styleId !== DEFAULT_AVATAR_STYLE_ID) throw new ServiceError(400, "未知肖像风格。");
-      }
+      if (brief?.templateId === "pixel-world-v1") throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
+      if (config?.templateId !== "pixel-world-v1") throw new ServiceError(400, "当前模板暂不支持照片生成。");
+      if (styleId && styleId !== PIXEL_AVATAR_STYLE_ID) throw new ServiceError(400, "头像风格与网站模板不匹配。");
+      styleId = PIXEL_AVATAR_STYLE_ID;
     } else if (styleId) throw new ServiceError(400, "未上传照片时不能选择生图风格。");
     const existing = await db.prepare("SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?").get(sessionId, idempotencyKey);
     const reuse = existing => {

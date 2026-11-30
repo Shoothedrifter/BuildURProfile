@@ -83,7 +83,7 @@ function parseRoute(path) {
   return raw;
 }
 
-export function createRequestHandler({ db, service, generationService = null, resumeRepository = null, portraitEnabled = true, agentToken = null,
+export function createRequestHandler({ db, service, generationService = null, resumeRepository = null, agentToken = null,
   agentStyleLoader, paymentConfig, priceFen, configurationError = null,
   secret = loadSessionSecret(), htmlBuilder = buildStaticHtml, pixelFont = createPixelFontService(),
   githubConfig = null, githubFetch, githubNow, registerCleanup, queueNotifications }) {
@@ -115,7 +115,7 @@ export function createRequestHandler({ db, service, generationService = null, re
         if (resumeRepository && await handleInternalResumeAgentRoutes({req,res,parts,repository:resumeRepository,agentToken:configuredAgentToken,queueNotifications,bodyJson,sendJson})) return;
         if (!generationService) throw new ServiceError(404, "接口不存在。");
         if (await handleInternalAgentRoutes({ req, res, parts, service: generationService,
-          agentToken: configuredAgentToken, queueNotifications, portraitEnabled, bodyJson, sendJson, styleLoader: agentStyleLoader })) return;
+          agentToken: configuredAgentToken, queueNotifications, bodyJson, sendJson, styleLoader: agentStyleLoader })) return;
         throw new ServiceError(404, "接口不存在。");
       }
       if (req.method === "POST" && url.pathname === "/api/payment/notify") {
@@ -173,7 +173,7 @@ export function createRequestHandler({ db, service, generationService = null, re
         }
         if (resumeRepository && await handleResumeRoutes({ req, res, parts, sessionId, repository: resumeRepository, sendJson, bodyJson })) return;
         if (generationService && await handleGenerationRoutes({ req, res, url, parts, sessionId,
-          service: generationService, portraitEnabled, bodyJson, sendJson })) return;
+          service: generationService, bodyJson, sendJson })) return;
         if (req.method === "GET" && url.pathname === "/api/projects") { sendJson(res, 200, await service.listProjects(sessionId)); return; }
         if (req.method === "POST" && url.pathname === "/api/projects") {
           const input = await bodyJson(req);

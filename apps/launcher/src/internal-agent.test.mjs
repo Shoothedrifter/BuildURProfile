@@ -1,3 +1,4 @@
+import { seedLegacyPortrait } from "./test-fixtures/legacy-portrait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -24,7 +25,7 @@ async function post(base, path, body, headers = {}) {
   return fetch(`${base}${path}`, { method: "POST", headers: jsonHeaders(headers), body: JSON.stringify(body) });
 }
 function agentRequests(db, generationService) {
-  const handler = createRequestHandler({ db, service: {}, generationService, portraitEnabled: true,
+  const handler = createRequestHandler({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 7) });
   return (path, body, headers = {}) => dispatchWebRequest(new Request(`http://test/_internal/agent/${path}`, {
     method: body === undefined ? "GET" : "POST", headers: jsonHeaders(headers),
@@ -36,9 +37,9 @@ test("internal Agent bridge requires token and leases only the versioned public 
   const root = mkdtempSync(join(tmpdir(), "burp-agent-bridge-"));
   const db = await openDatabase();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), allowPortraits: false });
+  const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
   const task = await generationService.enqueue("owner", { brief, idempotencyKey: "bridge-no-photo" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService, portraitEnabled: false,
+  const server = createPaymentHttpServer({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 7) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -86,10 +87,10 @@ test("internal Agent bridge leases a queued v5 template generation", async () =>
   const root = mkdtempSync(join(tmpdir(), "burp-v5-bridge-"));
   const db = await openDatabase();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), allowPortraits: false });
+  const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
   const fixture = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const task = await generationService.enqueue("owner", { config: { ...fixture.expected.config, templateId: "cyber-creator-v1" }, idempotencyKey: "v5-lease" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService, portraitEnabled: false,
+  const server = createPaymentHttpServer({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 7) });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -121,7 +122,7 @@ test("Pixel World lease skips workers without support", async (t) => {
   const cyber = await generationService.enqueue("owner", {
     brief: { role: input.role, content: input.content, templateId: "cyber-creator-v1" }, idempotencyKey: "cyber"
   });
-  const server = createPaymentHttpServer({ db, service: {}, generationService, portraitEnabled: false,
+  const server = createPaymentHttpServer({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 7) });
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
   await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
@@ -147,7 +148,7 @@ test("Pixel World workers lease only their advertised avatar versions", async t 
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
   let now = Date.now();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => now });
+  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => now });
   const { input, expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const config = { ...expected.config, templateId: "pixel-world-v1" };
   for (const section of config.content.resume.sections) for (const item of section.items) item.supplement.images = [];
@@ -228,7 +229,7 @@ test("the current Pixel World avatar publishes actionable failures without resch
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
   let now = Date.now();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, now: () => now });
+  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => now });
   const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const config = { ...expected.config, templateId: "pixel-world-v1" };
   const photo = await service.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
@@ -262,7 +263,7 @@ test("generation leases leave explicit highlight states for capable workers", as
   const root = mkdtempSync(join(tmpdir(), "burp-highlights-bridge-"));
   const db = await openDatabase();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), allowPortraits: false });
+  const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
   const { input, expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const content = input.content;
   for (const section of content.resume.sections) for (const item of section.items) item.supplement.images = [];
@@ -273,7 +274,7 @@ test("generation leases leave explicit highlight states for capable workers", as
     brief: { role: input.role, content, templateId: "cyber-creator-v1" }, idempotencyKey: "highlights"
   });
   const older = await generationService.enqueue("owner", { brief, idempotencyKey: "legacy-brief" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService, portraitEnabled: false,
+  const server = createPaymentHttpServer({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 7) });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -303,7 +304,7 @@ test("queued v7 Pixel World photo tasks retain the leased recipe and asset endpo
   const db = await openDatabase();
   const now = Date.now();
   for (const owner of ["owner", "other"]) await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(owner, now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
+  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
   const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const config = { ...expected.config, templateId: "pixel-world-v1" };
   const photo = await service.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
@@ -339,9 +340,8 @@ test("internal Agent bridge streams only leased portrait and fences output and r
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
   const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), minPixels: 1 });
   const photo = await generationService.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
-  const task = await generationService.enqueue("owner", { brief, idempotencyKey: "bridge-photo",
-    portraitAssetId: photo.id, styleId: "lofi-print-anime" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService, portraitEnabled: true,
+  const task = await seedLegacyPortrait(db, "owner", { brief, idempotencyKey: "bridge-photo", portraitAssetId: photo.id });
+  const server = createPaymentHttpServer({ db, service: {}, generationService,
     agentToken: token, secret: Buffer.alloc(32, 8), agentStyleLoader: (id) => ({ id, version: "test-v1",
       license: "test-noncommercial", sourceCommit: "test", manifestVersion: "1", attribution: "test",
       instructions: "test instructions", localSummary: "test summary", referencePaths: [reference] }) });

@@ -107,30 +107,18 @@ export const generationApi = {
   async generatePortfolio(brief: GenerationBrief | {resumeId: string; revision: number; role: JobRole; answers: Record<string,number>} | {resumeId: string; revision: number; role: JobRole; templateId: TemplateId}, portrait?: { dataUrl: string },
     onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult> {
     const epoch = generationEpoch;
-    let portraitAssetId: string | null = null, photoAssetId: string | null = null;
+    let photoAssetId: string | null = null;
     if (portrait) {
+      if (!("templateId" in brief) || brief.templateId !== "warm-macaron-v1") throw new Error("原图直出仅支持暖调马卡龙模板。");
       const uploaded = await request<{ id: string }>("/api/portraits", { dataUrl: portrait.dataUrl });
       requireCurrent(epoch);
-      // 暖调马卡龙走照片直出：上传即入私有资产区，不创建发给图像供应商的肖像任务。
-      if ("templateId" in brief && brief.templateId === "warm-macaron-v1") photoAssetId = uploaded.id;
-      else portraitAssetId = uploaded.id;
+      photoAssetId = uploaded.id;
     }
     const task = await request<{ id: string }>("/api/generations", {
-      ...("resumeId" in brief ? brief : {brief}), portraitAssetId, ...(photoAssetId ? { photoAssetId } : {}), idempotencyKey: crypto.randomUUID()
+      ...("resumeId" in brief ? brief : {brief}), portraitAssetId: null, ...(photoAssetId ? { photoAssetId } : {}), idempotencyKey: crypto.randomUUID()
     });
     await retainTaskOrCancel(task.id, epoch);
     return waitForTask(task.id, epoch, onStatus);
-  },
-  async generateAvatar(dataUrl: string, config: DesignConfig): Promise<HeroArtwork> {
-    const epoch = generationEpoch;
-    const portrait = await request<{ id: string }>("/api/portraits", { dataUrl });
-    requireCurrent(epoch);
-    const task = await request<{ id: string }>("/api/generations", { portraitAssetId: portrait.id,
-      idempotencyKey: crypto.randomUUID(), config: toPublishedConfig(config) });
-    await retainTaskOrCancel(task.id, epoch);
-    const result = await waitForTask(task.id, epoch);
-    if (!result.heroArtwork) throw new Error("生成任务缺少肖像资产，请重新生成。");
-    return result.heroArtwork;
   },
   async resumeGeneration(onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult | null> {
     const id = sessionStorage.getItem(savedTaskKey);

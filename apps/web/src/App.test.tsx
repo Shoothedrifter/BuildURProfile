@@ -18,7 +18,7 @@ import { styleToConfig } from "./lib/mapping";
 import { skillShortLabels } from "./lib/resume";
 
 vi.mock("./lib/pdf", () => ({ extractPdfText: vi.fn() }));
-vi.mock("./lib/generationApi", () => ({ generationApi: { generatePortfolio: vi.fn(), generateAvatar: vi.fn(),
+vi.mock("./lib/generationApi", () => ({ generationApi: { generatePortfolio: vi.fn(),
   generatePixelAvatar: vi.fn(), pixelAvatarEnabled: vi.fn().mockResolvedValue(false),
   resumeGeneration: vi.fn().mockResolvedValue(null), clearSavedGeneration: vi.fn(),
   cancelSavedGeneration: vi.fn().mockResolvedValue(null) } }));
@@ -110,7 +110,6 @@ beforeEach(() => {
     return { config: { ...mapped, marquee: { ...mapped.marquee, items: skillShortLabels(brief.content.expertise.skills) },
       content: brief.content } };
   });
-  vi.mocked(generationApi.generateAvatar).mockReset();
   vi.mocked(generationApi.generatePixelAvatar).mockReset();
   vi.mocked(generationApi.pixelAvatarEnabled).mockReset().mockResolvedValue(false);
   vi.mocked(generationApi.resumeGeneration).mockReset().mockResolvedValue(null);
@@ -235,7 +234,8 @@ describe("showcase builder", () => {
   it("clears a pending pixel task and the busy state when opening another project", async () => {
     let finish!: (artwork: typeof pixelArtwork) => void;
     vi.mocked(generationApi.generatePixelAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    vi.mocked(paymentApi.projects).mockResolvedValue([{ id: "other", config: rawConfig as DesignConfig,
+    const content = projectConfirmedResumeV3(normalizeResumeDraft(resumeDraftFixture));
+    vi.mocked(paymentApi.projects).mockResolvedValue([{ id: "other", config: { ...rawConfig, templateId: "pixel-world-v1", content } as DesignConfigV4,
       revision: 1, paid: false, pendingAction: null, pendingAmountFen: null }]);
     const { input } = await reachPixelStyle();
     await choosePixelPhoto(input);
@@ -246,7 +246,7 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
     expect(signal.aborted).toBe(true);
     fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(screen.getByText("更换照片 →"));
+    fireEvent.click(await screen.findByText("更换照片 →"));
     expect(screen.getByRole("button", { name: /应用新照片/ })).toBeEnabled();
     await act(async () => finish(pixelArtwork));
     expect(JSON.parse(screen.getByTestId("design-config-json").textContent || "{}")).not.toHaveProperty("heroArtwork", pixelArtwork);
@@ -642,41 +642,16 @@ describe("showcase builder", () => {
     expect(screen.getByRole("heading", { name: "让每一段经历，都有证据可循" })).toBeInTheDocument();
   });
 
-  it("does not restore an avatar after its pending generation was removed", async () => {
-    let finish!: (value: { config: DesignConfig; heroArtwork: NonNullable<DesignConfig["heroArtwork"]> }) => void;
-    vi.mocked(generationApi.generatePortfolio).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    render(<App />);
-    await reachStyle();
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] } });
-    await screen.findByText("me.png");
-    answerAll();
-    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
-    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    fireEvent.click(screen.getByRole("button", { name: "移除照片" }));
-    await act(async () => finish({ config: rawConfig as DesignConfig, heroArtwork: { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "retro-flat-anime-head", alt: "已移除肖像" } }));
-    await waitFor(() => expect(screen.queryByAltText("已移除肖像")).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    expect(await screen.findByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
-  });
-
-  it("can regenerate a restored avatar while keeping edits to the current config", async () => {
-    const oldArtwork = { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "retro-flat-anime-head", alt: "旧肖像" };
-    vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config: rawConfig as DesignConfig, heroArtwork: oldArtwork });
-    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce({ assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789013", styleId: "lofi-print-anime", alt: "新肖像" });
+  it("keeps a restored legacy portrait editable without offering new legacy generation", async () => {
+    const heroArtwork = { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "retro-flat-anime-head", alt: "旧肖像" };
+    vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config: rawConfig as DesignConfig, heroArtwork });
     render(<App />);
     await screen.findByAltText("旧肖像");
     fireEvent.change(screen.getByRole("textbox", { name: "展示姓名" }), { target: { value: "Edited Person" } });
     fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(screen.getByText("更换照片 →"));
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "new.png", { type: "image/png" })] } });
-    await screen.findByText("new.png");
-    fireEvent.click(screen.getByRole("button", { name: /应用新照片/ }));
-    expect(await screen.findByAltText("新肖像")).toBeInTheDocument();
+    expect(screen.queryByText("更换照片 →")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Edited Person" })).toBeInTheDocument();
-    expect(vi.mocked(generationApi.generateAvatar).mock.calls[0][1].content.profile.name).toBe("Edited Person");
-    expect(vi.mocked(generationApi.generateAvatar).mock.calls[0][1].heroArtwork).toBeUndefined();
   });
-
   it("restores a completed local avatar task after refresh", async () => {
     vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config: rawConfig as DesignConfig,
       heroArtwork: { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "retro-flat-anime-head", alt: "恢复的动画肖像" } });
@@ -701,31 +676,15 @@ describe("showcase builder", () => {
     await waitFor(() => expect(json().heroPhoto).toEqual({ assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" }));
     expect(await screen.findByTestId("warm-macaron-page")).toBeInTheDocument();
   });
-  it("offers photo upload without portrait style choices", async () => {
+  it("keeps the cyber default portrait without offering legacy photo generation", async () => {
+    vi.mocked(generationApi.pixelAvatarEnabled).mockResolvedValue(true);
     render(<App />);
     await reachStyle();
-    const appearancePanel = screen.getByRole("region", { name: "头像与网站模板" });
-    expect(within(appearancePanel).getByRole("heading", { name: "网站模板" })).toBeInTheDocument();
-    expect(within(appearancePanel).getByRole("button", { name: /生成我的 Showcase/ })).toBeInTheDocument();
-    expect(within(appearancePanel).queryByText(/点击生成前只保留|当前模板将自动使用|图像供应商/)).not.toBeInTheDocument();
-    expect(screen.getByText(/实时预览/)).toBeInTheDocument();
-    expect(screen.getByText(/黄琬斐 \/ 个人作品集/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /复古扁平动画头|低清晰印刷感动漫/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /明黄发丝涂鸦/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /蜡笔极简扁平画/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /颗粒绒感玩偶/ })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] } });
-    expect(await screen.findByText("me.png")).toBeInTheDocument();
-    expect(within(screen.getByLabelText("首屏实时预览")).queryByRole("img")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "个人头像" })).queryByRole("img")).not.toBeInTheDocument();
-    expect(generationApi.generateAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
+    expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
     expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
       .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
-    fireEvent.click(screen.getByRole("button", { name: "移除照片" }));
-    expect(screen.queryByText("me.png")).not.toBeInTheDocument();
   });
-
   it("offers the cyber technology template and carries it into the generated showcase", async () => {
     render(<App />);
     await reachStyle();
@@ -768,62 +727,42 @@ describe("showcase builder", () => {
     expect(paymentApi.createProject).not.toHaveBeenCalled();
   });
 
-  it("adds generated portrait to hero and offers delivery", async () => {
-    vi.mocked(generationApi.generatePortfolio).mockImplementationOnce(async (brief) => ({
-      config: { ...styleToConfig(scoreAnswers("answers" in brief ? brief.answers : {}), brief.role), content: "content" in brief ? brief.content : ({} as DesignConfig["content"]) },
-      heroArtwork: { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "retro-flat-anime-head", alt: "动画肖像" }
-    }));
-    render(<App />);
-    await reachStyle();
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] } });
-    await screen.findByText("me.png");
-    answerAll();
-    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
-    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    expect(await screen.findByAltText("动画肖像")).toHaveAttribute("src", "/api/hero-assets/12345678-1234-1234-1234-123456789012");
-    expect(screen.getByRole("button", { name: /导出文件/ })).toBeInTheDocument();
-  });
-
-  it("shows the editor when a cyber portrait is still using the original poster", async () => {
-    vi.mocked(generationApi.generatePortfolio).mockImplementationOnce(async (brief) => ({
-      config: { ...rawConfig, templateId: "cyber-creator-v1",
-        content: "content" in brief ? brief.content : ({} as DesignConfig["content"]) } as DesignConfigV4,
+  it("restores the editor when an existing cyber portrait uses the original poster", async () => {
+    const content = projectConfirmedResumeV3(normalizeResumeDraft(resumeDraftFixture));
+    vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({
+      config: { ...rawConfig, templateId: "cyber-creator-v1", content } as DesignConfigV4,
       heroArtwork: { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012",
         styleId: "lofi-print-anime", alt: "动画肖像" }
-    }));
-    render(<App />);
-    await reachStyle();
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), {
-      target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] }
     });
-    await screen.findByText("me.png");
-    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
-    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    render(<App />);
     expect(await screen.findByText(/透明去背景未完成/)).toBeInTheDocument();
   });
-
-  it("lets a failed avatar request fall back to a text-only preview", async () => {
-    vi.mocked(generationApi.generatePortfolio).mockRejectedValueOnce(new Error("图像服务暂不可用"));
-    render(<App />);
-    await reachStyle();
-    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] } });
-    await screen.findByText("me.png");
-    answerAll();
-    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
+  it("lets the user explicitly skip a failed pixel avatar and generate with the default role", async () => {
+    const { input, config } = await reachPixelStyle();
+    vi.mocked(generationApi.generatePortfolio).mockResolvedValue({ config });
+    vi.mocked(generationApi.generatePixelAvatar).mockRejectedValueOnce(new Error("图像服务暂不可用"));
+    await choosePixelPhoto(input);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     await screen.findByText("图像服务暂不可用");
+    expect(screen.queryByTestId("pixel-world-page")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "移除照片" }));
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    expect(await screen.findByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
-  });
-  it("shows the local avatar controls in a tunnel production build", async () => {
-    vi.stubEnv("MODE", "tunnel");
-    vi.stubEnv("DEV", false);
-    render(<App />);
-    await reachStyle();
-    expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
+    const preview = within(await screen.findByTestId("pixel-world-page"));
+    expect(preview.getByRole("img", { name: "像素世界风默认角色" })).toBeInTheDocument();
+    expect(generationApi.generatePixelAvatar).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a capability request failure separately from a disabled pixel avatar", async () => {
+    window.history.replaceState(null, "", "/style/resume_synthetic");
+    vi.mocked(generationApi.pixelAvatarEnabled).mockRejectedValue(new Error("bad gateway"));
+    const draft = { ...normalizeResumeDraft(resumeDraftFixture), revision: 1 };
+    vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
+    fireEvent.click(await screen.findByRole("button", { name: /像素世界风/ }));
+    expect(await screen.findByText(/无法确认像素头像是否可用/)).toBeInTheDocument();
+    expect(screen.queryByText(/未启用像素头像/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
+  });
   it("loads published shares from the server when the hash changes", async () => {
     const originalHash = window.location.hash;
     const first = "a".repeat(43), second = "b".repeat(43);
