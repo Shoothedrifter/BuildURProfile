@@ -419,7 +419,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   align-items: start;
 }
 .proof-avatar-card { position: sticky; top: 20px; display: grid; gap: 16px; }
-.proof-avatar-upload { display: grid; gap: 12px; justify-items: start; cursor: pointer; }
+/* ⑫ 头像区兼作拖放目标：默认虚线框，文件悬停时实线高亮 */
+.proof-avatar-upload { display: grid; gap: 12px; justify-items: start; cursor: pointer; border: 1.5px dashed var(--proof-line); border-radius: var(--proof-radius); padding: 18px; }
+.proof-avatar-upload[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); }
 .proof-avatar-upload input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .proof-avatar-upload > strong { padding: 14px 24px; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); background: var(--proof-accent); box-shadow: 3px 3px 0 var(--proof-line); font-size: 15px; }
 .proof-file-name { overflow-wrap: anywhere; }

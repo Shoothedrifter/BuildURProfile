@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
 import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../packages/contracts/src/config";
 import type { ResumeDraftV2 } from "../../../packages/contracts/src/resume-draft";
 import { projectConfirmedResumeV3 } from "../../../packages/contracts/src/resume-draft";
@@ -387,10 +386,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
-  const onPhoto = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    if (!file) return;
-    event.currentTarget.value = "";
+  // 照片来自文件选择或拖放，input 的 value 由 AvatarPicker 自行清空
+  const onPhoto = (file: File) => {
     setError("");
     const version = ++generationVersion.current;
     pixelAvatarRequest.current?.abort();

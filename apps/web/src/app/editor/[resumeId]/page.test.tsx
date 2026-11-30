@@ -645,7 +645,7 @@ it("summarises review progress and autosave time in the sticky confirm bar", asy
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft: { ...draft, revision: 2 }, revision: 2, expiresAt: "" }));
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const bar = (await screen.findByRole("button", { name: "确认并选择风格 →" })).closest(".proof-actions")!;
+  const bar = (await screen.findByRole("button", { name: "确认并选择风格 →" })).closest<HTMLElement>(".proof-actions")!;
   expect(bar).toHaveClass("proof-confirm-actions");
   // 底部栏在骨架态就已渲染（按钮 disabled），等草稿加载后摘要才出现
   expect(await within(bar).findByText("还有 1 个模块待确认")).toHaveAttribute("data-pending", "true");

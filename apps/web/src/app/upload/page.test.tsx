@@ -191,7 +191,7 @@ it("offers a clean restart after a failed parse", async () => {
   sessionStorage.setItem("burp-agent-resume-id", "resume-1");
   sessionStorage.setItem("burp-agent-file-id", "file-1");
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", fileId: "file-1", status: "FAILED", errorCode: "PARSE_FAILED" });
-  vi.mocked(resumeApi.cancel).mockResolvedValue(undefined);
+  vi.mocked(resumeApi.cancel).mockResolvedValue({ status: "CANCELLED" });
   const view = render(<ResumeUpload />);
   expect(await screen.findByRole("alert")).toHaveTextContent("PARSE_FAILED");
   fireEvent.click(screen.getByRole("button", { name: "换一份文件" }));
@@ -218,7 +218,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     });
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
     // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
-    const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest('[role="status"]')!;
+    const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
     expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 1 页空白）");
     expect(card).toHaveTextContent("约 60% · 已用时 0 秒 · 预计 10–30 秒");
     const steps = within(card).getAllByRole("listitem");

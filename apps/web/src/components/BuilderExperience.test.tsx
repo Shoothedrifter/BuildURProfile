@@ -170,6 +170,20 @@ describe("BuilderExperience preset handover", () => {
     expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("button", { name: "理性简约" })).queryByText("✓")).not.toBeInTheDocument();
   });
+
+  it("accepts a dropped photo through the same handler as the file input", () => {
+    const { props } = renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;
+    fireEvent.dragOver(zone);
+    expect(zone).toHaveAttribute("data-dragging", "true");
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["x"], "me.png", { type: "image/png" })] } });
+    expect(zone).not.toHaveAttribute("data-dragging");
+    expect(props.onPhoto).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(props.onPhoto).mock.calls[0][0] as File).name).toBe("me.png");
+    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["y"], "you.png", { type: "image/png" })] } });
+    expect(props.onPhoto).toHaveBeenCalledTimes(2);
+    expect((vi.mocked(props.onPhoto).mock.calls[1][0] as File).name).toBe("you.png");
+  });
 });
 
 describe("BuilderExperience result photo settings", () => {

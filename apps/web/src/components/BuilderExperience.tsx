@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, DragEvent, ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import rawConfig from "../demo/config.json";
 import type { DraftField, ResumeDraft } from "../lib/resume";
@@ -143,9 +143,11 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
   generating: boolean;
   disabledReason?: string;
   inline?: boolean;
-  onPhoto: (event: ChangeEvent<HTMLInputElement>) => void;
+  onPhoto: (file: File) => void;
   onClear: () => void;
 }) {
+  // ⑫ 拖放态：文件悬停在头像区时高亮虚线框，离开或放下后恢复
+  const [dragging, setDragging] = useState(false);
   const content = <>
     <h2 id="avatar-heading">个人头像</h2>
     <p>{pixel
@@ -154,9 +156,23 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
         ? "照片可选。上传后存储于私有资产区，并在作品集中直接展示原图；不发送给图像生成供应商，保存作品时嵌入页面。"
         : "照片可选；此处不展示原图，生成后再查看与模板匹配的头像。"}</p>
     {enabled ? <>
-      <label className="proof-avatar-upload">
+      <label className="proof-avatar-upload" data-dragging={dragging || undefined}
+        onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault(); setDragging(false);
+          const file = event.dataTransfer.files[0];
+          if (file) onPhoto(file);
+        }}>
         <strong>{photoDataUrl ? "重新选择照片" : "上传照片"}</strong>
-        <input aria-label="选择个人肖像照片" type="file" accept="image/png,image/jpeg,image/webp" onChange={onPhoto} />
+        <p className="proof-avatar-drop-hint">拖放照片到此处，或点击上传</p>
+        <input aria-label="选择个人肖像照片" type="file" accept="image/png,image/jpeg,image/webp"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) onPhoto(file);
+            // 清空 input 让同一文件可再次触发 change
+            event.currentTarget.value = "";
+          }} />
       </label>
       <p className="proof-avatar-formats">PNG、JPEG、WebP，单张不超过 10 MiB。</p>
       {photoName && <p className="proof-file-name">{photoName}</p>}
@@ -233,7 +249,7 @@ export type BuilderExperienceProps = {
   onPhaseChange: (phase: WorkflowPhase) => void;
   onSelectFile: (file: File) => void;
   onParseFile: () => void;
-  onPhoto: (event: ChangeEvent<HTMLInputElement>) => void;
+  onPhoto: (file: File) => void;
   onClearPhoto: () => void;
   onUpdateSingle: (key: "name" | "email", value: string) => void;
   onUpdateGroup: (key: DraftGroup, index: number, change: Partial<DraftField>) => void;
