@@ -721,13 +721,20 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-parse-card { display: grid; gap: 14px; padding: 24px; border: 1.5px solid var(--proof-line);
   border-radius: var(--proof-radius); background: var(--proof-surface); box-shadow: var(--proof-shadow); }
 .proof-parse-card > p { margin: 0; }
-.proof-parse-steps { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; color: var(--proof-muted); }
-.proof-parse-steps span[data-state="done"], .proof-parse-steps span[data-state="active"] {
-  color: var(--proof-ink); font-weight: 700; }
-.proof-parse-steps span[data-state="active"]::after { content: " ●"; }
+.proof-parse-steps { display: grid; gap: 10px; margin: 0; padding-left: 1.4em; font-size: 14px; color: var(--proof-muted); }
+.proof-parse-steps li[data-state="done"] { color: var(--workflow-success); }
+.proof-parse-steps li[data-state="active"] { color: var(--proof-ink); font-weight: 700; }
+.proof-parse-steps li > span { display: inline-block; min-width: 1.2em; margin-right: 4px; }
 .proof-progress-track { height: 10px; border: 1.5px solid var(--proof-line); border-radius: 999px;
   background: var(--proof-bg); overflow: hidden; }
-.proof-progress-fill { height: 100%; background: var(--proof-accent); transition: width .3s ease; }
+/* 斜纹进度：静态条纹即可表达「进行中」，不额外做流动动画 */
+.proof-progress-fill { height: 100%; transition: width .3s ease;
+  background: repeating-linear-gradient(45deg, var(--proof-accent) 0 8px, color-mix(in srgb, var(--proof-accent) 80%, #000) 8px 16px); }
+/* 解析中右栏骨架：预览即将生成的条目卡轮廓 */
+.proof-parse-skeleton { display: grid; gap: 12px; }
+.proof-skeleton-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--proof-line); background: var(--proof-surface); }
+.proof-skeleton-card span { display: block; height: 12px; background: var(--proof-accent-soft); animation: proof-skeleton 1.2s ease-in-out infinite alternate; }
+@keyframes proof-skeleton { to { opacity: .45; } }
 /* 上传 / 解析失败横幅：与 .proof-inline-error 同色系，改为块级容器以容纳操作提示 */
 .proof-error-banner {
   padding: 14px 18px;

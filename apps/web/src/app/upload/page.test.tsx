@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import UploadPage from "./page";
 import { ResumeUpload } from "../../components/ResumeUpload";
 import { resumeApi } from "../../lib/resumeApi";
@@ -74,8 +74,8 @@ it("discloses retention and OpenAI before uploading, then queues Agent parse", a
   });
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
-  // 解析阶段映射为「整理模块」，同时展示百分比进度
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("整理模块"));
+  // 解析阶段映射到四步列表的「AI 正在按模块整理」，同时展示百分比进度
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("AI 正在按模块整理"));
   expect(screen.getByRole("status")).toHaveTextContent("45%");
   expect(sessionStorage.getItem("burp-agent-resume-id")).toBe("resume-1");
   view.unmount();
@@ -201,5 +201,61 @@ it("offers a clean restart after a failed parse", async () => {
   expect(screen.getByRole("button", { name: "上传并解析简历" })).toBeDisabled();
   expect(sessionStorage.getItem("burp-agent-resume-id")).toBeNull();
   expect(sessionStorage.getItem("burp-agent-file-id")).toBeNull();
+  view.unmount();
+});
+
+it("switches the step bar to step 2 while parsing and renders four steps with elapsed time", async () => {
+  // 只伪造 Date：Testing Library 的 findBy/waitFor 在 vitest 下依赖真实 setInterval/setTimeout
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(0);
+  try {
+    vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2, emptyPages: 1 });
+    vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    const view = render(<UploadPage />);
+    fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+      target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+    // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
+    const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest('[role="status"]')!;
+    expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 1 页空白）");
+    expect(card).toHaveTextContent("约 60% · 已用时 0 秒 · 预计 10–30 秒");
+    const steps = within(card).getAllByRole("listitem");
+    expect(steps).toHaveLength(4);
+    expect(steps[0]).toHaveAttribute("data-state", "done");
+    expect(steps[1]).toHaveAttribute("data-state", "done");
+    expect(steps[2]).toHaveAttribute("data-state", "active");
+    expect(steps[3]).not.toHaveAttribute("data-state");
+    expect(within(card).getByRole("button", { name: "取消解析" })).toBeInTheDocument();
+    expect(document.querySelectorAll(".proof-skeleton-card")).toHaveLength(10);
+    expect(document.querySelector(".proof-parse-skeleton")).toHaveAttribute("aria-hidden", "true");
+    // 进行中隐藏文件行与操作区，避免与卡内「取消解析」重复
+    expect(document.querySelector(".proof-file-ready")).not.toBeInTheDocument();
+    expect(document.querySelector(".proof-actions")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+    act(() => { vi.setSystemTime(4000); });
+    // 组件用真实 setInterval 每秒重算已用时；等一次 tick
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+    expect(screen.getByRole("status")).toHaveTextContent("已用时 4 秒");
+    view.unmount();
+  } finally { vi.useRealTimers(); }
+});
+
+it("switches the step bar for a parse resumed after refresh without redirecting", async () => {
+  sessionStorage.setItem("burp-agent-resume-id", "resume-1");
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "verify_evidence", progress: 90 });
+  const view = render(<UploadPage />);
+  await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+  const card = screen.getByRole("status");
+  expect(card).toHaveTextContent("生成原文对照");
+  // 刷新后没有文件信息：不显示体积与页数
+  expect(card).toHaveTextContent("已上传 PDF（页数未知 · 未加密）");
+  // verify_evidence 是第 3 步「生成原文对照」，前三行均已完成
+  const steps = within(card).getAllByRole("listitem");
+  expect(steps[1]).toHaveAttribute("data-state", "done");
+  expect(steps[2]).toHaveAttribute("data-state", "done");
+  expect(steps[3]).toHaveAttribute("data-state", "active");
+  expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
   view.unmount();
 });

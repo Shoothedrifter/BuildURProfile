@@ -7,13 +7,13 @@ import { ProofButton, ProofCard } from "./BuilderChrome";
 const savedResumeKey = "burp-agent-resume-id";
 const savedFileKey = "burp-agent-file-id";
 
-// 解析阶段 → 三段式步进展示（上传完成 → 解析文字 → 整理模块）
+// 解析阶段 → 四步列表里「正在进行」的步骤号（首行「已上传」恒为完成）
 const STAGE_STEP: Record<string, 1 | 2 | 3> = {
-  queued: 2, validate_source: 2, extract_layout: 2, ocr_pages: 2,
-  classify_sections: 3, map_design_modules: 3, split_items: 3,
-  format_items: 3, verify_evidence: 3, complete_draft: 3
+  queued: 1, validate_source: 1, extract_layout: 1, ocr_pages: 1,
+  classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
+  verify_evidence: 3, complete_draft: 3
 };
-const PARSE_STEPS = ["上传完成 ✓", "解析文字", "整理模块"] as const;
+const PARSE_STEPS = ["已上传", "文本提取完成", "AI 正在按模块整理", "生成原文对照"] as const;
 
 // 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）
 const REJECT_COPY: Record<string, string> = {
@@ -35,7 +35,7 @@ const HINTS: Record<string, string> = {
   PDF_PAGE_LIMIT: "提示：导出时缩小图片或拆分文档可减少页数与体积。"
 };
 
-export function ResumeUpload() {
+export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: boolean) => void } = {}) {
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
@@ -45,6 +45,8 @@ export function ResumeUpload() {
   const [status, setStatus] = useState("");
   const [stage, setStage] = useState<string | undefined>();
   const [progress, setProgress] = useState<number | undefined>();
+  // 解析已用时（秒）：从首次拿到 stage 起算
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   // 记录最近一次失败的 errorCode，用于附带操作提示
   const [errorCode, setErrorCode] = useState("");
@@ -182,7 +184,22 @@ export function ResumeUpload() {
   };
 
   const parsing = Boolean(resumeId && stage);
-  const activeStep = stage ? (STAGE_STEP[stage] ?? 2) : 2;
+  const activeStep = stage ? (STAGE_STEP[stage] ?? 1) : 1;
+
+  // 已用时：用真实时间每秒重算，不依赖轮询节奏
+  useEffect(() => {
+    if (!parsing) return;
+    const started = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [parsing]);
+  // 通知页面外壳（步骤条）当前是否处于解析中
+  useEffect(() => { onParsingChange?.(parsing); }, [parsing, onParsingChange]);
+
+  // 首行：有文件时带体积；刷新恢复的解析没有文件信息，不伪造体积
+  const sizePart = file ? `${(file.size / 1_048_576).toFixed(1)}MB · ` : "";
+  const firstLine = `已上传 ${file?.name ?? "PDF"}（${sizePart}${pages ? `${pages} 页` : "页数未知"} · 未加密${emptyPages ? ` · 含 ${emptyPages} 页空白` : ""}）`;
 
   return <section className="proof-step-page home-upload" id="upload" aria-labelledby="upload-heading">
       <h2 id="upload-heading">从你的经历开始制作作品集</h2>
@@ -213,7 +230,8 @@ export function ResumeUpload() {
             </label>
             <p className="proof-microcopy">支持键盘 Enter 选择文件</p>
           </ProofCard>
-          {file && <div className="proof-file-ready">
+          {/* 解析进行中隐藏文件行与操作区，取消入口收进解析卡 */}
+          {file && !parsing && <div className="proof-file-ready">
             <div>
               <strong>{file.name}</strong>
               <span>{(file.size / 1_048_576).toFixed(1)}MB
@@ -221,7 +239,7 @@ export function ResumeUpload() {
             </div>
             <ProofButton variant="quiet" onClick={() => { setFile(null); setPages(null); }}>重新选择</ProofButton>
           </div>}
-          <div className="proof-actions">
+          {!parsing && <div className="proof-actions">
             <ProofButton variant="primary" disabled={busy || (!file && !fileId)} onClick={() => void start()}>
               {fileId ? "重试 Agent 解析" : "上传并解析简历"}</ProofButton>
             {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
@@ -229,18 +247,25 @@ export function ResumeUpload() {
             {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
             {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
             {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
-          </div>
+          </div>}
           {parsing ? <div className="proof-parse-card" role="status">
-            <p className="proof-parse-steps" aria-hidden="true">
-              {PARSE_STEPS.map((label, index) => <span key={label}
-                data-state={index + 1 < activeStep ? "done" : index + 1 === activeStep ? "active" : ""}>
-                {label}{index < PARSE_STEPS.length - 1 ? " →" : ""}
-              </span>)}
-            </p>
-            <p>AI 正在解析简历… 预计 10–30 秒 · {progress ?? 0}%</p>
+            <ol className="proof-parse-steps">
+              <li data-state="done"><span aria-hidden="true">✓</span>{firstLine}</li>
+              {PARSE_STEPS.slice(1).map((label, index) => {
+                // row 是该行在后三步中的序号，与 STAGE_STEP 的步骤号对齐
+                const row = index + 1;
+                const state = row < activeStep ? "done" : row === activeStep ? "active" : "";
+                return <li key={label} data-state={state || undefined}>
+                  <span aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "◌" : row + 1}</span>
+                  {label}{state === "active" ? "…" : ""}
+                </li>;
+              })}
+            </ol>
+            <p>约 {progress ?? 0}% · 已用时 {elapsed} 秒 · 预计 10–30 秒</p>
             <div className="proof-progress-track" aria-hidden="true">
               <div className="proof-progress-fill" style={{ width: `${progress ?? 0}%` }} />
             </div>
+            {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
           </div> : status ? <p role="status">{status}</p> : null}
           {doneResumeId && <div className="proof-file-ready" role="status">
             <div>
@@ -255,7 +280,11 @@ export function ResumeUpload() {
           </div>}
         </div>
         <aside className="proof-upload-side">
-          {file
+          {parsing ? <div className="proof-parse-skeleton" aria-hidden="true">
+            {Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card">
+              <span style={{ width: "32%" }} /><span /><span style={{ width: "74%" }} />
+            </div>)}
+          </div> : file
             ? <ProofCard as="section" className="proof-upload-rules" aria-label="解析会做什么">
               <h3>解析会做什么</h3>
               <ol>

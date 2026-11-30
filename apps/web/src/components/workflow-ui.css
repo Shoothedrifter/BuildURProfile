@@ -8,6 +8,8 @@
   --workflow-orange: #ad4517;
   --workflow-danger: #b3261e;
   --workflow-danger-soft: #fdf0ee;
+  --workflow-success: #1d6b33;
+  --workflow-success-soft: #dff3e2;
   --workflow-sticky-offset: 110px;
   gap: 24px;
   min-height: 100svh;
@@ -374,5 +376,8 @@
   .workflow-ui .proof-upload-card[data-dragging] .proof-upload-arrow {
     transition: none;
     transform: none;
+  }
+  .workflow-ui .proof-skeleton-card span {
+    animation: none;
   }
 }
