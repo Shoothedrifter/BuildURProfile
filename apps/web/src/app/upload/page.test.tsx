@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.mocked(resumeApi.upload).mockReset();
   vi.mocked(resumeApi.parse).mockReset();
   vi.mocked(resumeApi.status).mockReset();
+  vi.mocked(resumeApi.cancel).mockReset();
   // jsdom 未实现导航；用 spy 捕获跳转调用
   const assign = vi.fn();
   Object.defineProperty(window, "location", {
@@ -168,5 +169,37 @@ it("lists upload rules beside the drop zone and folds the data details", () => {
   expect(within(guide).getByText("提取文本，按模块整理")).toBeInTheDocument();
   expect(within(guide).getByText("生成原文对照，可回溯页码")).toBeInTheDocument();
   expect(within(guide).getByText("显示的模块全部进入作品集，低置信度条目需核对")).toBeInTheDocument();
+  view.unmount();
+});
+
+it("explains a rejected upload with the readable copy and a hint", async () => {
+  vi.mocked(resumeApi.upload).mockRejectedValue(Object.assign(new Error("PDF_PAGE_LIMIT"), { code: "PDF_PAGE_LIMIT" }));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("PDF 超过 20 页，请拆分后再上传。");
+  expect(alert).toHaveTextContent("提示：导出时缩小图片或拆分文档可减少页数与体积。");
+  // 上传阶段被拒：文件仍在，「换一份文件」不出现，沿用「重新选择」
+  expect(screen.queryByRole("button", { name: "换一份文件" })).not.toBeInTheDocument();
+  view.unmount();
+});
+
+it("offers a clean restart after a failed parse", async () => {
+  sessionStorage.setItem("burp-agent-resume-id", "resume-1");
+  sessionStorage.setItem("burp-agent-file-id", "file-1");
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", fileId: "file-1", status: "FAILED", errorCode: "PARSE_FAILED" });
+  vi.mocked(resumeApi.cancel).mockResolvedValue(undefined);
+  const view = render(<ResumeUpload />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("PARSE_FAILED");
+  fireEvent.click(screen.getByRole("button", { name: "换一份文件" }));
+  expect(resumeApi.cancel).toHaveBeenCalledWith("resume-1");
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: "重试 Agent 解析" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上传并解析简历" })).toBeDisabled();
+  expect(sessionStorage.getItem("burp-agent-resume-id")).toBeNull();
+  expect(sessionStorage.getItem("burp-agent-file-id")).toBeNull();
   view.unmount();
 });

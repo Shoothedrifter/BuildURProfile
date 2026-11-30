@@ -30,16 +30,24 @@ const REJECT_COPY: Record<string, string> = {
   RATE_LIMITED: "操作太频繁，请稍后再试。"
 };
 
+// 部分拒绝原因附带操作提示（不外链）
+const HINTS: Record<string, string> = {
+  PDF_PAGE_LIMIT: "提示：导出时缩小图片或拆分文档可减少页数与体积。"
+};
+
 export function ResumeUpload() {
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
   const [pages, setPages] = useState<number | null>(null);
+  const [emptyPages, setEmptyPages] = useState(0);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [stage, setStage] = useState<string | undefined>();
   const [progress, setProgress] = useState<number | undefined>();
   const [error, setError] = useState("");
+  // 记录最近一次失败的 errorCode，用于附带操作提示
+  const [errorCode, setErrorCode] = useState("");
   const [ocrAvailable, setOcrAvailable] = useState(false);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
   // 拖拽高亮：用计数器而非布尔值，避免拖入子元素时 dragleave 误触发导致闪烁
@@ -85,6 +93,7 @@ export function ResumeUpload() {
         if (["FAILED", "CANCELLED", "EXPIRED"].includes(next.status)) {
           setBusy(false);
           setStage(undefined);
+          setErrorCode(next.errorCode ?? "");
           setError(next.errorCode && REJECT_COPY[next.errorCode]
             ? REJECT_COPY[next.errorCode]
             : `Agent 解析未完成（${next.errorCode ?? next.status}），可重试。`);
@@ -113,26 +122,32 @@ export function ResumeUpload() {
     return () => { sequence.current++; clearTimeout(timer); };
   }, [resumeId]);
 
+  // 回到空态：取消未完成的任务、清掉持久化 ID 与所有解析状态
+  const resetFile = () => {
+    if (resumeId) void resumeApi.cancel(resumeId).catch(() => {});
+    sequence.current++;
+    sessionStarted.current = false;
+    sessionStorage.removeItem(savedResumeKey);
+    sessionStorage.removeItem(savedFileKey);
+    setFile(null); setFileId(null); setResumeId(null); setPages(null); setEmptyPages(0); setDoneResumeId(null);
+    setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setErrorCode(""); setOcrAvailable(false);
+  };
+
   const choose = (next: File | undefined) => {
     if (!next || busy) return;
     if (!next.name.toLowerCase().endsWith(".pdf") || next.type && next.type !== "application/pdf") {
       setError(REJECT_COPY.FILE_TYPE_INVALID); return;
     }
     if (next.size > 10_000_000) { setError(REJECT_COPY.FILE_TOO_LARGE); return; }
-    if (resumeId) void resumeApi.cancel(resumeId).catch(() => {});
-    sequence.current++;
-    sessionStarted.current = false;
-    sessionStorage.removeItem(savedResumeKey);
-    sessionStorage.removeItem(savedFileKey);
-    setFile(next); setFileId(null); setResumeId(null); setPages(null); setDoneResumeId(null);
-    setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setOcrAvailable(false);
+    resetFile();
+    setFile(next);
   };
 
   const start = async (ocrRequested = false) => {
     if (busy || (!file && !fileId)) return;
     if (resumeId) setResumeId(null);
     sessionStarted.current = true;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setErrorCode("");
     try {
       let id = fileId;
       if (!id) {
@@ -141,6 +156,7 @@ export function ResumeUpload() {
         id = uploaded.fileId;
         setFileId(id);
         setPages(uploaded.pageCount);
+        setEmptyPages(uploaded.emptyPages ?? 0);
         sessionStorage.setItem(savedFileKey, id);
       }
       setStatus("已上传，等待 Agent 领取解析任务…");
@@ -149,7 +165,10 @@ export function ResumeUpload() {
       setResumeId(task.resumeId);
     } catch (cause) {
       setBusy(false);
-      setError(cause instanceof Error ? cause.message : "上传或解析失败，请重试。");
+      // 上传被服务端拒绝时 reject 带 code，换成与轮询分支相同的可读文案
+      const code = (cause as { code?: string } | null)?.code ?? "";
+      setErrorCode(code);
+      setError(code && REJECT_COPY[code] ? REJECT_COPY[code] : cause instanceof Error ? cause.message : "上传或解析失败，请重试。");
     }
   };
 
@@ -208,6 +227,8 @@ export function ResumeUpload() {
             {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
               尝试本机 OCR</ProofButton>}
             {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+            {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
+            {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
           </div>
           {parsing ? <div className="proof-parse-card" role="status">
             <p className="proof-parse-steps" aria-hidden="true">
@@ -228,7 +249,10 @@ export function ResumeUpload() {
             </div>
             <a className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</a>
           </div>}
-          {error && <p className="proof-inline-error" role="alert">{error}</p>}
+          {error && <div className="proof-error-banner" role="alert">
+            <p>{error}</p>
+            {errorCode && HINTS[errorCode] && <p className="proof-microcopy">{HINTS[errorCode]}</p>}
+          </div>}
         </div>
         <aside className="proof-upload-side">
           {file

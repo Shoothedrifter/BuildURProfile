@@ -728,6 +728,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-progress-track { height: 10px; border: 1.5px solid var(--proof-line); border-radius: 999px;
   background: var(--proof-bg); overflow: hidden; }
 .proof-progress-fill { height: 100%; background: var(--proof-accent); transition: width .3s ease; }
+/* 上传 / 解析失败横幅：与 .proof-inline-error 同色系，改为块级容器以容纳操作提示 */
+.proof-error-banner {
+  padding: 14px 18px;
+  border: 1.5px solid var(--workflow-danger, #7f2d24);
+  background: var(--workflow-danger-soft, #fff0eb);
+}
+.proof-error-banner > p { margin: 0; }
+.proof-error-banner > p + p { margin-top: 6px; }
 
 /* 编辑器页 */
 .proof-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
