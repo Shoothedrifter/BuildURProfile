@@ -542,7 +542,9 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           <div className="proof-style-options">
             {stylePresets.filter(preset => props.hasConfirmedResume || preset.id !== "pixel").map((preset) => <button type="button" key={preset.id} data-preset={preset.id} className={isPresetSelected(preset.id) ? "is-selected" : ""}
               aria-pressed={isPresetSelected(preset.id)} disabled={generatingAvatar} onClick={() => applyPreset(preset)}>
-              <strong aria-hidden="true">{preset.id === "cyber" ? "3D" : "Aa"}</strong><b>{preset.label}{isPresetSelected(preset.id) ? "　✓ 已选" : ""}</b>
+              <strong aria-hidden="true">{preset.id === "cyber" ? "3D" : "Aa"}</strong><b>{preset.label}</b>
+              {/* ⑩ 选中态由 aria-pressed 与右上角对勾角标表达，不再把「✓ 已选」拼进标签文字 */}
+              {isPresetSelected(preset.id) && <span className="proof-tpl-tick" aria-hidden="true">✓</span>}
             </button>)}
           </div>
           <p className="proof-style-preserve">更换模板会保留已确认的资料和照片。</p>

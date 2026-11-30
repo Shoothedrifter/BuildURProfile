@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DesignConfig, DesignConfigV4, JobRole, TemplateId } from "../../../../packages/contracts/src/config";
 import type { ResumeDraft } from "../lib/resume";
@@ -160,6 +160,15 @@ describe("BuilderExperience preset handover", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1", photoDataUrl: "data:image/png;base64,aGVsbG8=" });
     expect(screen.getByRole("img", { name: "你的名字的个人照片" }))
       .toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+  });
+
+  it("marks the selected template with a tick badge instead of label text", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const card = screen.getByRole("button", { name: "暖调马卡龙" });
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(within(card).getByText("✓")).toHaveClass("proof-tpl-tick");
+    expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "理性简约" })).queryByText("✓")).not.toBeInTheDocument();
   });
 });
 

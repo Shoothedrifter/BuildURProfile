@@ -460,8 +460,9 @@
   font-size: 14px;
 }
 
+/* ⑩ 选中态贴边橙色环（覆盖 styles.css 旧版偏移阴影）；键盘焦点仍为外扩 outline，叠加成双环 */
 .workflow-ui .proof-style-options button.is-selected {
-  box-shadow: 3px 3px 0 var(--proof-line);
+  box-shadow: 0 0 0 3px var(--workflow-orange);
 }
 
 .workflow-ui .proof-style-options button:focus-visible {
@@ -548,5 +549,11 @@
   .workflow-ui .proof-skeleton-card span,
   .workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
     animation: none;
+  }
+  .workflow-ui .proof-style-options button {
+    transition: none;
+  }
+  .workflow-ui .proof-style-options button:not(:disabled):hover {
+    transform: none;
   }
 }

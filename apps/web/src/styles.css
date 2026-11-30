@@ -430,6 +430,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-style-card { display: grid; justify-items: stretch; gap: 20px; }
 .proof-style-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .proof-style-options button {
+  position: relative;
   min-height: 54px;
   padding: 12px;
   display: flex;
@@ -441,17 +442,21 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   color: var(--proof-ink);
   text-align: left;
   cursor: pointer;
+  transition: transform .15s ease;
 }
 .proof-style-options button[data-preset="macaron"] { background: linear-gradient(135deg, #e0a6b5, #fed2bc 55%, #deedc3); color: #4a3840; }
 .proof-style-options button[data-preset="minimal"] { background: #d8eadb; }
 .proof-style-options button[data-preset="bold"] { background: #dce7f7; }
 .proof-style-options button[data-preset="pixel"] { background: #222d42; color: #ffca7d; }
-.proof-style-options button[data-preset="pixel"].is-selected { outline-color: #ffca7d; }
 .proof-portfolio-snapshot--pixel { background: #1a2437; color: #fff2d9; }
 .proof-portfolio-snapshot--pixel img { image-rendering: pixelated; }
 .proof-style-options button:first-child { background: #23142f; color: #fff; }
-.proof-style-options button.is-selected { outline: 2px solid var(--proof-line); outline-offset: -2px; }
-.proof-style-options button:first-child.is-selected { outline-color: #9b5bda; }
+/* ⑩ 选中态：贴边 3px 橙色环 + 右上角对勾角标；键盘焦点环靠外扩 outline 与之区分 */
+.proof-style-options button.is-selected { outline: none; box-shadow: 0 0 0 3px var(--workflow-orange); }
+.proof-tpl-tick { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--workflow-orange); color: #fff; font-size: 13px; }
+@media (hover: hover) {
+  .proof-style-options button:not(:disabled):hover { transform: translateY(-2px); }
+}
 .proof-style-options button > strong { min-width: 2ch; font-size: 20px; }
 .proof-style-options button > b { font-size: 20px; line-height: 1.5; }
 .proof-style-controls .proof-style-preserve { font-size: 14px; }
