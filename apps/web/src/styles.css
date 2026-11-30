@@ -272,10 +272,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-three-grid .proof-card.is-current { background: var(--proof-accent-soft); }
 .proof-faq { display: grid; gap: 16px; }
 
+/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
 .proof-upload-layout {
   display: grid;
-  grid-template-columns: minmax(0, 824fr) minmax(300px, 448fr);
-  gap: 24px;
+  grid-template-columns: 1.6fr .9fr;
+  gap: 18px;
+  align-items: start;
   margin-top: 32px;
 }
 .proof-upload-card {
@@ -290,10 +292,11 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border-radius: var(--proof-radius);
   box-shadow: var(--proof-shadow);
   cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
 }
 .proof-upload-card.has-file { background: #fffaf7; }
-/* 拖拽悬停：实线强调边 + 浅底 + 箭头上浮 */
-.proof-upload-card[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); }
+/* 拖拽悬停：实线强调边 + 浅底 + 箭头上浮 + 轻微放大（reduced-motion 下关掉 transform） */
+.proof-upload-card[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); transform: scale(1.008); }
 .proof-upload-card:focus-within, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
 .proof-upload-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; transition: transform .15s ease; }
@@ -303,8 +306,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-card > small { max-width: 720px; color: var(--proof-muted); font-size: 14px; }
 .proof-upload-guide { min-height: 267px; }
 .proof-upload-guide ol { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--proof-muted); font-size: 16px; }
-/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换 */
-.proof-upload-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 24px; align-items: start; }
 .proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
 .proof-upload-main > .proof-microcopy { margin: 0; }
 .proof-upload-rules h3 { margin: 0; font-size: 18px; }
@@ -653,13 +654,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-demo-page { min-height: 100vh; background: var(--proof-bg, #fff5ef); padding: 16px; }
 .proof-demo-toolbar { width: min(100%, 1600px); margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; color: #66615d; font: 700 11px/1.5 ui-monospace, monospace; letter-spacing: .12em; }
 
+/* 上传页两栏在 860px 以下折成单栏：主列在前、规则卡在后（比例 1.6fr/.9fr 在此宽度下右栏过窄） */
+@media (max-width: 860px) {
+  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 1100px) {
   .proof-page { padding: 24px; gap: 24px; }
   .proof-nav { grid-template-columns: 1fr auto; }
   .proof-nav nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; overflow-x: auto; padding-top: 8px; }
   .proof-nav > .proof-button { grid-column: 2; grid-row: 1; }
   .proof-landing-hero { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
-  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
   .proof-confirm-layout { grid-template-columns: 240px minmax(0, 1fr); }
   .proof-confirm-help { position: static; grid-column: 1 / -1; }
   .proof-style-layout { grid-template-columns: minmax(0, 1fr); }
@@ -674,7 +679,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 @media (max-width: 760px) {
   .proof-page { padding: 12px; gap: 14px; }
-  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
   .proof-banner { font-size: 12px; }
   .proof-nav { padding: 14px; gap: 12px; }
   .proof-brand { font-size: 19px; }

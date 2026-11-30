@@ -237,7 +237,9 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
     const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
     expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页空白）");
-    expect(card).toHaveTextContent("约 60% · 已用时 0 秒 · 预计 10–30 秒");
+    // 耗时区间移到副标题，进度行不再带「预计」
+    expect(card).toHaveTextContent("约 60% · 已用时 0 秒");
+    expect(card).not.toHaveTextContent("预计");
     const steps = within(card).getAllByRole("listitem");
     expect(steps).toHaveLength(4);
     expect(steps[0]).toHaveAttribute("data-state", "done");
@@ -295,4 +297,51 @@ it("switches the step bar for a parse resumed after refresh without redirecting"
   expect(screen.queryByText("生成原文对照")).not.toBeInTheDocument();
   expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
   view.unmount();
+});
+
+it("switches the heading to the parsing copy while parsing and drops the estimate", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(0);
+  try {
+    vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 1 });
+    vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "queued", progress: 5 });
+    const view = render(<UploadPage />);
+    const heading = () => document.querySelector(".proof-step-heading")!;
+    // 空态：kick 01，标题与副文案是 Mockup 空态那组
+    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 01");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("从你的经历开始制作作品集");
+    expect(heading().querySelector("span")).toHaveTextContent("上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。");
+    fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+      target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历" }));
+    await screen.findByText(/已上传 synthetic\.pdf/);
+    // 解析中：kick 切 02，标题与副文案换成 Mockup 文案
+    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 02");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
+    expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。");
+    expect(screen.getByRole("status")).not.toHaveTextContent("预计");
+    view.unmount();
+  } finally { vi.useRealTimers(); }
+});
+
+it("shows the timeout notice only after the 90 second deadline", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(0);
+  try {
+    sessionStorage.setItem("burp-agent-resume-id", "resume-1");
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    const view = render(<ResumeUpload />);
+    await screen.findByRole("status");
+    // 89 秒：仍在轮询，无超时提示
+    act(() => { vi.setSystemTime(89_000); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // 91 秒：超过 90s deadline，给超时提示
+    act(() => { vi.setSystemTime(91_000); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("解析仍在进行");
+    view.unmount();
+  } finally { vi.useRealTimers(); }
 });

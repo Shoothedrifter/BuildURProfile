@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { resumeApi } from "../lib/resumeApi";
-import { ProofButton, ProofCard } from "./BuilderChrome";
+import { ProofButton, ProofCard, StepHeader } from "./BuilderChrome";
 
 const savedResumeKey = "burp-agent-resume-id";
 const savedFileKey = "burp-agent-file-id";
@@ -72,7 +72,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     if (!resumeId) return;
     const current = ++sequence.current;
     let timer: ReturnType<typeof setTimeout>;
-    const deadline = Date.now() + 60_000;
+    // 超时兜底 90s：Agent 正常 30–90s 完成，超过只提示不中断，刷新后仍可继续查看
+    const deadline = Date.now() + 90_000;
     const poll = async () => {
       try {
         const next = await resumeApi.status(resumeId);
@@ -185,6 +186,12 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
 
   const parsing = Boolean(resumeId && stage);
   const activeStep = stage ? (STAGE_STEP[stage] ?? 1) : 1;
+  // 标题四态：空态 / 已选为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
+  const heading = parsing || (error && fileId)
+    ? { number: 2, title: "正在整理你的经历…", description: parsing
+        ? "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
+        : "解析未完成，可在下方重试或换一份文件。" }
+    : { number: 1, title: "从你的经历开始制作作品集", description: "上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。" };
 
   // 已用时：用真实时间每秒重算，不依赖轮询节奏
   useEffect(() => {
@@ -201,9 +208,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   const sizePart = file ? `${(file.size / 1_048_576).toFixed(1)}MB · ` : "";
   const firstLine = `已上传 ${file?.name ?? "PDF"}（${sizePart}${pages ? `${pages} 页` : "页数未知"} · 未加密${emptyPages ? ` · 含 ${emptyPages} 页空白` : ""}）`;
 
-  return <section className="proof-step-page home-upload" id="upload" aria-labelledby="upload-heading">
-      <h2 id="upload-heading">从你的经历开始制作作品集</h2>
-      <p>上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。</p>
+  return <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
+      <StepHeader {...heading} />
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
           {/* 期限与供应商披露保持可见，细节折叠 */}
@@ -261,7 +267,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
                 </li>;
               })}
             </ol>
-            <p>约 {progress ?? 0}% · 已用时 {elapsed} 秒 · 预计 10–30 秒</p>
+            <p>约 {progress ?? 0}% · 已用时 {elapsed} 秒</p>
             <div className="proof-progress-track" aria-hidden="true">
               <div className="proof-progress-fill" style={{ width: `${progress ?? 0}%` }} />
             </div>
