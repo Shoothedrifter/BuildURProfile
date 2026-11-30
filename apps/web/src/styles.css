@@ -307,11 +307,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-guide { min-height: 267px; }
 .proof-upload-guide ol { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--proof-muted); font-size: 16px; }
 .proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
-.proof-upload-main > .proof-microcopy { margin: 0; }
 .proof-upload-rules h3 { margin: 0; font-size: 18px; }
 .proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
-.proof-disclosure summary { cursor: pointer; color: var(--proof-muted); font-size: 14px; }
-.proof-disclosure ul { margin: 10px 0 0; padding-left: 1.2em; display: grid; gap: 6px; color: var(--proof-muted); font-size: 14px; }
+/* 披露行：供应商句与「查看数据与保留说明」内联排布，展开后细节独占一行 */
+.proof-privacy { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13px; color: var(--proof-muted); }
+.proof-privacy summary { cursor: pointer; color: var(--workflow-orange); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.proof-privacy ul { flex-basis: 100%; margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;

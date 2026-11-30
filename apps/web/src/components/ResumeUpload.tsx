@@ -212,16 +212,19 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
       <StepHeader {...heading} />
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
-          {/* 期限与供应商披露保持可见，细节折叠 */}
-          <p className="proof-microcopy">原件与草稿保留 30 天，可随时提前删除。整理所需文字可能由配置的模型供应商处理（OpenAI、智谱或硅基流动）。</p>
-          <details className="proof-disclosure">
-            <summary>数据与保留说明</summary>
-            <ul>
-              <li>供应商只接收逐条格式化的必要文字</li>
-              <li>照片只在主动提交后交给图像供应商</li>
-              <li>到期自动删除，可随时提前删除</li>
-            </ul>
-          </details>
+          {/* 上传前披露：供应商在行内可见，「查看数据与保留说明」内联折叠细节；保留期限同时写在右侧规则卡 */}
+          <div className="proof-privacy">
+            <span aria-hidden="true">🔒</span> 整理所需文字将由配置的模型供应商处理（OpenAI / 智谱 / 硅基流动），
+            <details>
+              <summary>查看数据与保留说明</summary>
+              <ul>
+                <li>原件与草稿保留 30 天，可随时提前删除</li>
+                <li>供应商只接收逐条格式化的必要文字</li>
+                <li>照片只在主动提交后交给图像供应商</li>
+                <li>到期自动删除</li>
+              </ul>
+            </details>
+          </div>
           <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
             onDragOver={(event) => event.preventDefault()}
             onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
@@ -234,7 +237,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
                 onChange={(event) => choose(event.currentTarget.files?.[0])} />
               <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
             </label>
-            <p className="proof-microcopy">支持键盘 Enter 选择文件</p>
+            <p className="proof-microcopy">或按 Enter 选择文件</p>
           </ProofCard>
           {/* 解析进行中隐藏文件行与操作区，取消入口收进解析卡 */}
           {file && !parsing && <div className="proof-file-ready">
@@ -302,9 +305,10 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             : <ProofCard as="section" className="proof-upload-rules" aria-label="上传规则">
               <h3>上传规则</h3>
               <ul>
-                <li>仅 PDF · 单次 1 个文件 · ≤10MB · 1–20 页</li>
-                <li>不支持加密文件，上传时即时提示</li>
-                <li>扫描版 PDF 可在普通解析失败后主动尝试本机 OCR</li>
+                <li>仅 PDF · 单次 1 个文件</li>
+                <li>大小 ≤ 10MB · 页数 1–20 页</li>
+                <li>不支持加密文件，选中后即时提示</li>
+                <li>扫描版 PDF 解析失败后可尝试本机 OCR</li>
                 <li>原件与草稿保留 30 天，可随时提前删除</li>
               </ul>
             </ProofCard>}

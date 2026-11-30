@@ -63,12 +63,12 @@ it("discloses retention and OpenAI before uploading, then queues Agent parse", a
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
   const view = render(<ResumeUpload />);
-  // 精简版披露仍须覆盖期限与供应商两个要点（规则卡里也含 30 天，故用整句定位披露句）
-  expect(screen.getByText(/可随时提前删除。整理所需文字/)).toBeInTheDocument();
+  // 披露行可见供应商；期限在规则卡（规则卡里也含 30 天，披露细节默认折叠，故用供应商句定位披露行）
+  expect(screen.getByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeInTheDocument();
   expect(screen.getByText(/模型供应商/)).toBeInTheDocument();
   expect(screen.queryByText(/本机 OCR 只在你主动选择后处理无文字页/)).not.toBeInTheDocument();
-  expect(screen.getByText(/仅 PDF · 单次 1 个文件 · ≤10MB · 1–20 页/)).toBeInTheDocument();
-  expect(screen.getByText(/扫描版 PDF 可在普通解析失败后主动尝试本机 OCR/)).toBeInTheDocument();
+  expect(screen.getByText("仅 PDF · 单次 1 个文件")).toBeInTheDocument();
+  expect(screen.getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
@@ -146,29 +146,34 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
   view.unmount();
 });
 
-it("lists upload rules beside the drop zone and folds the data details", () => {
+it("lists five upload rules and folds the data details behind an inline link", () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传规则" });
-  expect(within(rules).getByText("仅 PDF · 单次 1 个文件 · ≤10MB · 1–20 页")).toBeVisible();
-  expect(within(rules).getByText("不支持加密文件，上传时即时提示")).toBeVisible();
-  expect(within(rules).getByText("扫描版 PDF 可在普通解析失败后主动尝试本机 OCR")).toBeVisible();
+  expect(within(rules).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
+  expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
+  expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
+  expect(within(rules).getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeVisible();
   expect(within(rules).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
-  // 披露句保持可见；细节默认折叠
-  expect(screen.getByText(/模型供应商处理/)).toBeVisible();
-  const details = screen.getByText("数据与保留说明").closest("details")!;
-  expect(details).not.toHaveAttribute("open");
-  fireEvent.click(screen.getByText("数据与保留说明"));
-  expect(details).toHaveAttribute("open");
-  expect(within(details).getByText("供应商只接收逐条格式化的必要文字")).toBeInTheDocument();
-  // 选中文件后右侧换成「解析会做什么」
+  // 披露行：供应商可见；期限在规则卡；细节默认折叠
+  expect(screen.getByText(/整理所需文字将由配置的模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeVisible();
+  const privacy = screen.getByText("查看数据与保留说明").closest("details")!;
+  expect(privacy).not.toHaveAttribute("open");
+  expect(within(privacy).queryByText("供应商只接收逐条格式化的必要文字")).not.toBeVisible();
+  fireEvent.click(screen.getByText("查看数据与保留说明"));
+  expect(within(privacy).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
+  expect(within(privacy).getByText("供应商只接收逐条格式化的必要文字")).toBeVisible();
+  expect(within(privacy).getByText("照片只在主动提交后交给图像供应商")).toBeVisible();
+  expect(within(privacy).getByText("到期自动删除")).toBeVisible();
+  // 框内文案
+  expect(screen.getByText("或按 Enter 选择文件")).toBeInTheDocument();
+  expect(screen.queryByText("支持键盘 Enter 选择文件")).not.toBeInTheDocument();
+  // 选中文件后右侧换成「解析会做什么」，上传规则卡不再同时出现（三条文案由后续用例覆盖）
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  const guide = screen.getByRole("region", { name: "解析会做什么" });
+  expect(screen.getByRole("region", { name: "解析会做什么" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "上传规则" })).not.toBeInTheDocument();
-  expect(within(guide).getByText("提取文本，按模块整理")).toBeInTheDocument();
-  expect(within(guide).getByText("生成原文对照，可回溯页码")).toBeInTheDocument();
-  expect(within(guide).getByText("显示的模块全部进入作品集，低置信度条目需核对")).toBeInTheDocument();
   view.unmount();
 });
 
