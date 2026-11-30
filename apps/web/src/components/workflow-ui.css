@@ -333,6 +333,28 @@
   border-left: 3px solid var(--workflow-orange);
 }
 
+/* ⑦ 跳页高亮：当前定位到 PDF 的条目左侧橙线 */
+.workflow-ui .proof-confirm-entry[data-active] {
+  box-shadow: inset 3px 0 0 var(--workflow-orange);
+}
+
+/* 原文对照标题作为跳页按钮：沿用 p 版本的字号与间距，橙色提示可点 */
+.workflow-ui button.proof-entry-source-head {
+  all: unset;
+  display: inline-block;
+  margin: 0 0 6px;
+  cursor: pointer;
+  color: var(--workflow-orange);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* all: unset 会连 UA 的焦点轮廓一起清掉，这里补回 */
+.workflow-ui button.proof-entry-source-head:focus-visible {
+  outline: 2px solid var(--workflow-orange);
+  outline-offset: 2px;
+}
+
 .workflow-ui .proof-confirm-entry {
   border-radius: 5px;
   background: #fffaf5;
@@ -354,6 +376,29 @@
 .workflow-ui .proof-pdf-panel iframe {
   display: block;
   height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
+}
+
+/* ⑦ 原文面板页签：PDF 原文 / 图片材料，选中项底部橙线 */
+.workflow-ui .proof-source-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1.5px solid var(--proof-line);
+}
+
+.workflow-ui .proof-source-tabs [role="tab"] {
+  flex: 1;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--proof-muted);
+}
+
+.workflow-ui .proof-source-tabs [role="tab"][aria-selected="true"] {
+  color: var(--proof-ink);
+  box-shadow: inset 0 -3px 0 var(--workflow-orange);
 }
 
 /* 编辑器读取中：三栏骨架（清单线 / 条目卡 / 原文面板），复用上传页的 proof-skeleton 动画 */

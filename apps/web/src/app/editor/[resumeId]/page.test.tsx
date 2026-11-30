@@ -17,12 +17,12 @@ vi.mock("../../../lib/resumeApi", () => ({ resumeApi: {
 } }));
 
 // 在 fixture 基础上注入若干项目条目，便于验证模块折叠、待确认与条目操作
-function draftWithProjects(itemCount: number, needsReview = false) {
+function draftWithProjects(itemCount: number, needsReview = false, sourceBlockIds: string[] = []) {
   const draft = structuredClone(fixture);
   const projects = draft.sections.find((section) => section.kind === "projects")!;
   projects.items = Array.from({ length: itemCount }, (_, index) => ({
     itemId: `proj-${index + 1}`, order: index, title: `项目 ${index + 1}`, details: "描述",
-    facts: [], sourceBlockIds: [], confidence: needsReview && index === 0 ? 0.42 : 1,
+    facts: [], sourceBlockIds, confidence: needsReview && index === 0 ? 0.42 : 1,
     segmentationConfidence: 1, needsReview: needsReview && index === 0, included: true, origin: "agent"
   }));
   return draft;
@@ -220,7 +220,8 @@ it("shows all ten modules, a private PDF preview, and saves manual additions", a
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "校园经历" })).toBeInTheDocument();
-  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(12);
+  // 十个模块 + 「确认进度」；原 PDF 面板标题已由页签「PDF 原文」取代，不再单独计数
+  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(11);
   expect(screen.getByRole("heading", { name: /确认进度/ })).toBeInTheDocument();
   expect(screen.getAllByRole("img", { name: "BuildURProfile" })).toHaveLength(2);
   expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
@@ -578,8 +579,12 @@ it('offers recovery and deletion of images uploaded before an unsaved reload', a
     {imageId:'recover1',itemId:fixture.sections[0].items[0].itemId,size:100,contentType:'image/png'},
     {imageId:'recover2',itemId:null,size:100,contentType:'image/png'}
   ]});
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  const recovery=await screen.findByRole('region',{name:'未保存图片'});
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  // 发现孤立图片不自动切页签，只在页签上显示计数
+  expect(await screen.findByRole("tab", { name: "图片材料 (2)" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "图片材料 (2)" }));
+  const recovery = screen.getByRole("region", { name: "未保存图片" });
   fireEvent.click(within(recovery).getByRole('button',{name:'恢复图片 1'}));
   expect(await screen.findByRole('img',{name:'补充图片 1'})).toHaveAttribute('src','/api/resumes/resume-1/images/recover1');
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
@@ -595,6 +600,7 @@ it('offers recovery and deletion of images uploaded before an unsaved reload', a
 it('shows an unchanged save result and opens empty or failed image management without version history', async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: '' });
   vi.mocked(resumeApi.pendingImages).mockResolvedValueOnce({images:[]})
+    .mockResolvedValueOnce({images:[]})
     .mockRejectedValueOnce(new Error('未保存图片读取失败。'));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: 'resume-1' })} />);
   const save = screen.getByRole('button', {name:'保存草稿'});
@@ -604,14 +610,35 @@ it('shows an unchanged save result and opens empty or failed image management wi
   expect(resumeApi.save).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', {name:'版本历史'})).not.toBeInTheDocument();
   expect(resumeApi.versions).not.toHaveBeenCalled();
-  const manage = screen.getByRole('button', {name:'管理未保存图片'});
-  fireEvent.click(manage);
-  const panel = screen.getByRole('region', {name:'未保存图片'});
-  expect(await within(panel).findByRole('alert')).toHaveTextContent('未保存图片读取失败。');
-  fireEvent.click(manage);
-  expect(await within(panel).findByText('暂无未保存图片。')).toBeInTheDocument();
-  fireEvent.click(within(panel).getByRole('button', {name:'关闭未保存图片'}));
-  expect(screen.queryByRole('region', {name:'未保存图片'})).not.toBeInTheDocument();
+  const imagesTab = screen.getByRole("tab", { name: "图片材料" });
+  expect(screen.getByRole("tab", { name: "PDF 原文" })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(imagesTab);
+  expect(await screen.findByRole("region", { name: "未保存图片" })).toHaveTextContent("暂无未保存图片。");
+  fireEvent.click(imagesTab); // 再次点击即重试
+  expect(await screen.findByRole("alert")).toHaveTextContent("未保存图片读取失败。");
+  fireEvent.click(imagesTab);
+  expect(await screen.findByText("暂无未保存图片。")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "PDF 原文" }));
+  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
+});
+
+it("jumps the PDF panel to an entry's source page from its excerpt header", async () => {
+  const draft = draftWithProjects(1, false, ["block-1"]);
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [{ blockId: "block-1", page: 3, readingOrder: 1, text: "Urban Commute Service" }] });
+  vi.mocked(resumeApi.pendingImages).mockResolvedValue({ images: [
+    { imageId: "recover1", itemId: draft.sections[0].items[0].itemId, size: 100, contentType: "image/png" }] });
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const article = within(screen.getByRole("heading", { name: "项目经历" }).closest("section")!).getByRole("article");
+  fireEvent.click(within(article).getByRole("button", { name: "原文对照（PDF 摘录）" }));
+  expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source#page=3");
+  expect(article).toHaveAttribute("data-active", "true");
+  // 从图片页签跳页时自动切回 PDF
+  fireEvent.click(screen.getByRole("tab", { name: "图片材料 (1)" }));
+  fireEvent.click(within(article).getByRole("button", { name: "原文对照（PDF 摘录）" }));
+  expect(screen.getByRole("tab", { name: "PDF 原文" })).toHaveAttribute("aria-selected", "true");
+  view.unmount();
 });
 
 it("shows a three-column skeleton while reading and retries a failed read", async () => {

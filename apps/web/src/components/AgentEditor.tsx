@@ -99,7 +99,7 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop }: {
+  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active }: {
   kind: ResumeModuleKind;
   label: string;
   item: ResumeDraftItem;
@@ -125,6 +125,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onMerge?: () => void;
   onDragStart?: () => void;
   onDrop?: () => void;
+  onLocateSource?: (page: number) => void;
+  active?: boolean;
 }) {
   const lowConfidence = item.confidence < 0.7 || item.segmentationConfidence < 0.7;
   // 三态徽标：待确认 / 已核对（低置信度但用户点过）/ 已识别（高置信度自动通过）；
@@ -135,6 +137,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
   return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`} data-state={state ?? undefined}
+    data-active={active || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
       <div className="proof-entry-tools">
@@ -157,7 +160,10 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     {!lowConfidence && item.needsReview && <p className="proof-entry-warn">请核对条目的内容与分类。</p>}
     {item.needsReview && <ProofButton onClick={() => onPatchItem({ needsReview: false })}>已核对</ProofButton>}
     {!!sourceExcerpt?.length && <div className="proof-entry-source">
-      <p className="proof-entry-source-head">原文对照（PDF 摘录）</p>
+      {/* 可跳页时标题变成按钮：点击让右栏 PDF 跳到首个摘录块所在页，并用左侧橙线标出当前条目 */}
+      {onLocateSource
+        ? <button type="button" className="proof-entry-source-head" onClick={() => onLocateSource(sourceExcerpt[0].page)}>原文对照（PDF 摘录）</button>
+        : <p className="proof-entry-source-head">原文对照（PDF 摘录）</p>}
       {sourceExcerpt.map((block, blockIndex) => <p key={block.blockId} className="proof-entry-source-text">
         {/* 相邻摘录同页时页码只标一次，避免逐行重复 */}
         {(blockIndex === 0 || sourceExcerpt[blockIndex - 1].page !== block.page) &&
