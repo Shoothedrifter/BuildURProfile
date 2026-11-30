@@ -168,57 +168,88 @@ export function ResumeUpload() {
   return <section className="proof-step-page home-upload" id="upload" aria-labelledby="upload-heading">
       <h2 id="upload-heading">从你的经历开始制作作品集</h2>
       <p>上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。</p>
-      <p className="proof-microcopy">原件与草稿保留 30 天，可随时提前删除。整理所需文字可能由配置的模型供应商处理（OpenAI、智谱或硅基流动）。</p>
-      <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
-        onDragOver={(event) => event.preventDefault()}
-        onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
-        onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
-        onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
-        <span className="proof-upload-arrow" aria-hidden="true">↑</span>
-        <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
-        <label className="proof-upload-trigger">
-          <input type="file" disabled={busy} accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
-            onChange={(event) => choose(event.currentTarget.files?.[0])} />
-          <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
-        </label>
-        <p className="proof-microcopy">支持键盘 Enter 选择文件</p>
-      </ProofCard>
-      <p className="proof-note">仅 PDF · 单次 1 个文件 · ≤10MB · 1–20 页</p>
-      <p className="proof-note">不支持加密文件；扫描版 PDF 可在普通解析失败后主动尝试本机 OCR。</p>
-      {file && <div className="proof-file-ready">
-        <div>
-          <strong>{file.name}</strong>
-          <span>{(file.size / 1_048_576).toFixed(1)}MB
-            {pages ? ` · ${pages} 页 · 校验通过` : " · 待上传校验"}</span>
+      <div className="proof-upload-layout">
+        <div className="proof-upload-main">
+          {/* 期限与供应商披露保持可见，细节折叠 */}
+          <p className="proof-microcopy">原件与草稿保留 30 天，可随时提前删除。整理所需文字可能由配置的模型供应商处理（OpenAI、智谱或硅基流动）。</p>
+          <details className="proof-disclosure">
+            <summary>数据与保留说明</summary>
+            <ul>
+              <li>供应商只接收逐条格式化的必要文字</li>
+              <li>照片只在主动提交后交给图像供应商</li>
+              <li>到期自动删除，可随时提前删除</li>
+            </ul>
+          </details>
+          <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+            onDragOver={(event) => event.preventDefault()}
+            onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
+            onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
+            onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
+            <span className="proof-upload-arrow" aria-hidden="true">↑</span>
+            <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
+            <label className="proof-upload-trigger">
+              <input type="file" disabled={busy} accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
+                onChange={(event) => choose(event.currentTarget.files?.[0])} />
+              <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
+            </label>
+            <p className="proof-microcopy">支持键盘 Enter 选择文件</p>
+          </ProofCard>
+          {file && <div className="proof-file-ready">
+            <div>
+              <strong>{file.name}</strong>
+              <span>{(file.size / 1_048_576).toFixed(1)}MB
+                {pages ? ` · ${pages} 页 · 校验通过` : " · 待上传校验"}</span>
+            </div>
+            <ProofButton variant="quiet" onClick={() => { setFile(null); setPages(null); }}>重新选择</ProofButton>
+          </div>}
+          <div className="proof-actions">
+            <ProofButton variant="primary" disabled={busy || (!file && !fileId)} onClick={() => void start()}>
+              {fileId ? "重试 Agent 解析" : "上传并解析简历"}</ProofButton>
+            {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
+              尝试本机 OCR</ProofButton>}
+            {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+          </div>
+          {parsing ? <div className="proof-parse-card" role="status">
+            <p className="proof-parse-steps" aria-hidden="true">
+              {PARSE_STEPS.map((label, index) => <span key={label}
+                data-state={index + 1 < activeStep ? "done" : index + 1 === activeStep ? "active" : ""}>
+                {label}{index < PARSE_STEPS.length - 1 ? " →" : ""}
+              </span>)}
+            </p>
+            <p>AI 正在解析简历… 预计 10–30 秒 · {progress ?? 0}%</p>
+            <div className="proof-progress-track" aria-hidden="true">
+              <div className="proof-progress-fill" style={{ width: `${progress ?? 0}%` }} />
+            </div>
+          </div> : status ? <p role="status">{status}</p> : null}
+          {doneResumeId && <div className="proof-file-ready" role="status">
+            <div>
+              <strong>上次解析已完成</strong>
+              <span>可继续核对这份草稿，或选择新 PDF 重新上传</span>
+            </div>
+            <a className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</a>
+          </div>}
+          {error && <p className="proof-inline-error" role="alert">{error}</p>}
         </div>
-        <ProofButton variant="quiet" onClick={() => { setFile(null); setPages(null); }}>重新选择</ProofButton>
-      </div>}
-      <div className="proof-actions">
-        <ProofButton variant="primary" disabled={busy || (!file && !fileId)} onClick={() => void start()}>
-          {fileId ? "重试 Agent 解析" : "上传并解析简历"}</ProofButton>
-        {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
-          尝试本机 OCR</ProofButton>}
-        {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+        <aside className="proof-upload-side">
+          {file
+            ? <ProofCard as="section" className="proof-upload-rules" aria-label="解析会做什么">
+              <h3>解析会做什么</h3>
+              <ol>
+                <li>提取文本，按模块整理</li>
+                <li>生成原文对照，可回溯页码</li>
+                <li>显示的模块全部进入作品集，低置信度条目需核对</li>
+              </ol>
+            </ProofCard>
+            : <ProofCard as="section" className="proof-upload-rules" aria-label="上传规则">
+              <h3>上传规则</h3>
+              <ul>
+                <li>仅 PDF · 单次 1 个文件 · ≤10MB · 1–20 页</li>
+                <li>不支持加密文件，上传时即时提示</li>
+                <li>扫描版 PDF 可在普通解析失败后主动尝试本机 OCR</li>
+                <li>原件与草稿保留 30 天，可随时提前删除</li>
+              </ul>
+            </ProofCard>}
+        </aside>
       </div>
-      {parsing ? <div className="proof-parse-card" role="status">
-        <p className="proof-parse-steps" aria-hidden="true">
-          {PARSE_STEPS.map((label, index) => <span key={label}
-            data-state={index + 1 < activeStep ? "done" : index + 1 === activeStep ? "active" : ""}>
-            {label}{index < PARSE_STEPS.length - 1 ? " →" : ""}
-          </span>)}
-        </p>
-        <p>AI 正在解析简历… 预计 10–30 秒 · {progress ?? 0}%</p>
-        <div className="proof-progress-track" aria-hidden="true">
-          <div className="proof-progress-fill" style={{ width: `${progress ?? 0}%` }} />
-        </div>
-      </div> : status ? <p role="status">{status}</p> : null}
-      {doneResumeId && <div className="proof-file-ready" role="status">
-        <div>
-          <strong>上次解析已完成</strong>
-          <span>可继续核对这份草稿，或选择新 PDF 重新上传</span>
-        </div>
-        <a className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</a>
-      </div>}
-      {error && <p className="proof-inline-error" role="alert">{error}</p>}
   </section>;
 }

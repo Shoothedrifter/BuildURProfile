@@ -303,6 +303,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-card > small { max-width: 720px; color: var(--proof-muted); font-size: 14px; }
 .proof-upload-guide { min-height: 267px; }
 .proof-upload-guide ol { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--proof-muted); font-size: 16px; }
+/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换 */
+.proof-upload-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 24px; align-items: start; }
+.proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
+.proof-upload-main > .proof-microcopy { margin: 0; }
+.proof-upload-rules h3 { margin: 0; font-size: 18px; }
+.proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
+.proof-disclosure summary { cursor: pointer; color: var(--proof-muted); font-size: 14px; }
+.proof-disclosure ul { margin: 10px 0 0; padding-left: 1.2em; display: grid; gap: 6px; color: var(--proof-muted); font-size: 14px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;
@@ -642,6 +650,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 @media (max-width: 760px) {
   .proof-page { padding: 12px; gap: 14px; }
+  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
   .proof-banner { font-size: 12px; }
   .proof-nav { padding: 14px; gap: 12px; }
   .proof-brand { font-size: 19px; }
