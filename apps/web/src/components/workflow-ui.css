@@ -378,6 +378,19 @@
   height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
 }
 
+/* 图片页签下面板解除粘性：图片列表可能比视口高，粘住会让底部的图片滚不到 */
+.workflow-ui .proof-pdf-panel[data-tab="images"] {
+  position: static;
+}
+
+/* 图片区已是面板内容，不再套一层卡边框与阴影 */
+.workflow-ui .proof-pdf-panel #source-panel-images {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* ⑦ 原文面板页签：PDF 原文 / 图片材料，选中项底部橙线 */
 .workflow-ui .proof-source-tabs {
   display: flex;

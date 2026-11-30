@@ -555,30 +555,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <ProofButton onClick={downloadLocalDelta}>下载差异</ProofButton>
         <ProofButton onClick={()=>{if(cacheScopeRef.current)void removeLocalDelta(cacheScopeRef.current,resumeId).catch(()=>{});setRecoverableDelta(null);}}>丢弃本机副本</ProofButton>
       </section>}
-      {draft && sourceTab === "images" && <section id="source-panel-images" className="proof-card" aria-label="未保存图片">
-        <h2>未保存图片</h2>
-        {imagesLoading && <p role="status">正在读取未保存图片…</p>}
-        {imagesError && <p role="alert">{imagesError}</p>}
-        {!imagesLoading && !imagesError && recoverableImages.length === 0 && <p>暂无未保存图片。</p>}
-        {recoverableImages.length > 0 && <>
-        <p>这些上传尚未进入已保存草稿，仍会占用图片额度。可恢复到条目或删除；请保留其他编辑页面仍在使用的图片。</p>
-        <div className="resume-image-grid">{recoverableImages.map((image, index) => {
-          const preferred = recoveryTargets[image.imageId] ?? image.itemId;
-          const targetId = draft.sections.some(section => section.items.some(item => item.itemId === preferred)) ? preferred! : "";
-          return <article key={image.imageId}>
-            <img src={resumeApi.imageUrl(resumeId, image.imageId)} alt={`未保存图片 ${index + 1}`} />
-            <label className="proof-field"><span>恢复到条目 {index + 1}</span>
-              <select value={targetId} onChange={event => setRecoveryTargets(previous => ({...previous, [image.imageId]:event.target.value}))}>
-                <option value="">请选择条目</option>
-                {draft.sections.flatMap(section => section.items.map((item, itemIndex) => <option key={item.itemId} value={item.itemId}>{labels[section.kind]} · {item.title || `条目 ${itemIndex + 1}`}</option>))}
-              </select>
-            </label>
-            <ProofButton disabled={!targetId} onClick={() => recoverImage(image.imageId, targetId)}>恢复图片 {index + 1}</ProofButton>
-            <ProofButton onClick={() => void discardPendingImage(image.imageId)}>删除未保存图片 {index + 1}</ProofButton>
-          </article>;
-        })}</div>
-        </>}
-      </section>}
       {/* 读取中：三栏骨架占位（清单 / 条目卡 / 原文面板），不含任何可操作元素 */}
       {!draft && <div className="proof-confirm-layout proof-confirm-skeleton" aria-busy="true" aria-label="正在读取草稿">
         <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <span key={index} className="proof-skeleton-line" />)}</div>
@@ -636,14 +612,40 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
               active={activeSourceItem === item.itemId} />)}
           </ModuleCard>)}
         </div>
-        <aside className="proof-pdf-panel" aria-label="原 PDF 预览">
+        {/* ⑦ 原文面板：页签切换同一块面板的内容；图片区跟随面板在窄屏沉底，data-tab 供 CSS 在图片页签下解除粘性 */}
+        <aside className="proof-pdf-panel" aria-label="原 PDF 预览" data-tab={sourceTab}>
           <div className="proof-source-tabs" role="tablist" aria-label="原文对照">
             <button type="button" role="tab" id="source-tab-pdf" aria-selected={sourceTab === "pdf"} aria-controls="source-panel-pdf" onClick={() => setSourceTab("pdf")}>PDF 原文</button>
             <button type="button" role="tab" id="source-tab-images" aria-selected={sourceTab === "images"} aria-controls="source-panel-images" onClick={() => { setSourceTab("images"); void refreshPendingImages(); }}>图片材料{recoverableImages.length ? ` (${recoverableImages.length})` : ""}</button>
           </div>
-          <div role="tabpanel" id="source-panel-pdf" aria-labelledby="source-tab-pdf">
+          {/* iframe 只隐藏不卸载：切回 PDF 时不重新加载、保留阅读位置 */}
+          <div role="tabpanel" id="source-panel-pdf" aria-labelledby="source-tab-pdf" hidden={sourceTab !== "pdf"}>
             <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId) + (sourcePage ? `#page=${sourcePage}` : "")} />
           </div>
+          {sourceTab === "images" && <section id="source-panel-images" className="proof-card" aria-label="未保存图片">
+            <h2>未保存图片</h2>
+            {imagesLoading && <p role="status">正在读取未保存图片…</p>}
+            {imagesError && <p role="alert">{imagesError}</p>}
+            {!imagesLoading && !imagesError && recoverableImages.length === 0 && <p>暂无未保存图片。</p>}
+            {recoverableImages.length > 0 && <>
+            <p>这些上传尚未进入已保存草稿，仍会占用图片额度。可恢复到条目或删除；请保留其他编辑页面仍在使用的图片。</p>
+            <div className="resume-image-grid">{recoverableImages.map((image, index) => {
+              const preferred = recoveryTargets[image.imageId] ?? image.itemId;
+              const targetId = draft.sections.some(section => section.items.some(item => item.itemId === preferred)) ? preferred! : "";
+              return <article key={image.imageId}>
+                <img src={resumeApi.imageUrl(resumeId, image.imageId)} alt={`未保存图片 ${index + 1}`} />
+                <label className="proof-field"><span>恢复到条目 {index + 1}</span>
+                  <select value={targetId} onChange={event => setRecoveryTargets(previous => ({...previous, [image.imageId]:event.target.value}))}>
+                    <option value="">请选择条目</option>
+                    {draft.sections.flatMap(section => section.items.map((item, itemIndex) => <option key={item.itemId} value={item.itemId}>{labels[section.kind]} · {item.title || `条目 ${itemIndex + 1}`}</option>))}
+                  </select>
+                </label>
+                <ProofButton disabled={!targetId} onClick={() => recoverImage(image.imageId, targetId)}>恢复图片 {index + 1}</ProofButton>
+                <ProofButton onClick={() => void discardPendingImage(image.imageId)}>删除未保存图片 {index + 1}</ProofButton>
+              </article>;
+            })}</div>
+            </>}
+          </section>}
         </aside>
       </div>}
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">

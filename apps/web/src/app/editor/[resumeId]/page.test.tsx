@@ -622,6 +622,24 @@ it('shows an unchanged save result and opens empty or failed image management wi
   expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
 });
 
+it("swaps the source panel content in place when the source tabs change", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.pendingImages).mockResolvedValue({ images: [] });
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  const panel = await screen.findByRole("complementary", { name: "原 PDF 预览" });
+  const pdfPanel = () => screen.getByTitle("原 PDF 预览").closest('[role="tabpanel"]');
+  expect(pdfPanel()).not.toHaveAttribute("hidden");
+  fireEvent.click(screen.getByRole("tab", { name: "图片材料" }));
+  // 页签切换的是同一块原文面板：图片区渲染在面板内，而不是页面顶部
+  expect(await within(panel).findByRole("region", { name: "未保存图片" })).toHaveTextContent("暂无未保存图片。");
+  // PDF iframe 只隐藏不卸载，切回时不重新加载
+  expect(pdfPanel()).toHaveAttribute("hidden");
+  expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
+  fireEvent.click(screen.getByRole("tab", { name: "PDF 原文" }));
+  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
+  expect(pdfPanel()).not.toHaveAttribute("hidden");
+});
+
 it("jumps the PDF panel to an entry's source page from its excerpt header", async () => {
   const draft = draftWithProjects(1, false, ["block-1"]);
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
