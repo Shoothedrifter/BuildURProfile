@@ -55,8 +55,10 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   onDrop?: () => void;
   children: ReactNode;
 }) {
-  const pending = section.items.some((item) => item.needsReview);
-  return <section id={`resume-${kind}`} className="proof-card proof-module-card"
+  const pendingCount = section.items.filter((item) => item.needsReview).length;
+  const pending = pendingCount > 0;
+  const badgeState = section.items.length === 0 ? "empty" : pending ? "wait" : "ok";
+  return <section id={`resume-${kind}`} className="proof-card proof-module-card" data-pending={pending || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-module-head">
       <span draggable aria-label="拖动模块" role="button" tabIndex={0}
@@ -67,8 +69,8 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
       <h2>{label}</h2>
       <ProofButton variant="quiet" onClick={onMoveUp} aria-label="模块上移">↑</ProofButton>
       <ProofButton variant="quiet" onClick={onMoveDown} aria-label="模块下移">↓</ProofButton>
-      <span className="proof-module-badge" data-pending={pending || undefined}>
-        {section.items.length === 0 ? "空" : pending ? "待确认" : `已识别 ${section.items.length} 条`}
+      <span className="proof-module-badge" data-state={badgeState}>
+        {section.items.length === 0 ? "空" : pending ? `待确认 ${pendingCount} 条` : `已识别 ${section.items.length} 条`}
       </span>
       {kind !== "basicInfo" && <label className="proof-module-switch">
           <input type="checkbox" checked={section.visible} aria-label={`显示${label}`}
@@ -125,11 +127,14 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onDrop?: () => void;
 }) {
   const lowConfidence = item.confidence < 0.7 || item.segmentationConfidence < 0.7;
+  // 三态徽标：待确认 / 已核对（低置信度但用户点过）/ 已识别（高置信度自动通过）；
+  // 隐藏模块与用户新建的条目不显示——隐藏会批量清掉 needsReview，低置信度条目不该因此显绿
+  const state = !visible || item.origin !== "agent" ? null : item.needsReview ? "wait" : lowConfidence ? "ok" : "auto";
   const customFacts = item.facts.filter((fact) => fact.key.startsWith("custom-"));
   const supplements = item.supplements ?? { text: "", links: [], images: [] };
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
-  return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`}
+  return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`} data-state={state ?? undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
       <div className="proof-entry-tools">
@@ -144,6 +149,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         {onMerge && <ProofButton variant="quiet" onClick={onMerge}>与下一条合并</ProofButton>}
         <ProofButton variant="quiet" onClick={onRequestRemove}>删除条目</ProofButton>
       </div>
+      {state && <span className="proof-entry-badge" data-state={state}>
+        {state === "wait" ? "待确认" : state === "ok" ? "已核对" : "已识别"}</span>}
     </div>
     {lowConfidence && <p className="proof-entry-warn">⚠ AI 识别置信度较低，请确认内容与分类
       （分类 {Math.round(item.confidence * 100)}% · 拆条 {Math.round(item.segmentationConfidence * 100)}%）</p>}

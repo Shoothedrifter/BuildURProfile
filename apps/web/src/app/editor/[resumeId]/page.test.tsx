@@ -645,3 +645,41 @@ it("shows a progress ring and per-module pending counts in the checklist", async
   expect(within(screen.getByRole("button", { name: /^✓ 校园经历$/ })).getByText("✓")).toHaveAttribute("data-done", "true");
   view.unmount();
 });
+
+it("marks pending, reviewed and auto-recognized entries with distinct badges", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(2, true) as never, revision: 1, expiresAt: "" });
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
+  const section = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
+  const [first, second] = within(section).getAllByRole("article");
+  expect(section).toHaveAttribute("data-pending", "true");
+  // 模块徽标计数 = 待确认条数（与左侧清单一致），不是条目总数
+  expect(within(section).getByText("待确认 1 条")).toHaveAttribute("data-state", "wait");
+  expect(first).toHaveAttribute("data-state", "wait");
+  expect(within(first).getByText("待确认")).toHaveAttribute("data-state", "wait");
+  expect(within(second).getByText("已识别")).toHaveAttribute("data-state", "auto");
+  fireEvent.click(within(first).getByRole("button", { name: "已核对" }));
+  // 按钮消失后同名文字只剩徽标：低置信度且不再待确认 = 已核对
+  expect(within(first).getByText("已核对")).toHaveAttribute("data-state", "ok");
+  expect(within(section).getByText("已识别 2 条")).toHaveAttribute("data-state", "ok");
+  expect(section).not.toHaveAttribute("data-pending");
+  view.unmount();
+});
+
+it("hides entry badges inside a hidden module and for user-added entries", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft, revision: 1, expiresAt: "" }));
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "显示项目经历" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "隐藏待核对模块" })).getByRole("button", { name: "确认隐藏" }));
+  fireEvent.click(screen.getByRole("button", { name: /^✓ 项目经历$/ }));
+  const section = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
+  // 隐藏清掉了 needsReview 但置信度仍低：不得因此显示「已核对」绿标
+  expect(section.querySelector(".proof-entry-badge")).toBeNull();
+  fireEvent.click(within(section).getByRole("button", { name: "显示模块" }));
+  expect(within(section).getByText("已核对")).toHaveAttribute("data-state", "ok");
+  fireEvent.click(within(section).getByRole("button", { name: "添加项目经历" }));
+  const [, added] = within(section).getAllByRole("article");
+  expect(added.querySelector(".proof-entry-badge")).toBeNull();
+  view.unmount();
+});
