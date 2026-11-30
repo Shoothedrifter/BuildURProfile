@@ -334,6 +334,19 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   gap: 24px;
   flex-wrap: wrap;
 }
+/* ⑨ 编辑器底部粘性确认栏：贴底跟随滚动，摘要靠左自动占位，删除与主按钮靠右 */
+.proof-step-page > .proof-actions.proof-confirm-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: 32px;
+  padding: 14px 0;
+  background: var(--proof-surface);
+  border-top: 1.5px solid var(--proof-line);
+  flex-wrap: wrap;
+}
+.proof-confirm-summary { margin: 0; margin-right: auto; color: var(--proof-muted); }
+.proof-confirm-summary [data-pending] { color: var(--workflow-orange); font-weight: 700; }
 
 .proof-confirm-layout {
   margin-top: 32px;
@@ -692,6 +705,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .proof-publish-actions { justify-content: stretch; }
   .proof-publish-actions .proof-button, .proof-actions .proof-button { width: 100%; }
   .proof-actions { align-items: stretch; flex-direction: column; }
+  /* 窄屏粘性确认栏纵向变高，主内容区留出底部空间避免盖住最后的模块 */
+  .proof-confirm-actions { gap: 12px; }
+  .proof-main { padding-bottom: 72px; }
   .proof-unlock-actions, .proof-share-actions { align-items: stretch; flex-direction: column; }
   .proof-project-list li { align-items: flex-start; grid-template-columns: 1fr; }
   .proof-project-list .proof-project-delete-confirm { grid-column: 1; }

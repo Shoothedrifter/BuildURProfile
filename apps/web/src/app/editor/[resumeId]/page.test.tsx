@@ -641,6 +641,24 @@ it("jumps the PDF panel to an entry's source page from its excerpt header", asyn
   view.unmount();
 });
 
+it("summarises review progress and autosave time in the sticky confirm bar", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft: { ...draft, revision: 2 }, revision: 2, expiresAt: "" }));
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  const bar = (await screen.findByRole("button", { name: "确认并选择风格 →" })).closest(".proof-actions")!;
+  expect(bar).toHaveClass("proof-confirm-actions");
+  // 底部栏在骨架态就已渲染（按钮 disabled），等草稿加载后摘要才出现
+  expect(await within(bar).findByText("还有 1 个模块待确认")).toHaveAttribute("data-pending", "true");
+  fireEvent.change(screen.getByRole("textbox", { name: "标题" }), { target: { value: "自动保存的新标题" } });
+  await waitFor(() => expect(vi.mocked(resumeApi.save)).toHaveBeenCalledTimes(1));
+  await within(bar).findByText(/草稿已于 \d{2}:\d{2} 自动保存/);
+  // 待确认条目在默认折叠的项目经历里，先从清单展开再点「已核对」
+  fireEvent.click(screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "已核对" }));
+  expect(within(bar).getByText("✓ 10 / 10 模块已核对")).toBeInTheDocument();
+  view.unmount();
+});
+
 it("shows a three-column skeleton while reading and retries a failed read", async () => {
   let failFirst = true;
   vi.mocked(resumeApi.read).mockImplementation(async () => {
@@ -666,7 +684,8 @@ it("shows a progress ring and per-module pending counts in the checklist", async
   await screen.findByRole("heading", { name: /确认进度/ });
   const ring = screen.getByRole("img", { name: "确认进度 9 / 10" });
   expect(ring.style.getPropertyValue("--proof-progress")).toBe("90%");
-  expect(screen.getByText("还有 1 个模块待确认")).toBeInTheDocument();
+  // 底部粘性栏摘要（Task 9）与清单头同文案，这里只钉清单头的副文案
+  expect(screen.getByText("还有 1 个模块待确认", { selector: ".proof-microcopy" })).toBeInTheDocument();
   const projects = screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ });
   expect(within(projects).getByText("1")).toHaveAttribute("data-pending", "true");
   expect(within(screen.getByRole("button", { name: /^✓ 校园经历$/ })).getByText("✓")).toHaveAttribute("data-done", "true");

@@ -649,12 +649,20 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
         请在基本信息中勾选姓名，以及邮箱或电话，再继续。<a href="#resume-basicInfo">返回基本信息 ↑</a>
       </p>}
-      <div className="proof-actions">
+      {/* ⑨ 底部粘性确认栏：摘要 → 删除 → 主按钮。摘要不加 role=status，状态行已有唯一 status */}
+      <div className="proof-actions proof-confirm-actions">
+        <p className="proof-confirm-summary">
+          {!draft ? "正在读取草稿…"
+            : pendingSections > 0
+              ? <span data-pending="true">还有 {pendingSections} 个模块待确认</span>
+              : <span>✓ {draft.sections.length - pendingSections} / {draft.sections.length} 模块已核对</span>}
+          {savedAt ? ` · 草稿已于 ${savedAt} 自动保存` : ""}
+        </p>
+        <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
+          onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>
         <ProofButton variant="primary" disabled={busy || !draft}
           aria-describedby={draft && (!hasName || !hasContact) ? "resume-confirm-hint" : undefined}
           onClick={() => void save(true)}>确认并选择风格 →</ProofButton>
-        <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
-          onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>
       </div>
     </section>
     <ConfirmDialog open={dialog?.kind === "hideSection"} title="隐藏待核对模块"
