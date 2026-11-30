@@ -22,7 +22,7 @@ PDF → 首页 `/#upload` 私有上传 → Web 复用浏览器解析算法固定
 | --- | --- |
 | `src/app/layout.tsx`、`src/app/page.tsx` | Next.js 根布局与主页入口 |
 | `src/app/payment/return/page.tsx` | 支付宝同步跳转返回恢复路由 |
-| `src/components/ResumeUpload.tsx`、`src/app/editor/[resumeId]/page.tsx`、`src/app/style/[resumeId]/page.tsx` | 首页 Agent 上传、十模块核对与风格选择。上传页右侧有「上传规则」卡与折叠的数据说明；解析中显示四步进度、已用时与模块骨架，步骤条切第 2 步 |
+| `src/components/ResumeUpload.tsx`、`src/app/editor/[resumeId]/page.tsx`、`src/app/style/[resumeId]/page.tsx` | 独立上传步骤页 `/upload`、十模块核对与风格选择；上传页各状态见下文[上传步骤页](#上传步骤页) |
 | `src/app/api/[[...slug]]/route.ts` | 统一 API 与内部 Agent 协议 Route Handler |
 | `src/app/healthz/route.ts`、`src/app/readyz/route.ts` | 健康与 Agent 就绪探针路由 |
 | `src/server/` | 服务端核心实现（配置、会话/CSRF、项目与支付服务、生成与内部桥接路由、作品集单文件 HTML 导出） |
@@ -32,6 +32,7 @@ PDF → 首页 `/#upload` 私有上传 → Web 复用浏览器解析算法固定
 | `src/components/CyberCreatorPage.css`、`src/components/WarmMacaronPage.css` | 随模板组件显式加载的独立样式；单文件导出内嵌同一份样式，保证预览与交付一致 |
 | `src/ShowcasePage.tsx`、`src/components/CyberCreatorPage.tsx`、`src/components/PixelWorldPage.tsx`、`src/components/PixelWorldProjects.tsx`、`src/components/PixelAvatarEditor.tsx`、`src/components/WarmMacaronPage.tsx`、`src/components/WarmMacaronSections.tsx`、`src/components/WarmMacaronModals.tsx` | 按显式模板标识分流的作品页、旧骨架、跑马灯、堆叠卡片、像素世界章节与作品档案/详情、本机像素头像候选编辑、暖调马卡龙分幕页面与模态 |
 | `src/lib/pdf.ts`、`src/lib/resume.ts` | 本地 PDF 提取与规则解析 |
+| `src/lib/pdfPreflight.ts` | 上传页选中文件后的前端预检：pdf.js worker 读取页数与加密状态，服务端仍做最终校验 |
 | `src/lib/*Api.ts` | 带会话与 CSRF 的同源服务端请求 |
 | `src/lib/presentation.ts`、`src/lib/resumePresentation.ts` | 项目、技能和经历的保守展示规则 |
 | `src/demo/`、`src/fixtures/` | 公开视觉样例与合成回归样例 |
@@ -41,6 +42,16 @@ PDF → 首页 `/#upload` 私有上传 → Web 复用浏览器解析算法固定
 “我的项目”支持二次确认后删除：已打开的项目删除成功后返回首页，现有分享和未使用的下载链接失效；待核实支付订单的项目会显示服务端拒绝原因。
 
 “赛博科技”按显式 `cyber-creator-v1` 进入独立页面：首屏将已确认的两字汉字姓名完整显示为“你好，我是{姓名}”，三字及以上汉字姓名取末两字；顶部导航不重复全名，完整姓名与已选邮箱、电话集中在底部联系区。模块标题采用灰蓝渐变，能力区延续深色舞台与紫色光感；工作经历模块以标题跑马灯开场，显示已确认的经历标题，不再用技能或项目图片填充跑马灯。项目图片与文字进入深色项目区，其余模块按确认顺序显示。图片从原条目的补充资产 ID 读取；无图片时展示文字。预览与分享按滚动横移工作标题，触屏和离线导出自动横移，减少动态效果时静止。“暖调马卡龙”按 `warm-macaron-v1` 进入独立的分幕毛玻璃页面并接替“温暖创意”入口，详见[暖调马卡龙作品集架构](warm-macaron-architecture.md)。理性简约、大胆实验与旧作品沿用原有骨架，旧 `dark-tech` 作品不会自动换成新页面。详细映射见[赛博科技模板规格](cyber-creator-p0-spec.md)。
+
+## 上传步骤页
+
+`/upload` 由 `ResumeUpload.tsx` 实现，标题用 `StepHeader`（「制作流程 / 0N」+ 标题 + 描述），左右两栏桌面按 `1.6fr / .9fr` 分配，`860px` 以下单栏。页面按状态呈现：
+
+- **空态**（01「从你的经历开始制作作品集」）：左栏依次为披露行与拖拽框（箭头、「将 PDF 拖到这里，或点击选择文件」、「选择 PDF 文件」按钮、Enter 提示）；右栏「上传规则」卡五条：仅 PDF · 单次 1 个；≤10MB · 1–20 页；不支持加密文件，选中后即时提示；扫描版 PDF 解析失败后可尝试本机 OCR；原件与草稿保留 30 天，可随时提前删除。披露行说明整理所需文字由配置的模型供应商（OpenAI / 智谱 / 硅基流动）处理，「查看数据与保留说明」内联展开保留期限、供应商只接收逐条格式化的必要文字、照片只在主动提交后交给图像供应商。
+- **已选**（描述切「文件已通过校验，确认无误后开始解析。」）：选中瞬间由 `lib/pdfPreflight.ts` 用 pdf.js worker 读取页数与加密状态，不等上传；拖拽框收起为文件 chip（纸纹缩略图、文件名、体积、「正在检查文件…」→「✓ 页数 N / 20 · 未加密」、重新选择、移除），预检通过前主按钮禁用；右栏切「解析会做什么」三条。预检只是前端提示，服务端 `POST /api/resumes/upload` 仍做最终校验。
+- **校验失败**（描述切「选中的文件未通过校验，修正后即可继续。」）：预检超限或加密、前端体积校验、服务端上传拒绝都进入同一呈现——横幅上移到拖拽框上方（主句带实际值，如「页数超出限制（28 页 > 20 页）。」，超限类附解法句），拖拽框转红框只显示「文件名 · 体积 · 页数」，操作区只留「重新选择文件」与超限时的「了解如何压缩 PDF」内联折叠；右栏切「常见校验失败」（加密 / 超限 / 扫描版）。
+- **解析中**（02「正在整理你的经历…」，描述「通常需要 30–90 秒」，步骤条切第 2 步）：隐藏 chip 与操作区，解析卡四步（✓ 已上传文件名（体积 · 页数 · 未加密，空白页时加「含 N 页空白」）/ 文本提取完成 / AI 正在按模块整理 / 生成原文对照）+ 斜纹进度条 + 「约 N% · 已用时 N 秒」+「取消解析」；轮询 deadline 90s，超时只提示不中断，刷新后可继续查看；右栏 10 张线状 shimmer 骨架卡（`aria-hidden`）。完成后 `location.assign('/editor/:id')`。
+- **解析失败 / 超时**：横幅在 chip 上方；按钮「重新解析原 PDF」（刷新恢复后 `fileId` 仍在，无需重新上传）+「尝试本机 OCR」（`PDF_NO_TEXT` 且可用时）+「换一份文件」。从编辑器返回时只给手动入口「继续核对 · 打开编辑器 →」，不自动弹回编辑器。
 
 ## 页面宽度与响应式布局
 
