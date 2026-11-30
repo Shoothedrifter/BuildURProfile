@@ -1,26 +1,39 @@
 "use client";
 
 import { useEffect } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
 import type { ItemSupplements, ResumeDraftItem, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
 
-// 左栏模块核对清单：「确认进度 n / 10」+ 每个模块的 ✓/○ 状态，点击展开对应模块
+// 左栏模块核对清单：进度环 + 每个模块的 ✓/待确认条数，点击展开对应模块
 export function ModuleChecklist({ entries, activeKind, onSelect }: {
-  entries: { kind: ResumeModuleKind; label: string; pending: boolean }[];
+  entries: { kind: ResumeModuleKind; label: string; pending: boolean; pendingCount: number }[];
   activeKind: ResumeModuleKind | null;
   onSelect: (kind: ResumeModuleKind) => void;
 }) {
   const done = entries.filter((entry) => !entry.pending).length;
+  const total = entries.length;
+  const pendingModules = total - done;
   return <ProofCard className="proof-module-nav proof-checklist">
-    <h2>确认进度 {done} / {entries.length}</h2>
+    <div className="proof-checklist-head">
+      <span className="proof-progress-ring" role="img" aria-label={`确认进度 ${done} / ${total}`}
+        style={{ "--proof-progress": `${total ? Math.round(done / total * 100) : 0}%` } as CSSProperties}>
+        <i>{done}/{total}</i>
+      </span>
+      <div>
+        <h2>确认进度</h2>
+        <p className="proof-microcopy">{pendingModules ? `还有 ${pendingModules} 个模块待确认` : "全部模块已核对"}</p>
+      </div>
+    </div>
     <nav aria-label="模块核对清单">
       {entries.map((entry) => <button type="button" key={entry.kind}
         className={activeKind === entry.kind ? "is-active" : ""}
         aria-current={activeKind === entry.kind ? "true" : undefined}
         onClick={() => onSelect(entry.kind)}>
-        <span>{entry.pending ? "○" : "✓"}</span> {entry.label}
+        <span className="proof-checklist-mark" data-pending={entry.pending || undefined}
+          data-done={!entry.pending || undefined}>{entry.pending ? entry.pendingCount : "✓"}</span> {entry.label}
+        {entry.pending ? ` · ${entry.pendingCount} 条待确认` : ""}
       </button>)}
     </nav>
   </ProofCard>;

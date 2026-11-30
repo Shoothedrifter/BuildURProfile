@@ -585,7 +585,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       </div>}
       {draft && <div className="proof-confirm-layout">
         <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
-          label: labels[section.kind], pending: section.items.some((item) => item.needsReview) }))}
+          label: labels[section.kind], pending: section.items.some((item) => item.needsReview),
+          pendingCount: section.items.filter((item) => item.needsReview).length }))}
           activeKind={expandedKind} onSelect={selectModule} />
         <div className="proof-editor-column">
           {[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => <ModuleCard key={section.kind} kind={section.kind}

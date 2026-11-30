@@ -217,6 +217,57 @@
   font-size: 17px;
 }
 
+/* 清单头：进度环（conic-gradient 按 --proof-progress 填充）+ 副文案 */
+.workflow-ui .proof-checklist-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.workflow-ui .proof-progress-ring {
+  --proof-progress: 0%;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--workflow-success) var(--proof-progress), var(--proof-line) 0);
+}
+
+.workflow-ui .proof-progress-ring i {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--proof-surface);
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 清单项前的状态标记：已完成实心绿 ✓，待确认实心橙显示条数 */
+.workflow-ui .proof-checklist-mark {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.workflow-ui .proof-checklist-mark[data-done] {
+  background: var(--workflow-success);
+  color: #fff;
+}
+
+.workflow-ui .proof-checklist-mark[data-pending] {
+  background: var(--workflow-orange);
+  color: #fff;
+}
+
 .workflow-ui .proof-module-nav nav {
   gap: 4px;
   margin-top: 12px;
@@ -234,6 +285,10 @@
 .workflow-ui .proof-module-nav nav button:is(.is-active, :hover) {
   background: var(--proof-accent-soft);
   text-decoration: none;
+}
+
+.workflow-ui .proof-module-nav nav button.is-active {
+  box-shadow: inset 3px 0 0 var(--workflow-orange);
 }
 
 .workflow-ui .proof-module-card {

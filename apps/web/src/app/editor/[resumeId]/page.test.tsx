@@ -239,11 +239,11 @@ it("tracks pending modules in the checklist and expands them on demand", async (
     expiresAt: "2026-12-09T00:00:00Z" });
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /确认进度/ })).toHaveTextContent("9 / 10");
+  expect(screen.getByRole("img", { name: "确认进度 9 / 10" })).toBeInTheDocument();
   expect(screen.getByText(/待确认 1 个模块/)).toBeInTheDocument();
   // 模块默认折叠，只展开基本信息
   expect(screen.queryByRole("button", { name: "添加项目经历" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /○ 项目经历/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
   expect(screen.getByRole("button", { name: "添加项目经历" })).toBeInTheDocument();
   expect(screen.getByText(/AI 识别置信度较低/)).toBeInTheDocument();
 });
@@ -255,7 +255,7 @@ it("reorders and deletes entries behind a confirmation dialog", async () => {
     revision: 2, expiresAt: "2026-12-09T00:00:00Z" }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /○ 项目经历|✓ 项目经历/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^✓ 项目经历$/ }));
   const projectsSection = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
   const articles = within(projectsSection).getAllByRole("article");
   expect(articles).toHaveLength(2);
@@ -512,7 +512,7 @@ it('requires explicit review, preserves confidence and retains PDF', async () =>
   fireEvent.click(screen.getByRole('button',{name:'确认并选择风格 →'}));
   expect(resumeApi.save).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button',{name:'已核对'}));
-  expect(screen.getByRole('heading',{name:/确认进度/})).toHaveTextContent('10 / 10');
+  expect(screen.getByRole('img',{name:'确认进度 10 / 10'})).toBeInTheDocument();
   expect(screen.getByText(/分类 42%/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
   await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
@@ -540,9 +540,9 @@ it('asks before hiding an unreviewed module and persists the explicit decision',
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
   fireEvent.click(await screen.findByRole('checkbox',{name:'显示项目经历'}));
   const dialog=screen.getByRole('dialog',{name:'隐藏待核对模块'});
-  expect(screen.getByRole('heading',{name:/确认进度/})).toHaveTextContent('9 / 10');
+  expect(screen.getByRole('img',{name:'确认进度 9 / 10'})).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button',{name:'确认隐藏'}));
-  expect(screen.getByRole('heading',{name:/确认进度/})).toHaveTextContent('10 / 10');
+  expect(screen.getByRole('img',{name:'确认进度 10 / 10'})).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
   await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
   expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[5]).toMatchObject({visible:false,items:[{needsReview:false,confidence:0.42}]});
@@ -554,7 +554,7 @@ it.each(['delete', 'move'])('handles a delayed upload after its entry is %s', as
   let finishUpload!: (value:{imageId:string})=>void;
   vi.mocked(resumeApi.uploadImage).mockImplementation(()=>new Promise(resolve=>{finishUpload=resolve;}));
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  fireEvent.click(await screen.findByRole('button',{name:/✓ 项目经历/}));
+  fireEvent.click(await screen.findByRole('button',{name:/^✓ 项目经历$/}));
   fireEvent.change(screen.getByLabelText('上传图片'),{target:{files:[new File(['synthetic'],'test.png',{type:'image/png'})]}});
   await waitFor(()=>expect(resumeApi.uploadImage).toHaveBeenCalled());
   if(mode==='delete') {
@@ -630,5 +630,18 @@ it("shows a three-column skeleton while reading and retries a failed read", asyn
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
   expect(screen.queryByLabelText("正在读取草稿")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  view.unmount();
+});
+
+it("shows a progress ring and per-module pending counts in the checklist", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(2, true) as never, revision: 1, expiresAt: "" });
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  await screen.findByRole("heading", { name: /确认进度/ });
+  const ring = screen.getByRole("img", { name: "确认进度 9 / 10" });
+  expect(ring.style.getPropertyValue("--proof-progress")).toBe("90%");
+  expect(screen.getByText("还有 1 个模块待确认")).toBeInTheDocument();
+  const projects = screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ });
+  expect(within(projects).getByText("1")).toHaveAttribute("data-pending", "true");
+  expect(within(screen.getByRole("button", { name: /^✓ 校园经历$/ })).getByText("✓")).toHaveAttribute("data-done", "true");
   view.unmount();
 });
