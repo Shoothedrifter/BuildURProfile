@@ -292,9 +292,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   cursor: pointer;
 }
 .proof-upload-card.has-file { background: #fffaf7; }
+/* 拖拽悬停：实线强调边 + 浅底 + 箭头上浮 */
+.proof-upload-card[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); }
 .proof-upload-card:focus-within, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
 .proof-upload-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; }
+.proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; transition: transform .15s ease; }
+.proof-upload-card[data-dragging] .proof-upload-arrow { transform: translateY(-4px); }
 .proof-upload-card > strong { font-size: 28px; line-height: 1.5; }
 .proof-upload-card > span:not(.proof-upload-arrow):not(.proof-button) { color: var(--proof-muted); font-size: 16px; }
 .proof-upload-card > small { max-width: 720px; color: var(--proof-muted); font-size: 14px; }

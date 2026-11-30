@@ -368,4 +368,9 @@
   .workflow-ui .proof-button:active:not(:disabled) {
     transform: none;
   }
+  .workflow-ui .proof-upload-arrow,
+  .workflow-ui .proof-upload-card[data-dragging] .proof-upload-arrow {
+    transition: none;
+    transform: none;
+  }
 }

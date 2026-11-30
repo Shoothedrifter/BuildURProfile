@@ -127,3 +127,20 @@ it("offers local OCR only after a scanned PDF failed normal parsing", async () =
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", true));
   view.unmount();
 });
+
+it("highlights the drop zone while a file is dragged over it and resets on drop", () => {
+  const view = render(<ResumeUpload />);
+  const zone = screen.getByText("将 PDF 拖到这里，或点击选择文件").closest(".proof-upload-card")!;
+  // 拖进根元素再拖进子元素：计数为 2，子元素 leave 后计数为 1，仍应高亮
+  fireEvent.dragEnter(zone);
+  fireEvent.dragEnter(zone.firstElementChild!);
+  fireEvent.dragLeave(zone.firstElementChild!);
+  expect(zone).toHaveAttribute("data-dragging", "true");
+  expect(screen.getByText("松开鼠标，开始解析简历")).toBeInTheDocument();
+  fireEvent.dragLeave(zone);
+  expect(zone).not.toHaveAttribute("data-dragging");
+  fireEvent.drop(zone, { dataTransfer: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] } });
+  expect(screen.getByText("synthetic.pdf")).toBeInTheDocument();
+  expect(zone).not.toHaveAttribute("data-dragging");
+  view.unmount();
+});

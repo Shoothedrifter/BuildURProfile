@@ -42,6 +42,9 @@ export function ResumeUpload() {
   const [error, setError] = useState("");
   const [ocrAvailable, setOcrAvailable] = useState(false);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
+  // 拖拽高亮：用计数器而非布尔值，避免拖入子元素时 dragleave 误触发导致闪烁
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const sequence = useRef(0);
   // 标记 resumeId 是否由本次页面会话的 start() 发起：
   // 会话内解析成功才自动进入编辑器；从编辑器返回（sessionStorage 恢复的已完成任务）只给手动入口，
@@ -166,10 +169,13 @@ export function ResumeUpload() {
       <h2 id="upload-heading">从你的经历开始制作作品集</h2>
       <p>上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。</p>
       <p className="proof-microcopy">原件与草稿保留 30 天，可随时提前删除。整理所需文字可能由配置的模型供应商处理（OpenAI、智谱或硅基流动）。</p>
-      <ProofCard className="proof-upload-card" onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => { event.preventDefault(); choose(event.dataTransfer.files[0]); }}>
+      <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+        onDragOver={(event) => event.preventDefault()}
+        onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
+        onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
+        onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
         <span className="proof-upload-arrow" aria-hidden="true">↑</span>
-        <p className="proof-upload-title">将 PDF 拖到这里，或点击选择文件</p>
+        <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
         <label className="proof-upload-trigger">
           <input type="file" disabled={busy} accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
             onChange={(event) => choose(event.currentTarget.files?.[0])} />
