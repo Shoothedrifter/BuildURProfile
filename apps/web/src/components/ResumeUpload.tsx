@@ -16,10 +16,11 @@ const STAGE_STEP: Record<string, 1 | 2 | 3> = {
 };
 const PARSE_STEPS = ["已上传", "文本提取完成", "AI 正在按模块整理", "生成原文对照"] as const;
 
-// 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）
+// 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）；
+// 页数 / 体积两条由 rejectTitle 带上实际值，这里的旧句只作兜底
 const REJECT_COPY: Record<string, string> = {
-  FILE_TOO_LARGE: "PDF 不能超过 10MB，请压缩后重试。",
-  PDF_PAGE_LIMIT: "PDF 超过 20 页，请拆分后再上传。",
+  FILE_TOO_LARGE: "文件超过 10MB。",
+  PDF_PAGE_LIMIT: "页数超出限制（> 20 页）。",
   PDF_ENCRYPTED: "不支持加密 PDF，请解除密码后重新上传。",
   PDF_NO_TEXT: "这份 PDF 没有可提取文字。可主动尝试本机 OCR。",
   OCR_UNAVAILABLE: "本机 OCR 服务未安装，请联系管理员。",
@@ -38,9 +39,21 @@ type Check =
   | { status: "ok"; pageCount: number }
   | { status: "error"; pageCount?: number; code: string };
 
-// 部分拒绝原因附带操作提示（不外链）
-const HINTS: Record<string, string> = {
-  PDF_PAGE_LIMIT: "提示：导出时缩小图片或拆分文档可减少页数与体积。"
+// 拒绝主句：页数 / 体积带上实际值；没有实际值（服务端只给码）时退回不带 N 的句式；其他码查表
+function rejectTitle(code: string, pageCount?: number, sizeMB?: string): string | undefined {
+  if (code === "PDF_PAGE_LIMIT") {
+    return pageCount ? `页数超出限制（${pageCount} 页 > 20 页）。` : REJECT_COPY.PDF_PAGE_LIMIT;
+  }
+  if (code === "FILE_TOO_LARGE") {
+    return sizeMB ? `文件超过 10MB（${sizeMB}）。` : REJECT_COPY.FILE_TOO_LARGE;
+  }
+  return REJECT_COPY[code];
+}
+
+// 部分拒绝原因附带的解法句（不外链）
+const REJECT_HINTS: Record<string, string> = {
+  PDF_PAGE_LIMIT: "可以只导出包含经历的核心页面，或拆分后再上传。",
+  FILE_TOO_LARGE: "可以压缩图片或拆分后再上传。"
 };
 
 export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: boolean) => void } = {}) {
@@ -152,10 +165,18 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
 
   const choose = (next: File | undefined) => {
     if (!next || busy) return;
+    // 不是 PDF：文件选择器已限制类型，只有拖拽会走到这里；清掉上一份文件的状态再提示
     if (!next.name.toLowerCase().endsWith(".pdf") || next.type && next.type !== "application/pdf") {
-      setError(REJECT_COPY.FILE_TYPE_INVALID); return;
+      resetFile(); setError(REJECT_COPY.FILE_TYPE_INVALID); return;
     }
-    if (next.size > 10_000_000) { setError(REJECT_COPY.FILE_TOO_LARGE); return; }
+    // 同步校验超体积也走红框态：保留文件让拖拽框显示文件名与体积，和预检失败同一套呈现
+    if (next.size > 10_000_000) {
+      const sizeMB = `${(next.size / 1_048_576).toFixed(1)}MB`;
+      resetFile(); setFile(next);
+      setErrorCode("FILE_TOO_LARGE"); setError(rejectTitle("FILE_TOO_LARGE", undefined, sizeMB)!);
+      setCheck({ status: "error", code: "FILE_TOO_LARGE" });
+      return;
+    }
     resetFile();
     setFile(next);
     // 前端预检：选中瞬间取页数与加密状态，不等上传；seq 守卫丢弃过期结果
@@ -164,7 +185,9 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     void preflightPdf(next).then(({ pageCount }) => {
       if (seq !== preflightSeq.current) return;
       if (pageCount > 20) {
-        setErrorCode("PDF_PAGE_LIMIT"); setError(REJECT_COPY.PDF_PAGE_LIMIT);
+        setErrorCode("PDF_PAGE_LIMIT"); setError(rejectTitle("PDF_PAGE_LIMIT", pageCount)!);
+        // 页数留给红框的「文件名 · 体积 · N 页」
+        setPages(pageCount);
         setCheck({ status: "error", pageCount, code: "PDF_PAGE_LIMIT" });
         return;
       }
@@ -173,7 +196,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     }, (cause: { code?: string } | null) => {
       if (seq !== preflightSeq.current) return;
       const code = cause?.code ?? "FILE_TYPE_INVALID";
-      setErrorCode(code); setError(REJECT_COPY[code] ?? REJECT_COPY.FILE_TYPE_INVALID);
+      setErrorCode(code); setError(rejectTitle(code) ?? REJECT_COPY.FILE_TYPE_INVALID);
       setCheck({ status: "error", code });
     });
   };
@@ -191,15 +214,18 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     if (resumeId) setResumeId(null);
     sessionStarted.current = true;
     setBusy(true); setError(""); setErrorCode("");
+    // 上传成功后再失败（parse 阶段）不算校验失败：fileId 已有，走「重试 Agent 解析」路径
+    let uploaded = false;
     try {
       let id = fileId;
       if (!id) {
         setStatus("正在上传 PDF：0%");
-        const uploaded = await resumeApi.upload(file!, (percent) => setStatus(`正在上传 PDF：${percent}%`));
-        id = uploaded.fileId;
+        const uploadedResult = await resumeApi.upload(file!, (percent) => setStatus(`正在上传 PDF：${percent}%`));
+        id = uploadedResult.fileId;
+        uploaded = true;
         setFileId(id);
-        setPages(uploaded.pageCount);
-        setEmptyPages(uploaded.emptyPages?.length ?? 0);
+        setPages(uploadedResult.pageCount);
+        setEmptyPages(uploadedResult.emptyPages?.length ?? 0);
         sessionStorage.setItem(savedFileKey, id);
       }
       setStatus("已上传，等待 Agent 领取解析任务…");
@@ -208,10 +234,13 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
       setResumeId(task.resumeId);
     } catch (cause) {
       setBusy(false);
-      // 上传被服务端拒绝时 reject 带 code，换成与轮询分支相同的可读文案
+      // 上传被服务端拒绝时 reject 带 code：服务端不返回实际页数，主句不带 N；体积用本地文件大小
       const code = (cause as { code?: string } | null)?.code ?? "";
       setErrorCode(code);
-      setError(code && REJECT_COPY[code] ? REJECT_COPY[code] : cause instanceof Error ? cause.message : "上传或解析失败，请重试。");
+      const sizeMB = file ? `${(file.size / 1_048_576).toFixed(1)}MB` : undefined;
+      setError(rejectTitle(code, undefined, sizeMB)
+        ?? (cause instanceof Error ? cause.message : "上传或解析失败，请重试。"));
+      if (!uploaded) setCheck({ status: "error", code });
     }
   };
 
@@ -226,12 +255,16 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
 
   const parsing = Boolean(resumeId && stage);
   const activeStep = stage ? (STAGE_STEP[stage] ?? 1) : 1;
-  // 标题四态：空态 / 已选为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
+  // 校验失败态：选中的文件被预检 / 同步校验 / 服务端上传拒绝拦下（没有 fileId），拖拽框转红框
+  const validationFailed = Boolean(file && error && !fileId && !parsing);
+  // 标题：空态 / 已选 / 校验失败为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
   const heading = parsing || (error && fileId)
     ? { number: 2, title: "正在整理你的经历…", description: parsing
         ? "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
         : "解析未完成，可在下方重试或换一份文件。" }
-    : { number: 1, title: "从你的经历开始制作作品集", description: file && check.status === "ok"
+    : { number: 1, title: "从你的经历开始制作作品集", description: validationFailed
+        ? "选中的文件未通过校验，修正后即可继续。"
+        : file && check.status === "ok"
         ? "文件已通过校验，确认无误后开始解析。"
         : "上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。" };
 
@@ -267,24 +300,38 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               </ul>
             </details>
           </div>
+          {/* 失败横幅放在拖拽框上方：主句 + 部分原因附带的解法句 */}
+          {error && <div className="proof-error-banner" role="alert">
+            <b className="proof-error-mark" aria-hidden="true">!</b>
+            <div>
+              <p><strong>{error}</strong></p>
+              {errorCode && REJECT_HINTS[errorCode] && <p className="proof-microcopy">{REJECT_HINTS[errorCode]}</p>}
+            </div>
+          </div>}
           {/* input 常驻 DOM（拖拽框收起后「重新选择」仍要能打开它）；空态用 label 关联，点击框内按钮即选文件 */}
           <input ref={inputRef} id="proof-upload-input" className="proof-upload-input" type="file" disabled={busy}
             accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
             onChange={(event) => choose(event.currentTarget.files?.[0])} />
-          {!file && <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+          {/* 空态与校验失败态都渲染拖拽框：失败时转红框，只显示文件名 · 体积 · 页数，不再放选择按钮 */}
+          {(!file || validationFailed) && <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+            data-error={validationFailed || undefined}
             onDragOver={(event) => event.preventDefault()}
             onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
             onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
             onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
             <span className="proof-upload-arrow" aria-hidden="true">↑</span>
-            <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
-            <label className="proof-upload-trigger" htmlFor="proof-upload-input">
-              <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
-            </label>
-            <p className="proof-microcopy">或按 Enter 选择文件</p>
+            {validationFailed && file
+              ? <p className="proof-upload-title">{file.name} · {(file.size / 1_048_576).toFixed(1)}MB{pages ? ` · ${pages} 页` : ""}</p>
+              : <>
+                <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
+                <label className="proof-upload-trigger" htmlFor="proof-upload-input">
+                  <span className="proof-upload-button" aria-hidden="true">选择 PDF 文件</span>
+                </label>
+                <p className="proof-microcopy">或按 Enter 选择文件</p>
+              </>}
           </ProofCard>}
-          {/* 解析进行中隐藏文件行与操作区，取消入口收进解析卡 */}
-          {file && !parsing && <div className="proof-file-chip">
+          {/* 解析进行中隐藏文件行与操作区，取消入口收进解析卡；校验失败态用红框代替文件行 */}
+          {file && !parsing && !validationFailed && <div className="proof-file-chip">
             <span className="proof-file-thumb" aria-hidden="true" />
             <div>
               <strong>{file.name}</strong>
@@ -297,15 +344,26 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             <ProofButton variant="quiet" disabled={busy} aria-label="移除文件" onClick={remove}>✕</ProofButton>
           </div>}
           {!parsing && <div className="proof-actions">
-            {/* 选了新文件要等预检通过才能上传；刷新恢复的 fileId 没有本地文件，直接可重试 */}
-            <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" : !fileId)} onClick={() => void start()}>
-              {fileId ? "重试 Agent 解析" : "上传并解析简历 →"}</ProofButton>
-            {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
-              尝试本机 OCR</ProofButton>}
-            {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
-            {file && !busy && <ProofButton variant="quiet" onClick={remove}>再看看别的文件</ProofButton>}
-            {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
-            {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
+            {validationFailed
+              ? <>
+                {/* 校验失败：换文件是唯一出路，不给上传入口；超限类原因附压缩方法（内联展开，不外链） */}
+                <ProofButton variant="primary" onClick={remove}>重新选择文件</ProofButton>
+                {(errorCode === "PDF_PAGE_LIMIT" || errorCode === "FILE_TOO_LARGE") && <details className="proof-hint">
+                  <summary className="proof-button proof-button--quiet">了解如何压缩 PDF</summary>
+                  <p className="proof-microcopy">导出时缩小图片或拆分文档可减少页数与体积。</p>
+                </details>}
+              </>
+              : <>
+                {/* 选了新文件要等预检通过才能上传；刷新恢复的 fileId 没有本地文件，直接可重试 */}
+                <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" : !fileId)} onClick={() => void start()}>
+                  {fileId ? "重试 Agent 解析" : "上传并解析简历 →"}</ProofButton>
+                {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
+                  尝试本机 OCR</ProofButton>}
+                {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+                {file && !busy && <ProofButton variant="quiet" onClick={remove}>再看看别的文件</ProofButton>}
+                {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
+                {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
+              </>}
           </div>}
           {parsing ? <div className="proof-parse-card" role="status">
             <ol className="proof-parse-steps">
@@ -333,17 +391,25 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             </div>
             <a className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</a>
           </div>}
-          {error && <div className="proof-error-banner" role="alert">
-            <p>{error}</p>
-            {errorCode && HINTS[errorCode] && <p className="proof-microcopy">{HINTS[errorCode]}</p>}
-          </div>}
         </div>
         <aside className="proof-upload-side">
           {parsing ? <div className="proof-parse-skeleton" aria-hidden="true">
             {Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card">
               <span style={{ width: "32%" }} /><span /><span style={{ width: "74%" }} />
             </div>)}
-          </div> : file
+          </div> : validationFailed
+            ? <ProofCard as="section" className="proof-upload-rules" aria-label="常见校验失败">
+              <h3>常见校验失败</h3>
+              <dl>
+                <dt>加密</dt>
+                <dd>请先解除 PDF 密码保护再上传</dd>
+                <dt>超限</dt>
+                <dd>{"文件 > 10MB 或页数 > 20 页"}</dd>
+                <dt>扫描版</dt>
+                <dd>无文本层：普通解析失败后会提示尝试本机 OCR</dd>
+              </dl>
+            </ProofCard>
+            : file
             ? <ProofCard as="section" className="proof-upload-rules" aria-label="解析会做什么">
               <h3>解析会做什么</h3>
               <ol>

@@ -136,7 +136,7 @@ it("offers local OCR only after a scanned PDF failed normal parsing", async () =
   view.unmount();
 });
 
-it("highlights the drop zone while a file is dragged over it and resets on drop", () => {
+it("highlights the drop zone while a file is dragged over it and resets on drop", async () => {
   const view = render(<ResumeUpload />);
   const zone = screen.getByText("将 PDF 拖到这里，或点击选择文件").closest(".proof-upload-card")!;
   // 拖进根元素再拖进子元素：计数为 2，子元素 leave 后计数为 1，仍应高亮
@@ -148,7 +148,7 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
   fireEvent.dragLeave(zone);
   expect(zone).not.toHaveAttribute("data-dragging");
   fireEvent.drop(zone, { dataTransfer: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] } });
-  expect(screen.getByText("synthetic.pdf")).toBeInTheDocument();
+  expect(await screen.findByText("synthetic.pdf")).toBeInTheDocument();
   expect(zone).not.toHaveAttribute("data-dragging");
   view.unmount();
 });
@@ -193,10 +193,11 @@ it("explains a rejected upload with the readable copy and a hint", async () => {
   await screen.findByText(/✓ 页数/);
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("PDF 超过 20 页，请拆分后再上传。");
-  expect(alert).toHaveTextContent("提示：导出时缩小图片或拆分文档可减少页数与体积。");
-  // 上传阶段被拒：文件仍在，「换一份文件」不出现，沿用「重新选择」
+  expect(alert).toHaveTextContent("页数超出限制（> 20 页）。");
+  expect(alert).toHaveTextContent("可以只导出包含经历的核心页面，或拆分后再上传。");
+  // 上传阶段被拒：服务端没返回 fileId，「换一份文件」不出现；红框态给「重新选择文件」
   expect(screen.queryByRole("button", { name: "换一份文件" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
   view.unmount();
 });
 
@@ -433,5 +434,64 @@ it("describes what parsing does with the Mockup copy and the module-level third 
   expect(within(guide).getByText("生成原文对照，每条内容都可回溯到 PDF 页码")).toBeInTheDocument();
   expect(within(guide).getByText("显示的模块内全部条目进入作品集，低置信度条目需核对")).toBeInTheDocument();
   expect(within(guide).queryByText(/勾选/)).not.toBeInTheDocument();
+  view.unmount();
+});
+
+it("turns the drop zone red with the banner above it when preflight rejects the page count", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 28 });
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "full_profile.pdf", { type: "application/pdf" })] }
+  });
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("页数超出限制（28 页 > 20 页）。");
+  expect(alert).toHaveTextContent("可以只导出包含经历的核心页面，或拆分后再上传。");
+  const zone = document.querySelector(".proof-upload-card")!;
+  expect(zone).toHaveAttribute("data-error", "true");
+  expect(zone).toHaveTextContent("full_profile.pdf · 0.0MB · 28 页");
+  // 横幅在拖拽框上方
+  expect(alert.compareDocumentPosition(zone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("选中的文件未通过校验，修正后即可继续。");
+  // 按钮与右栏
+  expect(screen.getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
+  expect(screen.getByText("了解如何压缩 PDF")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "上传并解析简历 →" })).not.toBeInTheDocument();
+  const common = screen.getByRole("region", { name: "常见校验失败" });
+  expect(within(common).getByText("加密")).toBeInTheDocument();
+  expect(within(common).getByText("请先解除 PDF 密码保护再上传")).toBeInTheDocument();
+  expect(within(common).getByText("超限")).toBeInTheDocument();
+  expect(within(common).getByText("文件 > 10MB 或页数 > 20 页")).toBeInTheDocument();
+  expect(within(common).getByText("扫描版")).toBeInTheDocument();
+  expect(within(common).getByText("无文本层：普通解析失败后会提示尝试本机 OCR")).toBeInTheDocument();
+  view.unmount();
+});
+
+it("rejects an encrypted PDF from preflight with the same red state", async () => {
+  vi.mocked(preflightPdf).mockRejectedValue(Object.assign(new Error("PDF_ENCRYPTED"), { code: "PDF_ENCRYPTED" }));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "locked.pdf", { type: "application/pdf" })] }
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("不支持加密 PDF，请解除密码后重新上传。");
+  expect(document.querySelector(".proof-upload-card")).toHaveAttribute("data-error", "true");
+  // 加密不是超限，不给「了解如何压缩 PDF」
+  expect(screen.queryByText("了解如何压缩 PDF")).not.toBeInTheDocument();
+  view.unmount();
+});
+
+it("keeps the red state when the server rejects a file preflight let through", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
+  vi.mocked(resumeApi.upload).mockRejectedValue(Object.assign(new Error("PDF_PAGE_LIMIT"), { code: "PDF_PAGE_LIMIT" }));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
+  // 服务端口径：无实际页数，用不带 N 的主句
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("页数超出限制（> 20 页）。");
+  expect(document.querySelector(".proof-upload-card")).toHaveAttribute("data-error", "true");
+  expect(screen.getByRole("region", { name: "常见校验失败" })).toBeInTheDocument();
   view.unmount();
 });

@@ -783,14 +783,32 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-skeleton-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--proof-line); background: var(--proof-surface); }
 .proof-skeleton-card span { display: block; height: 12px; background: var(--proof-accent-soft); animation: proof-skeleton 1.2s ease-in-out infinite alternate; }
 @keyframes proof-skeleton { to { opacity: .45; } }
-/* 上传 / 解析失败横幅：与 .proof-inline-error 同色系，改为块级容器以容纳操作提示 */
+/* 上传 / 解析失败横幅：与 .proof-inline-error 同色系；左侧感叹号 + 右侧文案两栏，主句加粗、解法句弱化 */
 .proof-error-banner {
   padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   border: 1.5px solid var(--workflow-danger, #7f2d24);
   background: var(--workflow-danger-soft, #fff0eb);
 }
-.proof-error-banner > p { margin: 0; }
-.proof-error-banner > p + p { margin-top: 6px; }
+.proof-error-banner > div { min-width: 0; }
+.proof-error-banner p { margin: 0; }
+.proof-error-banner p + p { margin-top: 6px; }
+.proof-error-banner strong { font-weight: 700; }
+.proof-error-mark { color: var(--workflow-danger, #7f2d24); font-weight: 800; line-height: 1.6; }
+/* 校验失败：拖拽框转红框（箭头同色），不再显示「点击选择」，光标恢复默认 */
+.proof-upload-card[data-error] { border-color: var(--workflow-danger); background: var(--workflow-danger-soft); cursor: default; }
+.proof-upload-card[data-error] .proof-upload-arrow { color: var(--workflow-danger); }
+/* 「了解如何压缩 PDF」内联折叠：summary 借按钮样式，去掉默认三角标记；顶对齐免得展开时把旁边的按钮挤下去 */
+.proof-hint { align-self: flex-start; }
+.proof-hint summary { list-style: none; cursor: pointer; }
+.proof-hint summary::-webkit-details-marker { display: none; }
+.proof-hint > p { margin-top: 6px; }
+/* 常见校验失败：原因标签橙色加粗 + 说明两列 */
+.proof-upload-rules dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; font-size: 13px; color: var(--proof-muted); }
+.proof-upload-rules dt { color: var(--workflow-orange); font-weight: 700; }
+.proof-upload-rules dd { margin: 0; }
 
 /* 编辑器页 */
 .proof-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
