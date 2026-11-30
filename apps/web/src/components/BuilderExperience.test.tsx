@@ -197,6 +197,9 @@ describe("BuilderExperience preset handover", () => {
     expect(props.onRoleChange).toHaveBeenLastCalledWith("brand-motion-copy");
     fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowRight" });
     expect(props.onRoleChange).toHaveBeenLastCalledWith("frontend-creative-developer");
+    // 末项向右同样回绕到首项
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }), { key: "ArrowRight" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("ui-ux-designer");
   });
 
   it("moves generate out of the template card and locks the radiogroup while generating", () => {
