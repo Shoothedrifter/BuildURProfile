@@ -562,6 +562,7 @@
     transform: none;
   }
   .workflow-ui .proof-skeleton-card span,
+  .workflow-ui .proof-parse-skeleton .proof-skeleton-card .ln,
   .workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
     animation: none;
   }

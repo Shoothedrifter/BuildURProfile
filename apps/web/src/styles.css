@@ -783,6 +783,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-skeleton-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--proof-line); background: var(--proof-surface); }
 .proof-skeleton-card span { display: block; height: 12px; background: var(--proof-accent-soft); animation: proof-skeleton 1.2s ease-in-out infinite alternate; }
 @keyframes proof-skeleton { to { opacity: .45; } }
+/* 上传页解析骨架改为线状 shimmer；上面的 .proof-skeleton-card span 闪烁仍供编辑器读取骨架复用，不动 */
+.proof-parse-skeleton .proof-skeleton-card .ln {
+  display: block; height: 11px; border-radius: 4px;
+  background: linear-gradient(90deg, #f2e4d9 25%, #fbf1e8 45%, #f2e4d9 65%);
+  background-size: 200% 100%;
+  animation: proof-shimmer 1.3s infinite;
+}
+@keyframes proof-shimmer { to { background-position: -200% 0; } }
 /* 上传 / 解析失败横幅：与 .proof-inline-error 同色系；左侧感叹号 + 右侧文案两栏，主句加粗、解法句弱化 */
 .proof-error-banner {
   padding: 14px 18px;

@@ -356,7 +356,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               : <>
                 {/* 选了新文件要等预检通过才能上传；刷新恢复的 fileId 没有本地文件，直接可重试 */}
                 <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" : !fileId)} onClick={() => void start()}>
-                  {fileId ? "重试 Agent 解析" : "上传并解析简历 →"}</ProofButton>
+                  {fileId ? "重新解析原 PDF" : "上传并解析简历 →"}</ProofButton>
                 {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
                   尝试本机 OCR</ProofButton>}
                 {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
@@ -395,7 +395,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
         <aside className="proof-upload-side">
           {parsing ? <div className="proof-parse-skeleton" aria-hidden="true">
             {Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card">
-              <span style={{ width: "32%" }} /><span /><span style={{ width: "74%" }} />
+              <span className="ln" style={{ width: "32%" }} /><span className="ln" /><span className="ln" style={{ width: "74%" }} />
             </div>)}
           </div> : validationFailed
             ? <ProofCard as="section" className="proof-upload-rules" aria-label="常见校验失败">

@@ -96,7 +96,7 @@ it("can retry a failed Agent parse after refreshing the upload page", async () =
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   const view = render(<ResumeUpload />);
   expect(await screen.findByRole("alert")).toHaveTextContent("PARSE_FAILED");
-  fireEvent.click(screen.getByRole("button", { name: "重试 Agent 解析" }));
+  fireEvent.click(screen.getByRole("button", { name: "重新解析原 PDF" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   view.unmount();
 });
@@ -109,7 +109,7 @@ it("recovers a previous upload's file ID from the owned status response", async 
   const view = render(<ResumeUpload />);
   expect(await screen.findByRole("alert")).toHaveTextContent("PARSE_FAILED");
   expect(sessionStorage.getItem("burp-agent-file-id")).toBe("file-1");
-  fireEvent.click(screen.getByRole("button", { name: "重试 Agent 解析" }));
+  fireEvent.click(screen.getByRole("button", { name: "重新解析原 PDF" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   view.unmount();
 });
@@ -228,7 +228,7 @@ it("offers a clean restart after a failed parse", async () => {
   fireEvent.click(screen.getByRole("button", { name: "换一份文件" }));
   expect(resumeApi.cancel).toHaveBeenCalledWith("resume-1");
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-  expect(screen.queryByRole("button", { name: "重试 Agent 解析" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "重新解析原 PDF" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeDisabled();
   expect(sessionStorage.getItem("burp-agent-resume-id")).toBeNull();
   expect(sessionStorage.getItem("burp-agent-file-id")).toBeNull();
@@ -264,6 +264,8 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     expect(steps[3]).not.toHaveAttribute("data-state");
     expect(within(card).getByRole("button", { name: "取消解析" })).toBeInTheDocument();
     expect(document.querySelectorAll(".proof-skeleton-card")).toHaveLength(10);
+    // 每张卡三条线状 shimmer
+    expect(document.querySelectorAll(".proof-skeleton-card .ln")).toHaveLength(30);
     expect(document.querySelector(".proof-parse-skeleton")).toHaveAttribute("aria-hidden", "true");
     // 进行中隐藏文件行与操作区，避免与卡内「取消解析」重复
     expect(document.querySelector(".proof-file-chip")).not.toBeInTheDocument();
@@ -493,5 +495,24 @@ it("keeps the red state when the server rejects a file preflight let through", a
   expect(alert).toHaveTextContent("页数超出限制（> 20 页）。");
   expect(document.querySelector(".proof-upload-card")).toHaveAttribute("data-error", "true");
   expect(screen.getByRole("region", { name: "常见校验失败" })).toBeInTheDocument();
+  view.unmount();
+});
+
+it("names the retry button after the original PDF when a restored parse has failed", async () => {
+  sessionStorage.setItem("burp-agent-resume-id", "resume-1");
+  sessionStorage.setItem("burp-agent-file-id", "file-1");
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", fileId: "file-1", status: "FAILED", errorCode: "PARSE_FAILED" });
+  vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+  const view = render(<ResumeUpload />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Agent 解析未完成（PARSE_FAILED），可重试。");
+  // 刷新恢复：无文件，按钮集是解析失败那组
+  expect(screen.getByRole("button", { name: "重新解析原 PDF" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "换一份文件" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "重新选择文件" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "常见校验失败" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("解析未完成，可在下方重试或换一份文件。");
+  fireEvent.click(screen.getByRole("button", { name: "重新解析原 PDF" }));
+  await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   view.unmount();
 });
