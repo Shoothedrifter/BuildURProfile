@@ -184,6 +184,31 @@ describe("BuilderExperience preset handover", () => {
     expect(props.onPhoto).toHaveBeenCalledTimes(2);
     expect((vi.mocked(props.onPhoto).mock.calls[1][0] as File).name).toBe("you.png");
   });
+
+  it("replaces the role select with a segmented radiogroup that wraps with arrow keys", () => {
+    const { props } = renderStyleStep();
+    expect(screen.queryByRole("combobox", { name: /展示方向/ })).not.toBeInTheDocument();
+    const group = screen.getByRole("radiogroup", { name: "展示方向" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    expect(within(group).getByRole("radio", { name: "UI / UX 设计师" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }));
+    expect(props.onRoleChange).toHaveBeenCalledWith("brand-motion-copy");
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowLeft" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("brand-motion-copy");
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowRight" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("frontend-creative-developer");
+  });
+
+  it("moves generate out of the template card and locks the radiogroup while generating", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1", generatingAvatar: true });
+    expect(within(screen.getByRole("region", { name: "网站模板" })).queryByRole("button", { name: /生成我的 Showcase|正在生成作品/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "正在生成作品…" })).toHaveClass("proof-button--primary");
+    expect(screen.getByRole("radio", { name: "UI / UX 设计师" })).toBeDisabled();
+    // 顺序：头像在模板之前，展示方向在模板之后
+    const text = screen.getByRole("region", { name: "头像与网站模板" }).textContent!;
+    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("网站模板"));
+    expect(text.indexOf("网站模板")).toBeLessThan(text.indexOf("展示方向"));
+  });
 });
 
 describe("BuilderExperience result photo settings", () => {

@@ -567,6 +567,27 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           {isTouch && <p className="proof-note">检测到触屏：卡片可手动切换，跑马灯恒定滚动。</p>}
           {progress && <p className="proof-status" role="status">{progress}</p>}
           {error && <p className="proof-inline-error" role="alert">{error}</p>}
+        </section>
+        {/* ⑬ 展示方向分段控件：原生 select 升级为 radiogroup，方向键在首尾回绕，生成中锁定 */}
+        <section className="proof-style-card proof-role-segment" aria-labelledby="job-role-heading">
+          <h2 id="job-role-heading">展示方向</h2>
+          <div role="radiogroup" aria-labelledby="job-role-heading" id="job-role">
+            {roles.map((option, index) => <button type="button" key={option.value} role="radio"
+              aria-checked={role === option.value} tabIndex={role === option.value ? 0 : -1}
+              disabled={generatingAvatar} onClick={() => props.onRoleChange(option.value)}
+              onKeyDown={(event) => {
+                const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+                  : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+                if (!delta) return;
+                event.preventDefault();
+                const next = (index + delta + roles.length) % roles.length;
+                props.onRoleChange(roles[next].value);
+                event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[role="radio"]')[next].focus();
+              }}>{option.label}</button>)}
+          </div>
+        </section>
+        {/* 生成按钮独立容器：桌面右栏底部粘性，单栏下回到文档流 */}
+        <section className="proof-style-generate">
           <ProofButton variant="primary" disabled={!props.selectedTemplate || generatingAvatar || Boolean(!pixelSelected && !macaronSelected && photoDataUrl && !portraitPolicy)} onClick={props.onGenerate}>
             {generatingAvatar ? "正在生成作品…" : "生成我的 Showcase →"}
           </ProofButton>
@@ -576,9 +597,6 @@ export function BuilderExperience(props: BuilderExperienceProps) {
       <div className="proof-actions proof-style-actions">
         {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
           : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}
-        <label className="proof-role-select"><span>展示方向</span><select id="job-role" value={role} disabled={generatingAvatar} onChange={(event) => props.onRoleChange(event.target.value as JobRole)}>
-          {roles.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select></label>
       </div>
     </section>}
 

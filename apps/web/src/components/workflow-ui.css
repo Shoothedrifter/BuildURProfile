@@ -172,7 +172,7 @@
   padding: clamp(14px, 1.65vw, 24px);
 }
 
-.workflow-ui :is(.proof-field, .proof-role-select) :is(input:not([type="checkbox"]), textarea, select) {
+.workflow-ui .proof-field :is(input:not([type="checkbox"]), textarea, select) {
   min-width: 0;
   padding: 9px 11px;
   border: 1px solid #baada1;
@@ -480,6 +480,11 @@
   .workflow-ui .proof-style-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* 单栏下粘在底部会遮挡模板卡，生成按钮回到文档流 */
+  .workflow-ui .proof-style-generate {
+    position: static;
+  }
 }
 
 @media (max-width: 760px) {
@@ -530,10 +535,6 @@
 
   .workflow-ui .proof-pdf-panel iframe {
     height: 54svh;
-  }
-
-  .workflow-ui .proof-style-actions .proof-role-select {
-    margin-left: 0;
   }
 }
 

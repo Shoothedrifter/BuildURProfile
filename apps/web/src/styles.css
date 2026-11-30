@@ -379,7 +379,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-form-stack > header h2 { margin: 0; font-size: 22px; }
 .proof-form-stack > header p { margin: 0; color: var(--proof-muted); font-size: 15px; }
 .proof-field { display: grid; gap: 8px; color: var(--proof-ink); font-size: 14px; font-weight: 700; }
-.proof-field input, .proof-field textarea, .proof-field select, .proof-role-select select {
+.proof-field input, .proof-field textarea, .proof-field select {
   width: 100%;
   border: 1.5px solid var(--proof-line);
   border-radius: var(--proof-radius);
@@ -418,7 +418,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   gap: 24px;
   align-items: start;
 }
-.proof-avatar-card { position: sticky; top: 20px; display: grid; gap: 16px; }
+.proof-avatar-card { display: grid; gap: 16px; }
 /* ⑫ 头像区兼作拖放目标：默认虚线框，文件悬停时实线高亮 */
 .proof-avatar-upload { display: grid; gap: 12px; justify-items: start; cursor: pointer; border: 1.5px dashed var(--proof-line); border-radius: var(--proof-radius); padding: 18px; }
 .proof-avatar-upload[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); }
@@ -463,9 +463,13 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-style-options button > b { font-size: 20px; line-height: 1.5; }
 .proof-style-controls .proof-style-preserve { font-size: 14px; }
 .proof-style-card > .proof-button { justify-self: start; }
-.proof-role-select { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 18px; border-block: 1px solid #d8c9c0; color: var(--proof-ink); font-size: 15px; font-weight: 700; }
-.proof-role-select select { width: min(100%, 360px); background: var(--proof-surface); }
-.proof-style-actions .proof-role-select { width: min(100%, 460px); margin-left: auto; padding-block: 0; border: 0; }
+/* ⑬ 展示方向分段控件：连体按钮组，选中项橙底白字；生成按钮独立容器桌面底部粘性 */
+.proof-role-segment [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 0; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); overflow: hidden; }
+.proof-role-segment [role="radio"] { flex: 1 1 auto; padding: 12px 14px; border: 0; background: var(--proof-surface); font: inherit; font-weight: 700; cursor: pointer; }
+.proof-role-segment [role="radio"][aria-checked="true"] { background: var(--workflow-orange); color: #fff; }
+.proof-role-segment [role="radio"]:disabled { opacity: .6; cursor: not-allowed; }
+.proof-style-generate { position: sticky; bottom: 0; padding: 14px 0; background: var(--proof-surface); border-top: 1.5px solid var(--proof-line); }
+.proof-style-generate .proof-button { width: 100%; justify-content: center; }
 .proof-note, .proof-status { margin: 0; padding: 12px 14px; border-left: 3px solid var(--proof-line); background: var(--proof-accent-soft); color: var(--proof-muted); font-size: 12px; line-height: 1.6; }
 
 .proof-result-layout {
@@ -702,8 +706,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .proof-form-stack { gap: 16px; }
   .proof-entry-top { align-items: flex-start; flex-direction: column; }
   .proof-style-options { grid-template-columns: minmax(0, 1fr); }
-  .proof-role-select { align-items: stretch; flex-direction: column; }
-  .proof-role-select select { width: 100%; max-width: none; }
   .proof-result-layout { margin-top: 20px; }
   .proof-result-next { align-items: stretch; flex-direction: column; }
   .proof-result-next .proof-button { width: 100%; }
