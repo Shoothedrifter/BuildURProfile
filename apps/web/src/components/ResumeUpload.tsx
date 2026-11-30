@@ -56,6 +56,9 @@ const REJECT_HINTS: Record<string, string> = {
   FILE_TOO_LARGE: "可以压缩图片或拆分后再上传。"
 };
 
+// 文件本身不合格的校验码：只有这些才进入红框态；网络错误、限流等不是文件的问题，保留重试入口
+const VALIDATION_CODES = new Set(["FILE_TOO_LARGE", "PDF_PAGE_LIMIT", "PDF_ENCRYPTED", "FILE_TYPE_INVALID"]);
+
 export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: boolean) => void } = {}) {
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
@@ -214,7 +217,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     if (resumeId) setResumeId(null);
     sessionStarted.current = true;
     setBusy(true); setError(""); setErrorCode("");
-    // 上传成功后再失败（parse 阶段）不算校验失败：fileId 已有，走「重试 Agent 解析」路径
+    // 上传成功后再失败（parse 阶段）不算校验失败：fileId 已有，走「重新解析原 PDF」路径
     let uploaded = false;
     try {
       let id = fileId;
@@ -240,7 +243,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
       const sizeMB = file ? `${(file.size / 1_048_576).toFixed(1)}MB` : undefined;
       setError(rejectTitle(code, undefined, sizeMB)
         ?? (cause instanceof Error ? cause.message : "上传或解析失败，请重试。"));
-      if (!uploaded) setCheck({ status: "error", code });
+      // 只有校验码才把 check 置为 error（禁掉主按钮）；其余失败主按钮保持可重试
+      if (!uploaded && VALIDATION_CODES.has(code)) setCheck({ status: "error", code });
     }
   };
 
@@ -255,8 +259,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
 
   const parsing = Boolean(resumeId && stage);
   const activeStep = stage ? (STAGE_STEP[stage] ?? 1) : 1;
-  // 校验失败态：选中的文件被预检 / 同步校验 / 服务端上传拒绝拦下（没有 fileId），拖拽框转红框
-  const validationFailed = Boolean(file && error && !fileId && !parsing);
+  // 校验失败态：选中的文件被预检 / 同步校验 / 服务端上传拒绝拦下（带校验码、没有 fileId），拖拽框转红框
+  const validationFailed = Boolean(file && error && !fileId && !parsing && VALIDATION_CODES.has(errorCode));
   // 标题：空态 / 已选 / 校验失败为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
   const heading = parsing || (error && fileId)
     ? { number: 2, title: "正在整理你的经历…", description: parsing

@@ -516,3 +516,24 @@ it("names the retry button after the original PDF when a restored parse has fail
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   view.unmount();
 });
+
+it("keeps the retry entry when the upload fails without a validation code", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
+  // 网络错误等服务端拒绝以外的失败没有 code：不是文件的问题，不能把用户困在红框态
+  vi.mocked(resumeApi.upload).mockRejectedValue(new Error("上传失败，请检查网络后重试。"));
+  const view = render(<ResumeUpload />);
+  fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
+    target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
+  });
+  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("上传失败，请检查网络后重试。");
+  // 文件行仍在、主按钮可重试、不出现红框态的按钮集与右栏卡
+  expect(screen.getByText("synthetic.pdf")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "重新选择文件" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "常见校验失败" })).not.toBeInTheDocument();
+  expect(document.querySelector(".proof-upload-card")).not.toBeInTheDocument();
+  expect(document.querySelector(".proof-step-heading span")).toHaveTextContent("文件已通过校验，确认无误后开始解析。");
+  view.unmount();
+});
