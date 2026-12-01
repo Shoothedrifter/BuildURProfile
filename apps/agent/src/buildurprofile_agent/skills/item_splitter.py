@@ -81,14 +81,18 @@ def _facts(kind: str, text: str) -> list[dict]:
     if kind != "basicInfo":
         return []
     facts = []
-    email = re.search(r"(?<![\w.-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}(?![\w.-])", text)
+    email_pattern = re.compile(r"(?<![\w.-])[A-Za-z0-9_.+-]+\s*@\s*[A-Za-z0-9_-]+"
+                               r"(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*\.\s*[A-Za-z]{2,}(?![\w.-])")
+    email = email_pattern.search(text)
     # 电话优先取 11 位手机号；放宽匹配须排除紧邻 @ 的邮箱数字部分，
     # 否则浏览器 anchor 里的纯邮箱行会把 QQ 号先于手机号喂给电话字段
-    phone = (re.search(r"(?<!\d)1[3-9]\d{9}(?!\d)", text)
-             or re.search(r"(?<!\d)(?<!@)(?:\+?\d[\d -]{7,}\d)(?!\d)(?!@)", text))
+    phone_text = email_pattern.sub(" ", text)
+    phone = (re.search(r"(?<!\d)(?:\+?86[ -]*)?1[3-9]\d[ -]*\d{4}[ -]*\d{4}(?!\d)", phone_text)
+             or re.search(r"(?<!\d)(?<!@)(?:\+?\d[\d -]{7,}\d)(?!\d)(?!@)", phone_text))
     for key, label, match in (("email", "邮箱", email), ("phone", "电话", phone)):
         if match:
-            facts.append({"key": key, "label": label, "value": match.group(), "included": False})
+            value = re.sub(r"\s+", "", match.group()) if key == "email" else match.group()
+            facts.append({"key": key, "label": label, "value": value, "included": False})
     lines = text.splitlines()
     first_line = lines[0].strip() if lines else ""
     first_name = re.sub(r"^姓名\s*[:：]\s*", "", first_line)

@@ -63,6 +63,22 @@ ARM 体系结构及编程、嵌入式 Linux 系统设计
 • 哈尔滨理工大学百度飞桨领航团 社团长`;
 
 describe("resume parser", () => {
+  it.each(["|", "｜", " "])("recognizes PDF-spaced contacts separated by %s", separator => {
+    const contact = `139-2468-1357 ${separator} sample2042@example. test`;
+    const draft = parseResumePages([`林青\n${contact}\n教育背景\n2020.09 - 2024.06 示例大学`]);
+    expect(draft.email.value).toBe("sample2042@example.test");
+    expect(draft.email.source).toContain("example. test");
+    expect(draft.basicInfo).toContainEqual(expect.objectContaining({
+      fieldKey: "phone", value: "139-2468-1357", included: false, source: contact
+    }));
+    expect(validateResumeDraft(draft)).toEqual([]);
+  });
+
+  it("does not infer a phone from a numeric email address", () => {
+    const draft = parseResumePages(["林青\n13924681357@example. test\n教育背景\n2020.09 - 2024.06 示例大学"]);
+    expect(draft.email.value).toBe("13924681357@example.test");
+    expect(draft.basicInfo.some(field => field.fieldKey === "phone")).toBe(false);
+  });
   it("keeps A–D categories and source evidence available for confirmation", () => {
     const draft = parseResumePages([`林青
 电话：13800138000

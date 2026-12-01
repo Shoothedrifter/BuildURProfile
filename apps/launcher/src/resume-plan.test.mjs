@@ -7,6 +7,13 @@ import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createResumeRepository } from '../../../packages/storage/src/resumes/repository.mjs';
 import { createRequestHandler, dispatchWebRequest } from '../../web/src/server/http.mjs';
 import { planFromPages } from '../../web/src/server/resume-plan.mjs';
+
+test('segmented phone and PDF-spaced email both reach the basic information anchor', () => {
+  const contact = '139-2468-1357 | sample2042@example. test';
+  const plan = planFromPages([`林青\n${contact}\n教育背景\n2020.09 - 2024.06 示例大学`]);
+  const basic = plan.anchors.find(anchor => anchor.kind === 'basicInfo');
+  assert.ok(basic.text.includes(contact));
+});
 import { pdf } from './test-fixtures/resume-pdf.mjs';
 
 test('legacy browser entries become fixed anchors with basic facts merged', () => {

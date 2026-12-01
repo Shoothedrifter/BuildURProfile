@@ -12,6 +12,23 @@ from buildurprofile_agent.skills.anchored_formatter import (
 from buildurprofile_agent.skills.item_splitter import _facts
 
 
+@pytest.mark.parametrize("separator", ["|", "｜", " "])
+def test_basic_facts_recognize_pdf_spaced_email_and_segmented_phone(separator):
+    text = f"合成用户\n139-2468-1357 {separator} sample2042@example. test"
+    facts = {fact["key"]: fact for fact in _facts("basicInfo", text)}
+    assert facts["email"]["value"] == "sample2042@example.test"
+    assert facts["phone"]["value"] == "139-2468-1357"
+    assert not facts["email"]["included"]
+    assert not facts["phone"]["included"]
+
+
+@pytest.mark.parametrize("email", ["13924681357@example.test", "123456789@example. test"])
+def test_basic_facts_do_not_mistake_email_digits_for_a_phone(email):
+    facts = {fact["key"]: fact for fact in _facts("basicInfo", f"合成用户\n{email}")}
+    assert facts["email"]["value"] == email.replace(" ", "")
+    assert "phone" not in facts
+
+
 def source(*lines: str) -> dict:
     uploaded = datetime(2026, 11, 9, tzinfo=timezone.utc)
     return {

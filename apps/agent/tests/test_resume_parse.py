@@ -22,7 +22,7 @@ def pdf_at(*texts: tuple[int, int, str]) -> bytes:
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 240] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
         f"<< /Length {len(stream.encode())} >>\nstream\n{stream}\nendstream",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     ]
     body, offsets = b"%PDF-1.7\n", [0]
     for index, obj in enumerate(objects, 1):
@@ -118,6 +118,23 @@ def test_pdf_layout_keeps_column_order_and_stable_evidence_ids():
     assert [block.text for block in first.blocks] == ["Left first", "Left second", "Right first", "Right second"]
     assert [block.blockId for block in first.blocks] == [block.blockId for block in second.blocks]
     assert all(block.bbox[2] > block.bbox[0] for block in first.blocks)
+
+
+def test_pdf_layout_keeps_adjacent_bulleted_awards_as_separate_evidence():
+    class Page:
+        width = 600
+
+        def extract_words(self, **_):
+            return [{"text": text, "top": 30, "bottom": 40, "x0": x0, "x1": x1,
+                     "fontname": "Helvetica", "size": 10}
+                    for text, x0, x1 in [("•", 40, 45), ("2024", 60, 85),
+                        ("Regional award", 90, 330), ("\uf06c", 336, 341),
+                        ("2023", 356, 381), ("Campus award", 386, 500)]]
+
+    lines = _page_lines(Page())
+    assert [line["text"] for line in lines] == ["• 2024 Regional award", "\uf06c 2023 Campus award"]
+    assert lines[0]["x1"] == 330
+    assert lines[1]["x0"] == 336
 
 
 @pytest.mark.asyncio

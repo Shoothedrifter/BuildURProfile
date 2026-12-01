@@ -68,6 +68,48 @@ class FakeModel:
 
 
 @pytest.mark.asyncio
+async def test_graph_preserves_adjacent_awards_and_pdf_spaced_contacts():
+    class Client(FakeClient):
+        async def resume_plan(self, task):
+            return {"version": "resume-parse-plan-v1", "anchors": [
+                {"anchorId": "a0", "kind": "basicInfo", "page": 1,
+                 "text": "Jane Doe\n139-2468-1357 | sample2042@example. test"},
+                {"anchorId": "a1", "kind": "awards", "page": 1, "text": "2024 Regional award"},
+                {"anchorId": "a2", "kind": "awards", "page": 1, "text": "2023 Campus award"},
+            ]}
+
+    class Model:
+        async def generate_json(self, name, schema, prompt):
+            return {"items": [
+                {"anchorId": "a0", "kind": "basicInfo", "title": "Jane Doe",
+                 "details": "sample2042@example.test", "confidence": .95},
+                {"anchorId": "a1", "kind": "awards", "title": "Regional award",
+                 "details": "2024", "confidence": .95},
+                {"anchorId": "a2", "kind": "awards", "title": "Campus award",
+                 "details": "2023", "confidence": .95},
+            ]}
+
+    task = ResumeParseTask("task-contacts", "lease-1", "resume-parse-v4", "resume-contacts", "file-1", 1,
+                          "2026-11-09T00:00:00Z", "2026-12-09T00:00:00Z")
+    client = Client(pdf_at((20, 220, "Jane Doe"), (20, 200, "139-2468-1357 | sample2042@example. test"),
+                           (20, 140, r"\225 2024 Regional award"), (155, 140, r"\225 2023 Campus award")))
+    saver = MemorySaver()
+    run = build_resume_parse_graph(task, client, Model(), checkpointer=saver)
+    await run.graph.ainvoke({"task_id": task.id, "file_id": task.file_id, "resume_id": task.resume_id,
+                            "workflow_version": task.workflow_version, "stage": "queued"},
+                           config={"configurable": {"thread_id": "contacts"}})
+    basic = next(section for section in run.draft.sections if section.kind == "basicInfo")
+    facts = {fact.key: fact for fact in basic.items[0].facts}
+    assert facts["email"].value == "sample2042@example.test"
+    assert facts["phone"].value == "139-2468-1357"
+    assert not facts["email"].included and not facts["phone"].included
+    awards = next(section for section in run.draft.sections if section.kind == "awards")
+    assert len(awards.items) == 2
+    assert set(awards.items[0].sourceBlockIds).isdisjoint(awards.items[1].sourceBlockIds)
+    assert "sample2042" not in str(saver.storage)
+
+
+@pytest.mark.asyncio
 async def test_resume_graph_uses_browser_anchors_and_persists_only_metadata():
     task = ResumeParseTask("task-1", "lease-1", "resume-parse-v2", "resume-1", "file-1", 1,
                            "2026-11-09T00:00:00Z", "2026-12-09T00:00:00Z")

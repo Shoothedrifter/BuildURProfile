@@ -32,6 +32,9 @@ const basicLabels: Record<string, string> = {
   国籍: "nationality", 所在地: "location", 电话: "phone", 手机: "phone", 微信: "wechat"
 };
 const intentLabels: Record<string, string> = { 目标岗位: "targetRole", 求职岗位: "targetRole", 到岗时间: "availability", 期待薪资: "expectedSalary", 期望薪资: "expectedSalary" };
+// PDF text runs can add spaces around email punctuation; preserve the excerpt
+// while removing only those layout spaces from the recognized field value.
+const emailPattern = /[A-Za-z0-9_.+-]+\s*@\s*[A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*\.\s*[A-Za-z]{2,}(?![A-Za-z0-9_-])/u;
 
 function labeledFields(lines: string[], page: number, labels: Record<string, string>, included: boolean): DraftField[] {
   return lines.flatMap((line) => {
@@ -44,12 +47,13 @@ function labeledFields(lines: string[], page: number, labels: Record<string, str
 function basicCandidates(lines: string[], page = 1): DraftField[] {
   const explicit = labeledFields(lines, page, basicLabels, false);
   const inferred = ([
-    { key: "phone", label: "电话", pattern: /(?<!\d)1[3-9]\d{9}(?!\d)/u },
+    { key: "phone", label: "电话", pattern: /(?<![\d@])(?:\+?86[ -]*)?1[3-9]\d[ -]*\d{4}[ -]*\d{4}(?![\d@])/u },
     { key: "age", label: "年龄", pattern: /(?<!\d)\d{1,3}岁/u }
   ] as const).flatMap(({ key, label, pattern }) => {
     if (explicit.some((entry) => entry.fieldKey === key)) return [];
-    const line = lines.find((candidate) => pattern.test(candidate));
-    const value = line?.match(pattern)?.[0];
+    const withoutEmails = (line: string) => line.replace(new RegExp(emailPattern.source, "gu"), " ");
+    const line = lines.find((candidate) => pattern.test(key === "phone" ? withoutEmails(candidate) : candidate));
+    const value = line && (key === "phone" ? withoutEmails(line) : line).match(pattern)?.[0];
     return line && value ? [{ value, source: line, page, included: false, label, fieldKey: key }] : [];
   });
   return [...explicit, ...inferred];
@@ -201,9 +205,8 @@ function parseNamedSections(pages: string[][], firstHeading: number): Pick<Resum
 }
 
 function identifyEmail(lines: string[]): DraftField {
-  const full = lines.find((line) => /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(line))
-    ?.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
-  if (full) return field([full], 1);
+  const full = lines.find((line) => emailPattern.test(line))?.match(emailPattern)?.[0];
+  if (full) return { ...field([full], 1), value: full.replace(/\s+/g, "") };
 
   const suffixIndex = lines.findIndex((line) => /^@[\w.-]+\.[A-Za-z]{2,}$/.test(line));
   if (suffixIndex < 0) return field([], 1);

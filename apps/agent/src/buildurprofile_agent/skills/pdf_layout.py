@@ -26,13 +26,22 @@ def _page_lines(page):
     lines = []
     for row in rows:
         row.sort(key=lambda item: item["x0"])
-        text = " ".join(word["text"] for word in row).strip()
-        if text and not DECORATIVE_BULLETS.fullmatch(text):
-            lines.append({"text": text, "x0": min(w["x0"] for w in row),
-                          "top": min(w["top"] for w in row), "x1": max(w["x1"] for w in row),
-                          "bottom": max(w["bottom"] for w in row),
-                          "size": max(float(w["size"]) for w in row),
-                          "bold": any("bold" in w["fontname"].lower() for w in row)})
+        # Adjacent columns can share a baseline with almost no whitespace. A new
+        # list marker starts independent evidence even when the row gap is small.
+        segments = [[]]
+        for word in row:
+            if (DECORATIVE_BULLETS.fullmatch(word["text"])
+                    and any(not DECORATIVE_BULLETS.fullmatch(w["text"]) for w in segments[-1])):
+                segments.append([])
+            segments[-1].append(word)
+        for segment in segments:
+            text = " ".join(word["text"] for word in segment).strip()
+            if text and not DECORATIVE_BULLETS.fullmatch(text):
+                lines.append({"text": text, "x0": min(w["x0"] for w in segment),
+                              "top": min(w["top"] for w in segment), "x1": max(w["x1"] for w in segment),
+                              "bottom": max(w["bottom"] for w in segment),
+                              "size": max(float(w["size"]) for w in segment),
+                              "bold": any("bold" in w["fontname"].lower() for w in segment)})
     return lines
 
 
