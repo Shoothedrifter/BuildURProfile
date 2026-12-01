@@ -87,6 +87,11 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const hasName = selectedBasicFacts.some((fact) => fact.key === "name");
   const hasContact = selectedBasicFacts.some((fact) => fact.key === "email" || fact.key === "phone");
   const pendingSections = draft?.sections.filter((section) => section.items.some((item) => item.needsReview)).length ?? 0;
+  // 保存状态文案：异常态优先（保存中 / 待保存 / 离线 / 无效 / 冲突），其次手动保存的反馈，默认态给出自动保存时间
+  const saveMessage = saveStatus==='saving'?'正在保存…':saveStatus==='dirty'?'待自动保存'
+    :saveStatus==='offline'?'保存失败：修改保存在本机，可重试':saveStatus==='invalid'?'链接地址无效，请修改后保存'
+    :saveStatus==='conflict'?'其他页面已更新：本机修改已保留':saveFeedback
+    || (savedAt ? `草稿已于 ${savedAt} 自动保存` : "草稿已保存");
   const moduleOptions = Object.keys(RESUME_MODULE_MAPPING)
     .map((kind) => ({ kind: kind as ResumeModuleKind, label: labels[kind as ResumeModuleKind] }));
 
@@ -509,19 +514,20 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   </AgentChrome>;
 
   return <AgentChrome phase="confirm" backHref="/upload" backLabel="← 返回上传"
+    // ⑨ 返回 / 保存草稿 / 重新解析并入顶栏小号按钮，页面不再保留独立状态行；保存状态进底部确认栏摘要
+    actions={<>
+      <a className="proof-button proof-button--sm" href="/upload">← 返回上传</a>
+      <ProofButton className="proof-button--sm" disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
+      <ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
+        onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
+      {ocrAvailable&&<ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
+        onClick={()=>void createCandidate(true)}>对无文字页尝试本机 OCR</ProofButton>}
+    </>}
     steps={{ 1: { href: "/upload" }, 2: { onClick: () => window.scrollTo({ top: 0, behavior: "instant" }) },
       ...(draft && !busy ? { 3: { onClick: () => void save(true) } } : {}) }}>
     <section className="proof-step-page">
       <StepHeader number={2} title="核对经历，把你的能力补充完整"
         description={`Agent 已按模块整理内容，只有主动勾选的内容会用于作品。原 PDF 与草稿保留至 ${expiresAt ? new Date(expiresAt).toLocaleString("zh-CN") : "上传 30 天后"} 自动删除。`} />
-      <div className="proof-status-row">
-        <p role="status">{saveStatus==='saving'?'正在保存…':saveStatus==='dirty'?'待自动保存':saveStatus==='offline'?'保存失败：修改保存在本机，可重试':saveStatus==='invalid'?'链接地址无效，请修改后保存':saveStatus==='conflict'?'其他页面已更新：本机修改已保留':saveFeedback || (savedAt ? `已保存 ${savedAt}` : draft ? "草稿已保存" : "正在读取草稿…")}
-          {pendingSections > 0 ? ` · 待确认 ${pendingSections} 个模块` : ""}</p>
-        <ProofButton disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
-        <ProofButton disabled={busy || !draft || !!candidateTaskId} onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
-        {ocrAvailable&&<ProofButton disabled={busy || !draft || !!candidateTaskId}
-          onClick={()=>void createCandidate(true)}>对无文字页尝试本机 OCR</ProofButton>}
-      </div>
       {error && <p role="alert" className="proof-inline-error">{error}</p>}
       {candidate&&<section className="proof-card" aria-label="重解析候选">
         <h2>重解析候选</h2>
@@ -645,14 +651,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
         请在基本信息中勾选姓名，以及邮箱或电话，再继续。<a href="#resume-basicInfo">返回基本信息 ↑</a>
       </p>}
-      {/* ⑨ 底部粘性确认栏：摘要 → 删除 → 主按钮。摘要不加 role=status，状态行已有唯一 status */}
+      {/* ⑨ 底部粘性确认栏：摘要（模块进度 · 保存状态，全页唯一 status）→ 删除 → 主按钮 */}
       <div className="proof-actions proof-confirm-actions">
-        <p className="proof-confirm-summary">
+        <p className="proof-confirm-summary" role="status">
           {!draft ? "正在读取草稿…"
             : pendingSections > 0
               ? <span data-pending="true">还有 {pendingSections} 个模块待确认</span>
               : <span>✓ {draft.sections.length - pendingSections} / {draft.sections.length} 模块已核对</span>}
-          {savedAt ? ` · 草稿已于 ${savedAt} 自动保存` : ""}
+          {draft ? ` · ${saveMessage}` : ""}
         </p>
         <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
           onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>

@@ -354,15 +354,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   gap: 24px;
   flex-wrap: wrap;
 }
-/* ⑨ 编辑器底部粘性确认栏：贴底跟随滚动，摘要靠左自动占位，删除与主按钮靠右 */
+/* ⑨ 编辑器底部粘性确认栏（editor.html .ed-actions）：离底 12px 的浮动卡片——四边框 + 圆角 + 阴影，摘要靠左自动占位，删除与主按钮靠右 */
 .proof-step-page > .proof-actions.proof-confirm-actions {
   position: sticky;
-  bottom: 0;
+  bottom: 12px;
   z-index: 5;
-  margin-top: 32px;
-  padding: 14px 0;
-  background: var(--proof-surface);
-  border-top: 1.5px solid var(--proof-line);
+  margin-top: 18px;
+  padding: 12px 16px;
+  background: rgba(255, 250, 245, .96);
+  border: 1.5px solid var(--proof-line);
+  border-radius: var(--proof-radius);
+  box-shadow: 3px 3px 0 var(--proof-line);
   flex-wrap: wrap;
 }
 .proof-confirm-summary { margin: 0; margin-right: auto; color: var(--proof-muted); }
@@ -883,12 +885,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .home-upload .proof-upload-rules dl { font-size: 12.5px; }
 
 /* 编辑器页 */
-.proof-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
-.proof-status-row p { margin: 0 auto 0 0; color: var(--proof-muted); font-size: 14px; }
 .proof-module-list { display: grid; gap: 24px; min-width: 0; }
 .proof-module-card { display: grid; gap: 16px; }
-.proof-module-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.proof-module-head h2 { margin: 0 auto 0 0; font-size: 20px; }
+/* editor.html .module-head：标题行与正文之间用一条淡分隔线隔开，标题 15px 与徽标同排 */
+.proof-module-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid rgba(38, 38, 38, .18); }
+.proof-module-head h2 { margin: 0 auto 0 0; font-size: 15px; }
 .proof-module-badge { padding: 4px 12px; border: 1.5px solid var(--proof-line); border-radius: 999px;
   background: var(--proof-bg); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .proof-module-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--proof-muted); }
@@ -942,10 +944,11 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-supplement-note { margin: 0; font-size: 12px; color: var(--proof-muted); }
 .proof-supplement-image img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
   border: 1px solid #e0d2c8; justify-self: start; align-self: end; }
-.proof-fact-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.proof-fact-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .proof-fact-check { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 14px; font-size: 14px; }
 .proof-entry-move { max-width: 320px; }
-.proof-danger-link { color: #b44225; }
+/* editor.html .m-btn--danger：删除类操作红字 + 下划线、无边框无底色，与主按钮拉开层级 */
+.proof-danger-link { color: #b3261e; text-decoration: underline; text-underline-offset: 3px; }
 .proof-confirm-hint { padding: 12px 16px; border-left: 4px solid var(--proof-ink);
   background: var(--proof-accent-soft); line-height: 1.7; }
 .proof-confirm-hint a { color: inherit; }
@@ -966,7 +969,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 @media (max-width: 760px) {
   .proof-pdf-panel iframe { height: 56vh; }
-  .proof-module-head h2 { font-size: 18px; }
   .proof-entry-tools { margin-left: 0; }
 }
 .showcase-page[data-skin="light-minimal"] {

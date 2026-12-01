@@ -67,8 +67,6 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
           if (event.key === 'ArrowDown') { event.preventDefault(); onMoveDown(); }
         }}>☷</span>
       <h2>{label}</h2>
-      <ProofButton variant="quiet" onClick={onMoveUp} aria-label="模块上移">↑</ProofButton>
-      <ProofButton variant="quiet" onClick={onMoveDown} aria-label="模块下移">↓</ProofButton>
       <span className="proof-module-badge" data-state={badgeState}>
         {section.items.length === 0 ? "空" : pending ? `待确认 ${pendingCount} 条` : `已识别 ${section.items.length} 条`}
       </span>
@@ -77,8 +75,12 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
             onChange={(event) => onVisibleChange(event.target.checked)} />
           显示
         </label>}
-      <ProofButton variant="quiet" aria-expanded={expanded} aria-controls={`module-${kind}-body`}
-        onClick={onToggleExpand}>{expanded ? "收起 ⌃" : "展开 ⌄"}</ProofButton>
+      {/* editor.html .icon-btn：上移 / 下移 / 收起做成方块图标按钮，靠 aria-label 保留可读名称 */}
+      <ProofButton variant="quiet" className="proof-icon-btn" onClick={onMoveUp} aria-label="模块上移">↑</ProofButton>
+      <ProofButton variant="quiet" className="proof-icon-btn" onClick={onMoveDown} aria-label="模块下移">↓</ProofButton>
+      <ProofButton variant="quiet" className="proof-icon-btn" aria-expanded={expanded} aria-controls={`module-${kind}-body`}
+        aria-label={expanded ? `收起${label}` : `展开${label}`}
+        onClick={onToggleExpand}>{expanded ? "⌃" : "⌄"}</ProofButton>
     </div>
     {kind === "basicInfo" && <p className="proof-module-identity-note">姓名用于作品集首屏；已勾选的邮箱或电话仅用于页尾联系。其他字段与补充内容只留在草稿，不进入网站。</p>}
     {!section.visible && kind !== "basicInfo" && <div className="proof-hidden-note">
@@ -143,35 +145,42 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     data-active={active || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
+      {/* editor.html .entry-top：拖柄 · 「条目 N」序号 · 徽标靠左，拆分 / 合并与方块图标靠右 */}
       <div className="proof-entry-tools">
         <span draggable role="button" tabIndex={0} aria-label={`拖动条目 ${index + 1}`}
           onDragStart={onDragStart} onKeyDown={event => {
             if (event.key === 'ArrowUp') { event.preventDefault(); onMoveUp(); }
             if (event.key === 'ArrowDown') { event.preventDefault(); onMoveDown(); }
           }}>☷</span>
-        <ProofButton variant="quiet" disabled={index === 0} onClick={onMoveUp}>↑ 上移</ProofButton>
-        <ProofButton variant="quiet" disabled={index === total - 1} onClick={onMoveDown}>↓ 下移</ProofButton>
+        <span className="proof-entry-index">条目 {index + 1}</span>
+        {state && <span className="proof-entry-badge" data-state={state}>
+          {state === "wait" ? "待确认" : state === "ok" ? "已核对" : "已识别"}</span>}
+        <span className="proof-entry-gap" aria-hidden="true" />
         {onSplit && <ProofButton variant="quiet" onClick={onSplit}>拆分此条</ProofButton>}
         {onMerge && <ProofButton variant="quiet" onClick={onMerge}>与下一条合并</ProofButton>}
-        <ProofButton variant="quiet" onClick={onRequestRemove}>删除条目</ProofButton>
+        <ProofButton variant="quiet" className="proof-icon-btn" disabled={index === 0} onClick={onMoveUp} aria-label="上移">↑</ProofButton>
+        <ProofButton variant="quiet" className="proof-icon-btn" disabled={index === total - 1} onClick={onMoveDown} aria-label="下移">↓</ProofButton>
       </div>
-      {state && <span className="proof-entry-badge" data-state={state}>
-        {state === "wait" ? "待确认" : state === "ok" ? "已核对" : "已识别"}</span>}
     </div>
     {lowConfidence && <p className="proof-entry-warn">⚠ AI 识别置信度较低，请确认内容与分类
       （分类 {Math.round(item.confidence * 100)}% · 拆条 {Math.round(item.segmentationConfidence * 100)}%）</p>}
     {!lowConfidence && item.needsReview && <p className="proof-entry-warn">请核对条目的内容与分类。</p>}
-    {item.needsReview && <ProofButton onClick={() => onPatchItem({ needsReview: false })}>已核对</ProofButton>}
     {!!sourceExcerpt?.length && <div className="proof-entry-source">
       {/* 可跳页时标题变成按钮：点击让右栏 PDF 跳到首个摘录块所在页，并用左侧橙线标出当前条目 */}
       {onLocateSource
-        ? <button type="button" className="proof-entry-source-head" onClick={() => onLocateSource(sourceExcerpt[0].page)}>原文对照（PDF 摘录）</button>
-        : <p className="proof-entry-source-head">原文对照（PDF 摘录）</p>}
+        ? <button type="button" className="proof-entry-source-head" onClick={() => onLocateSource(sourceExcerpt[0].page)}>原文对照 · PDF 第 {sourceExcerpt[0].page} 页</button>
+        : <p className="proof-entry-source-head">原文对照 · PDF 第 {sourceExcerpt[0].page} 页</p>}
       {sourceExcerpt.map((block, blockIndex) => <p key={block.blockId} className="proof-entry-source-text">
-        {/* 相邻摘录同页时页码只标一次，避免逐行重复 */}
-        {(blockIndex === 0 || sourceExcerpt[blockIndex - 1].page !== block.page) &&
+        {/* 首页页码已写进标题；后续摘录换页时才再标一次，避免逐行重复 */}
+        {blockIndex > 0 && sourceExcerpt[blockIndex - 1].page !== block.page &&
           <span className="proof-entry-source-page">第 {block.page} 页</span>}{block.text}</p>)}
     </div>}
+    {/* editor.html：待确认条目的「✓ 已核对」是原文对照下方的主操作，删除统一为红字下划线链接 */}
+    <div className="proof-entry-actions">
+      {item.needsReview && <ProofButton variant="primary" className="proof-button--sm"
+        onClick={() => onPatchItem({ needsReview: false })}>✓ 已核对</ProofButton>}
+      <ProofButton variant="quiet" className="proof-danger-link" onClick={onRequestRemove}>删除条目</ProofButton>
+    </div>
     <label className="proof-field"><span>标题</span>
       <input value={item.title} onChange={(event) => onPatchItem({ title: event.target.value })} /></label>
     <label className="proof-field"><span>内容</span>

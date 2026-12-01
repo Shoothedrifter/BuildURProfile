@@ -162,3 +162,93 @@ it("keeps the legacy entry selector spaced and limits right alignment to Agent t
   expect(getComputedStyle(legacyLabel).fontWeight).toBe("700");
   expect(getComputedStyle(agentTools).justifyContent).toBe("flex-end");
 });
+
+// editor.html .ed-actions：底部确认栏是离底 12px 的浮动卡片（四边框 + 圆角 + 阴影），不再是只有顶线的贴底通栏
+it("renders the sticky confirm bar as a floating card", () => {
+  const rule = cssSource.match(/\n\.proof-step-page > \.proof-actions\.proof-confirm-actions\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/bottom:\s*12px/);
+  expect(rule).toMatch(/border:\s*1\.5px solid var\(--proof-line\)/);
+  expect(rule).toMatch(/border-radius:\s*var\(--proof-radius\)/);
+  expect(rule).toMatch(/box-shadow:\s*3px 3px 0 var\(--proof-line\)/);
+  expect(rule).not.toMatch(/border-top:/);
+});
+
+// editor.html .m-btn--danger：删除类操作是红字 + 下划线，无边框无底色，与主按钮形成明确层级
+it("underlines the danger link used by the delete actions", () => {
+  const rule = cssSource.match(/\n\.proof-danger-link\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/color:\s*#b3261e/);
+  expect(rule).toMatch(/text-decoration:\s*underline/);
+});
+
+// editor.html .ring / .mark / .badge：进度环用浅橙弧，清单与徽标改为柔和的低饱和配色——
+// 已完成浅绿底深绿字、待确认浅橙实底墨字，不再是深色实底白字
+it("softens the progress ring, checklist marks and badges to the editor.html palette", () => {
+  const ring = workflowSource.match(/\n\.workflow-ui \.proof-progress-ring\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(ring).toMatch(/conic-gradient\(var\(--proof-accent\) var\(--proof-progress\),\s*transparent 0\)/);
+  expect(ring).toMatch(/border:\s*2px solid var\(--proof-line\)/);
+  const done = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\[data-done\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(done).toMatch(/background:\s*var\(--workflow-success-soft\)/);
+  expect(done).toMatch(/color:\s*var\(--workflow-success\)/);
+  const pending = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\[data-pending\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(pending).toMatch(/background:\s*var\(--proof-accent\)/);
+  expect(pending).toMatch(/color:\s*var\(--proof-ink\)/);
+  const wait = workflowSource.match(/\n\.workflow-ui :is\(\.proof-module-badge, \.proof-entry-badge\)\[data-state="wait"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(wait).toMatch(/background:\s*var\(--proof-accent\)/);
+  expect(wait).toMatch(/color:\s*var\(--proof-ink\)/);
+  const ok = workflowSource.match(/\n\.workflow-ui :is\(\.proof-module-badge, \.proof-entry-badge\)\[data-state="ok"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(ok).toMatch(/background:\s*var\(--workflow-success-soft\)/);
+  expect(ok).toMatch(/color:\s*var\(--workflow-success\)/);
+  expect(ok).toMatch(/border-color:\s*var\(--workflow-success\)/);
+});
+
+// editor.html .entry[style*=border-color]：待确认条目整圈橙边，不再只是左侧 3px 线
+it("outlines the whole pending entry instead of only its left edge", () => {
+  const rule = workflowSource.match(/\n\.workflow-ui \.proof-confirm-entry\[data-state="wait"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/border-color:\s*var\(--workflow-orange\)/);
+  expect(rule).not.toMatch(/border-left/);
+});
+
+// editor.html .module-head：模块头有底部分隔线，标题 15px 与徽标同排；窄屏不再放大回去
+it("separates the module head from its body and shrinks its title", () => {
+  const rule = cssSource.match(/\n\.proof-module-head\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/border-bottom:\s*1px solid rgba\(38,\s*38,\s*38,\s*\.18\)/);
+  const title = cssSource.match(/\n\.proof-module-head h2\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(title).toMatch(/font-size:\s*15px/);
+  expect(cssSource).not.toMatch(/\.proof-module-head h2\s*\{\s*font-size:\s*18px/);
+});
+
+// editor.html .src-tabs：右栏页签是有边框、圆角在上的文件夹页签，选中项换成表面色
+it("styles the source tabs as folder tabs", () => {
+  const rule = workflowSource.match(/\n\.workflow-ui \.proof-source-tabs \[role="tab"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/border:\s*1px solid var\(--proof-line\)/);
+  expect(rule).toMatch(/border-bottom:\s*0/);
+  expect(rule).toMatch(/border-radius:\s*6px 6px 0 0/);
+  expect(rule).toMatch(/background:\s*var\(--proof-accent-soft\)/);
+  const selected = workflowSource.match(/\n\.workflow-ui \.proof-source-tabs \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(selected).toMatch(/background:\s*var\(--proof-surface\)/);
+  expect(selected).not.toMatch(/box-shadow/);
+});
+
+// editor.html .field-row：基本信息字段行横向排布（88px 标签 + 输入框），窄屏回到纵向
+it("lays out basic-info fact rows horizontally with an 88px label column", () => {
+  const row = cssSource.match(/\n\.proof-fact-row\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(row).toMatch(/align-items:\s*center/);
+  const rule = workflowSource.match(/\n\.workflow-ui \.proof-fact-row > div\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/grid-template-columns:\s*88px minmax\(0,\s*1fr\)/);
+  const contents = workflowSource.match(/\n\.workflow-ui \.proof-fact-row > div > \.proof-field\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(contents).toMatch(/display:\s*contents/);
+  expect(workflowSource).toMatch(/@media \(max-width: 760px\) \{[\s\S]*?\.workflow-ui \.proof-fact-row > div\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+// editor.html：返回 / 保存草稿 / 重新解析并入顶栏——动作区改成可换行的 flex 行；
+// 多按钮页面窄屏时整体换到第三行，解析页等单返回按钮页面不受影响（:has 只匹配第二个子元素存在的情况）
+it("lays out the top bar actions as a wrapping flex row", () => {
+  const rule = workflowSource.match(/\n\.workflow-ui \.workflow-nav-action\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/display:\s*flex/);
+  expect(rule).toMatch(/flex-wrap:\s*wrap/);
+  expect(rule).toMatch(/justify-content:\s*flex-end/);
+  expect(workflowSource).toMatch(/@media \(max-width: 760px\) \{[\s\S]*?\.workflow-nav:has\(\.workflow-nav-action > :nth-child\(2\)\) \.workflow-nav-action\s*\{[^}]*grid-row:\s*3/);
+  // 独立状态行已删除，样式不得残留成死规则
+  expect(cssSource).not.toMatch(/\.proof-status-row/);
+  expect(workflowSource).not.toMatch(/\.proof-status-row/);
+});
