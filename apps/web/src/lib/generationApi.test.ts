@@ -80,20 +80,21 @@ it("sends a macaron photo as a direct delivery field instead of a vendor portrai
   expect(result.config).not.toHaveProperty("heroPhoto");
 });
 
-it("carries the macaron hero photo next to both the task config and the server project", async () => {
+it("uses the persisted project config and revision instead of applying a temporary photo from the task", async () => {
   const heroPhoto = { assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" };
   const taskConfig = { ...rawConfig, templateId: "warm-macaron-v1", heroPhoto };
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
     if (path === "/api/session") return Response.json({ csrfToken: "csrf" });
     if (path === "/api/generations") return Response.json({ id: "macaron-task" });
     if (path === "/api/generations/macaron-task") return Response.json({ status: "SUCCEEDED", config: taskConfig, projectId: "server-project" });
-    if (path === "/api/projects/server-project") return Response.json({ id: "server-project", config: rawConfig, paid: false });
+    if (path === "/api/projects/server-project") return Response.json({ id: "server-project", config: rawConfig, paid: false, revision: 2 });
     throw new Error(`Unexpected route: ${path}`);
   }));
   const result = await generationApi.generatePortfolio({ resumeId: "resume-id", revision: 1, role: "ui-ux-designer",
     templateId: "warm-macaron-v1" });
   expect(result.projectId).toBe("server-project");
-  expect(result.heroPhoto).toEqual(heroPhoto);
+  expect(result.projectRevision).toBe(2);
+  expect(result.heroPhoto).toBeUndefined();
   expect(result.config).not.toHaveProperty("heroPhoto");
   expect(await generationApi.resumeGeneration()).toBeNull();
 });

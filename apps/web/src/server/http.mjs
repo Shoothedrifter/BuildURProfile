@@ -14,6 +14,7 @@ import { pixelFontGlyphs } from "../lib/pixelFontLabels.mjs";
 import { handleGenerationRoutes } from "./routes/generations.mjs";
 import { handleInternalAgentRoutes, validateAgentToken } from "./routes/internal-agent.mjs";
 import { createGitHubPagesService } from "./github-pages.mjs";
+import { createProjectRecovery } from "./project-recovery.mjs";
 
 function resolveRepoRoot() {
   const cwd = process.cwd();
@@ -88,6 +89,7 @@ export function createRequestHandler({ db, service, generationService = null, re
   secret = loadSessionSecret(), htmlBuilder = buildStaticHtml, pixelFont = createPixelFontService(),
   githubConfig = null, githubFetch, githubNow, registerCleanup, queueNotifications }) {
   const configuredAgentToken = validateAgentToken(agentToken);
+  const projectRecovery = createProjectRecovery({ db, service, secret });
   async function renderHtml(sessionId, config) {
     const fontSubset = config?.templateId === "pixel-world-v1"
       ? await pixelFont.readSubset(pixelFontGlyphs(config.content?.profile?.name ?? ""))
@@ -175,6 +177,10 @@ export function createRequestHandler({ db, service, generationService = null, re
         if (generationService && await handleGenerationRoutes({ req, res, url, parts, sessionId,
           service: generationService, bodyJson, sendJson })) return;
         if (req.method === "GET" && url.pathname === "/api/projects") { sendJson(res, 200, await service.listProjects(sessionId)); return; }
+        if (req.method === "POST" && url.pathname === "/api/projects/restore") {
+          const input = await bodyJson(req, 1024);
+          sendJson(res, 200, await projectRecovery.restore(sessionId, input?.recoveryId)); return;
+        }
         if (req.method === "POST" && url.pathname === "/api/projects") {
           const input = await bodyJson(req);
           sendJson(res, 201, await service.createProject(sessionId, input.config, input.resumeId)); return;
@@ -184,7 +190,12 @@ export function createRequestHandler({ db, service, generationService = null, re
           if (parts.length === 3 && req.method === "GET") { sendJson(res, 200, await service.getProject(sessionId, id)); return; }
           if (parts.length === 3 && req.method === "DELETE") { sendJson(res, 200, await service.deleteProject(sessionId, id)); return; }
           if (parts.length === 3 && req.method === "PUT") {
-            sendJson(res, 200, await service.updateProject(sessionId, id, (await bodyJson(req)).config)); return;
+            const input = await bodyJson(req);
+            if (!Number.isSafeInteger(input?.revision) || input.revision < 1) throw new ServiceError(400, "作品版本无效，请重新打开项目。");
+            sendJson(res, 200, await service.updateProject(sessionId, id, input.config, input.revision)); return;
+          }
+          if (parts.length === 4 && parts[3] === "recovery-id" && req.method === "POST") {
+            sendJson(res, 200, await projectRecovery.issue(sessionId, id)); return;
           }
           if (parts[3] === "checkout" && req.method === "POST") {
             const { action } = await bodyJson(req);

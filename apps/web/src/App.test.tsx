@@ -35,6 +35,8 @@ vi.mock("./lib/paymentApi", () => ({
     createProject: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 1, paid: false, pendingAction: null }),
     project: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 1, paid: false, pendingAction: null }),
     updateProject: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 2, paid: false, pendingAction: null }),
+    showRecoveryId: vi.fn().mockResolvedValue({ recoveryId: "synthetic-recovery-id" }),
+    restoreProject: vi.fn(),
     deleteProject: vi.fn().mockResolvedValue({ ok: true }),
     checkout: vi.fn().mockResolvedValue({ alreadyPaid: false, paymentHtml: "<form></form>" }),
     shares: vi.fn().mockResolvedValue([]),
@@ -462,7 +464,7 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
     expect(screen.queryByText("返回编辑详细内容")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "样式" }));
-    expect(screen.getByText(/简历草稿不可用/)).toBeInTheDocument();
+    expect(screen.getByText(/原简历可能已到期或删除/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
   });
 
@@ -997,7 +999,7 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
     await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledTimes(2));
     expect(paymentApi.createProject).toHaveBeenCalledTimes(1);
-    expect(paymentApi.updateProject).toHaveBeenCalledWith("paid-project", expect.any(Object));
+    expect(paymentApi.updateProject).toHaveBeenCalledWith("paid-project", expect.any(Object), 1);
     expect(paymentApi.checkout).not.toHaveBeenCalled();
     click.mockRestore();
   });
@@ -1057,7 +1059,7 @@ describe("showcase builder", () => {
     await waitFor(() => expect(paymentApi.updateProject).toHaveBeenCalledWith("project-1",
       expect.objectContaining({ content: expect.objectContaining({
         profile: expect.objectContaining({ name: "支付前改名" })
-      }) })));
+      }) }), expect.any(Number)));
   });
 
   it("switches CSS-variable skins in the mock showcase", async () => {

@@ -72,7 +72,7 @@ async function createRuntime() {
   const connectionString = process.env.DATABASE_URL;
   const db = openDatabase(connectionString);
   try {
-    await migrateDatabase(db);
+    await migrateDatabase(db, { paymentEnvironment: process.env.PAYMENT_ENV });
     if (process.env.PAYMENT_ENV === "sandbox" || process.env.PAYMENT_ENV === "production") {
       await bindPaymentEnvironment(db, process.env.PAYMENT_ENV);
     }

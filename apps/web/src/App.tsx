@@ -77,6 +77,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number }>>([]);
   const [projects, setProjects] = useState<OwnedProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectRevision, setProjectRevision] = useState<number | null>(null);
   const [projectPaid, setProjectPaid] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [quotedAmountYuan, setQuotedAmountYuan] = useState<string | null>(null);
@@ -120,7 +121,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         setPhase("quiz");
         return;
       }
-      if (result.projectId) { setProjectId(result.projectId); setProjectPaid(result.projectPaid ?? false); }
+      setProjectId(result.projectId ?? null);
+      setProjectRevision(result.projectRevision ?? null);
+      setProjectPaid(result.projectPaid ?? false);
       setGenerated({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
         ...(result.heroPhoto ? { heroPhoto: result.heroPhoto } : {}) } as DesignConfig);
       setResultResumeId(result.resumeId ?? null);
@@ -190,6 +193,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         return;
       }
       setProjectId(id);
+      setProjectRevision(project.revision);
       setProjectPaid(project.paid);
       setGenerated(project.config);
       setResultResumeId(project.resumeId ?? null);
@@ -238,6 +242,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         if (!active) return;
         if (!isRenderableConfig(project.config)) throw new Error("无法读取部署对应的作品。");
         setProjectId(project.id);
+        setProjectRevision(project.revision);
         setProjectPaid(project.paid);
         setGenerated(project.config);
         setResultResumeId(project.resumeId ?? null);
@@ -292,6 +297,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setGeneratingAvatar(false);
     setProgress("");
     setProjectId(null);
+    setProjectRevision(null);
     setProjectPaid(false);
     setShare(null);
     setSavedShares([]);
@@ -518,7 +524,11 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         await preloadPortraitImage(artwork.assetUrl, avatarController.signal);
         if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
       }
-      if (result.projectId) { setProjectId(result.projectId); setProjectPaid(result.projectPaid ?? false); }
+      if (result.projectId) {
+        setProjectId(result.projectId);
+        setProjectRevision(result.projectRevision ?? null);
+        setProjectPaid(result.projectPaid ?? false);
+      }
       setResultResumeId(result.projectId ? result.resumeId ?? null : result.resumeId ?? agentDraft?.resumeId ?? null);
       void paymentApi.projects().then(setProjects).catch(()=>{});
       showResult({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
@@ -545,12 +555,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     if (!generated) throw new Error("请先生成作品。");
     const version = generationVersion.current;
     const published = toPublishedConfig(await inlineConfigImages(generated));
-    const current = projectId ? await paymentApi.project(projectId) : null;
-    const project = current
-      ? JSON.stringify(current.config) === JSON.stringify(published) ? current : await paymentApi.updateProject(current.id, published)
+    if (projectId && projectRevision == null) throw new Error("请重新打开项目后再保存。");
+    const project = projectId && projectRevision != null
+      ? await paymentApi.updateProject(projectId, published, projectRevision)
       : resultResumeId ? await paymentApi.createProject(published, resultResumeId) : await paymentApi.createProject(published);
     if (version === generationVersion.current) {
       setProjectId(project.id);
+      setProjectRevision(project.revision);
       setProjectPaid(project.paid);
       setResultResumeId(project.resumeId ?? null);
       setSavedConfig(generated);
@@ -717,6 +728,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setError("");
     setResultError("");
     setProjectId(project.id);
+    setProjectRevision(project.revision);
     setProjectPaid(project.paid);
     setGenerated(project.config);
     setSavedConfig(project.config);
@@ -727,6 +739,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setShareSnapshot("");
     setPhase("result");
     void syncShares(project.id).catch(() => {});
+    void paymentApi.projects().then(setProjects).catch(() => {});
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
@@ -750,6 +763,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setGenerated(null);
     setResultResumeId(null);
     setProjectId(null);
+    setProjectRevision(null);
     setProjectPaid(false);
     setShare(null);
     setSavedShares([]);

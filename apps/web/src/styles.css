@@ -609,7 +609,13 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-project-list li { padding: 16px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; border-top: 1px solid #d8c9c0; }
 .proof-project-list li > div { display: grid; gap: 5px; }
 .proof-project-list span { color: var(--proof-muted); font-size: 12px; }
-.proof-project-list .proof-project-actions { display: flex; align-items: center; gap: 8px; }
+.proof-project-list .proof-project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.proof-project-recovery { display: grid; gap: 10px; justify-items: start; min-width: 0; padding: 16px; border: 1px solid var(--proof-line); border-radius: 10px; }
+.proof-project-recovery > p { margin: 0; }
+.proof-project-recovery > .proof-field { width: 100%; min-width: 0; }
+.proof-project-recovery input { width: 100%; min-width: 0; }
+.proof-project-list .proof-project-recovery { grid-column: 1 / -1; }
+.proof-dialog > .proof-project-recovery { margin-top: 20px; }
 .proof-project-list .proof-project-delete-confirm { grid-column: 1 / -1; padding: 14px; border: 1px solid #bd5a47; background: #fff7f2; }
 .proof-project-delete-confirm p { margin: 0; color: #633b32; font-size: 13px; line-height: 1.6; }
 .proof-project-delete-confirm > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

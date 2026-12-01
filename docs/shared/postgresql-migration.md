@@ -38,6 +38,12 @@ npm run build
 
 以合成数据执行导入演练时，将 `DATABASE_SCHEMA` 改为独立的新 schema，再按下节执行结构创建、预检、导入和核对。拿到测试报告后再启动应用验证会话恢复和任务处理。
 
+## 升级已使用 PostgreSQL 的环境
+
+项目一对一规则由 Web 数据库迁移 3 引入。先按下文流程停写并备份 Web 库和数据卷。在备份副本或停写的目标库运行 `node scripts/postgresql.mjs preview-project-unification`，核对重复项目、待删除订单、已付款订单与分享链接数量。若结果包含真实待核实的交易，先完成查单和人工对账。预检只读取聚合计数。
+
+运行 `npm run db:migrate` 后，同一份简历保留一个项目和该项目自身的订单与发布资格，优先保留已解锁项目，其次保留最近更新的项目。其余重复项目及对应订单、通知记录和站内链接在同一事务中删除。升级前仍在排队或执行的简历生成任务会取消，用户可重新生成。恢复期内保持备份与原会话密钥，验证项目数量、主项目权益及恢复功能后再恢复流量。
+
 ## 生产切换
 
 ### 1. 备份和停写
@@ -58,7 +64,7 @@ docker compose -p buildurprofile-production config --quiet
 docker compose -p buildurprofile-production build web-api agent
 docker compose -p buildurprofile-production up -d --wait postgres
 
-docker compose -p buildurprofile-production run --rm --no-deps web-api npm run db:migrate
+docker compose -p buildurprofile-production run --rm --no-deps web-api npm run db:migrate -- --before-project-unification
 
 docker compose -p buildurprofile-production run --rm --no-deps \
   -v "$BUP_SQLITE_SNAPSHOT:/tmp/buildurprofile-import.sqlite:ro" \
@@ -74,10 +80,14 @@ docker compose -p buildurprofile-production run --rm --no-deps \
   -v "$BUP_SQLITE_SNAPSHOT:/tmp/buildurprofile-import.sqlite:ro" \
   web-api npm run db:verify:sqlite -- --source /tmp/buildurprofile-import.sqlite \
   --resume-root /app/data/resume-files --avatar-root /app/data/avatar-assets
+
+docker compose -p buildurprofile-production run --rm --no-deps web-api node scripts/postgresql.mjs preview-project-unification
+docker compose -p buildurprofile-production run --rm --no-deps web-api npm run db:migrate
 ```
 
 - 使用 `PAYMENT_ENV=sandbox` 或 `PAYMENT_ENV=production` 匹配源数据库。预检检查 SQLite 完整性、外键、支付域、在途任务与有效文件。
 - `--dry-run` 读取源快照及资产。遇见旧的已记录 schema 版本时，只升级临时副本。需要与目标逐行比对时使用独立的 verify 命令。
+- 新建导入目标时先迁移到版本 2，使历史重复项目能完整导入和核对。完成逐行核对后再预检并执行迁移 3，在此之前保持 Web 停止。
 - `--apply` 要求目标业务表为空，并在一个事务里导入、逐行校验和调整 identity。失败中止并回滚。出现 `TARGET_NOT_EMPTY` 时保留已有目标，检查是否是已成功导入或连错库。成功后再次 apply 会拒绝。进程输出 JSON 报告，只含状态、计数、聚合哈希及故障范围。通过条件是预检、导入和核对均退出 0，并且三次报告的文件计数和聚合哈希一致。
 - 生产有额外的 `RESUME_FILE_ROOT` 或 `AVATAR_ASSET_ROOT` 配置时，将命令中的目录换成容器内实际位置，并保留数据库记录使用的文件路径。如果搬迁了绝对照片路径，先将归档卷恢复到原容器路径，再切换。
 - 数据库初始化 SQL 在新 PostgreSQL 卷第一次启动时创建两个数据库和各自的登录角色。既有卷上的密码轮换需要用管理账号执行 `ALTER ROLE`，随后协调更新 Compose 环境与重建客户端容器。

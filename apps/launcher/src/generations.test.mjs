@@ -514,10 +514,10 @@ test("warm macaron delivers the uploaded photo directly without a vendor portrai
     config: { ...base, templateId: "warm-macaron-v1", content } }), true);
   const published = await service.getTask("owner", task.id);
   assert.ok(published.projectId);
-  // 任务侧以预览 URL 形态返回 heroPhoto；自动创建的项目配置保持裸配置，不写死短期资产链接。
+  // 任务侧的预览链接有期限，自动保存的项目内嵌图片。
   assert.equal(published.config.heroPhoto.assetUrl, `/api/portraits/${photo.id}`);
   assert.equal(published.config.heroPhoto.alt, `${content.profile.name}的个人照片`);
-  assert.equal("heroPhoto" in JSON.parse((await db.prepare("SELECT config_json FROM projects WHERE id=?").get(published.projectId)).config_json), false);
+  assert.equal(JSON.parse((await db.prepare("SELECT config_json FROM projects WHERE id=?").get(published.projectId)).config_json).heroPhoto.assetUrl, png);
   // 幂等重放与互斥参数
   assert.equal((await service.enqueueResume("owner", input)).id, task.id);
   const second = await service.savePortrait("owner", png);
@@ -547,7 +547,7 @@ test("warm macaron delivers the uploaded photo directly without a vendor portrai
   assert.equal(saved.id, published.projectId);
   assert.equal(saved.config.heroPhoto.assetUrl, `data:image/png;base64,${png.split(",")[1]}`);
   assert.equal(saved.config.heroPhoto.alt, `${content.profile.name}的个人照片`);
-  assert.equal(saved.revision, 2);
+  assert.equal(saved.revision, 1);
   const repeat = await payment.createProject("owner", published.config, draft.resumeId);
   assert.equal(repeat.revision, saved.revision);
   // 未接线照片读取器的服务不得静默保存短期链接。
@@ -572,6 +572,10 @@ test("publicTask keeps the hero photo alt meaningful when the profile name is bl
   // 直插一条已成功的直出照片任务：姓名为空白时 alt 不得出现「的个人照片」裸前缀（与前端 设计师 兜底同口径）。
   const blankName = JSON.stringify({ ...base, templateId: "warm-macaron-v1",
     content: { ...base.content, profile: { ...base.content.profile, name: "  " } } });
+  await db.prepare(`INSERT INTO resume_files(id,owner_session_id,file_name,size,page_count,uploaded_at,expires_at)
+    VALUES('blank-file','owner','fixture.pdf',100,1,?,?)`).run(time, time + 86400000);
+  await db.prepare(`INSERT INTO resumes(id,file_id,owner_session_id,status,created_at,updated_at)
+    VALUES('blank-resume','blank-file','owner','SUCCEEDED',?,?)`).run(time, time);
   await db.prepare(`INSERT INTO generations(id,owner_session_id,idempotency_key,workflow_version,status,config_json,resume_request_json,created_at,updated_at)
     VALUES('blank-name-task','owner','blank-name','python-agent-v6','SUCCEEDED',?,?,'0','0')`)
     .run(blankName, JSON.stringify({ resumeId: "blank-resume", revision: 1, role: "frontend-creative-developer",

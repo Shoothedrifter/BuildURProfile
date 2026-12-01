@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { githubPagesApi, paymentApi, submitAlipayForm } from "../lib/paymentApi";
 import type { GitHubDeployment, Offer, OwnedProject } from "../lib/paymentApi";
-import { ProofButton } from "./BuilderChrome";
+import { ProjectRecoveryId, ProofButton } from "./BuilderChrome";
 
 const statusText: Record<GitHubDeployment["stage"], string> = {
   authorizing: "等待 GitHub 授权",
@@ -128,6 +128,7 @@ export function GitHubPagesDialog({ projectId, paid, offer, paymentReturn, initi
   return <dialog className="proof-github-dialog" ref={dialog} aria-labelledby={title}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <h2 id={title}>部署到 GitHub Pages</h2>
+    {paymentReturn && paid && projectId && <ProjectRecoveryId key={projectId} projectId={projectId} />}
     {selected ? <div className="proof-github-state">
       <p role="status"><strong>{statusText[selected.stage]}</strong> · {selected.repo}</p>
       {selected.error && <p className="proof-note">{selected.error}</p>}

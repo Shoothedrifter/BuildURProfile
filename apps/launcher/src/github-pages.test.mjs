@@ -223,7 +223,7 @@ test("authorization stops on denial, expiry and edits without contacting GitHub"
   assert.match((await status(expired.id)).error, /已过期/);
   const changed = await prepare();
   const config = { ...portfolio, content: { ...portfolio.content, profile: { ...portfolio.content.profile, name: "修改后的名称" } } };
-  assert.equal((await owner(`/api/projects/${project.id}`, { method: "PUT", body: { config } })).status, 200);
+  assert.equal((await owner(`/api/projects/${project.id}`, { method: "PUT", body: { config, revision: project.revision } })).status, 200);
   assert.equal((await owner(changed.callbackPath + "&code=synthetic-code")).status, 303);
   assert.match((await status(changed.id)).error, /版本已变化/);
   assert.deepEqual(remote.requests, []);

@@ -8,9 +8,14 @@ export function createResumeMediaStore({ db, now = Date.now }) {
   let projectCursor = "";
   const missing = () => { throw new ServiceError(404, '作品图片不存在或无权访问。'); };
   async function read(owner, id) {
-    const row = await db.prepare(`SELECT m.* FROM showcase_media m WHERE m.id=? AND m.owner_session_id=? AND (
-      EXISTS(SELECT 1 FROM project_media r JOIN projects p ON p.id=r.project_id WHERE r.media_id=m.id AND p.deleted_at IS NULL)
-      OR EXISTS(SELECT 1 FROM generation_media r JOIN generations g ON g.id=r.generation_id WHERE r.media_id=m.id AND g.project_id IS NULL AND (g.created_at>? OR g.status='RUNNING' AND g.lease_until>?)))`).get(id,owner,now()-RETENTION,now());
+    const row = await db.prepare(`SELECT m.* FROM showcase_media m WHERE m.id=? AND (
+      EXISTS(SELECT 1 FROM project_media r JOIN projects p ON p.id=r.project_id
+        WHERE r.media_id=m.id AND p.owner_session_id=? AND p.deleted_at IS NULL)
+      OR EXISTS(SELECT 1 FROM generation_media r JOIN generations g ON g.id=r.generation_id
+        WHERE r.media_id=m.id AND g.owner_session_id=? AND g.project_id IS NULL
+          AND (g.resume_request_json IS NULL OR EXISTS(SELECT 1 FROM resumes src
+            WHERE src.id=(g.resume_request_json::jsonb->>'resumeId') AND src.owner_session_id=g.owner_session_id))
+          AND (g.created_at>? OR g.status='RUNNING' AND g.lease_until>?)))`).get(id,owner,owner,now()-RETENTION,now());
     if (!row) missing();
     return {bytes:Buffer.from(row.data),mime:row.content_type};
   }

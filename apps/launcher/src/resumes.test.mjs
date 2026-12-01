@@ -574,17 +574,14 @@ test('a queued v1 parse task adopts the anchored v2 workflow when leased',async 
  assert.equal((await s.db.prepare('SELECT workflow_version FROM resume_parse_tasks WHERE id=?').get(task.id)).workflow_version,'resume-parse-v2');
 });
 
-test('reparse creates a separate private draft and preserves the original resume',async t=>{
+test('the old reparse route cannot create another draft from the same upload',async t=>{
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
  const original=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'original'}))).json();
  const response=await s.request(original.resumeId+'/reparse','POST',JSON.stringify({idempotencyKey:'reparse'}));
- assert.equal(response.status,202);
- const next=await response.json();
- assert.notEqual(next.resumeId,original.resumeId);
- assert.notEqual(next.fileId,file.fileId);
+ assert.equal(response.status,404);
  assert.equal((await s.request(original.resumeId+'/status')).status,200);
  assert.equal((await s.request(original.resumeId+'/source')).status,200);
- assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_files').get()).n,2);
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_files').get()).n,1);
  const other=await dispatchWebRequest(new Request('http://test/api/session'),s.handler);
  const cookie=other.headers.get('set-cookie').split(';')[0],csrf=(await other.json()).csrfToken;
  assert.equal((await s.request(original.resumeId+'/reparse','POST',JSON.stringify({idempotencyKey:'stolen'}),

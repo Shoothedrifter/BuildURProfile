@@ -7,7 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { openDatabase as openSqlite } from "../../../packages/storage/src/legacy-sqlite.mjs";
-import { openTestDatabase, testDatabaseUrl } from "./postgres-test-db.mjs";
+import { openTestDatabase, testDatabaseUrl, testSchema } from "./postgres-test-db.mjs";
+import { migrateDatabase, openDatabase } from "../../../packages/storage/src/database.mjs";
 
 const exec = promisify(execFile);
 const config = "{}";
@@ -66,4 +67,60 @@ test("SQLite CLI preserves private data, leases, payment records and binary asse
   assert.deepEqual((await target.query("SELECT data FROM resume_images")).rows[0].data, binary);
   assert.equal((await target.query("SELECT next_attempt_at FROM generations")).rows[0].next_attempt_at, now + 1000);
   assert.equal((await target.query("INSERT INTO payment_events(out_trade_no,trade_status,accepted_at) VALUES('order','TRADE_SUCCESS',$1) RETURNING id", [now])).rows[0].id, 18);
+});
+
+test("project unification keeps the paid project and removes duplicate records before adding uniqueness", async t => {
+  const schema = testSchema();
+  const db = openDatabase(testDatabaseUrl(), { schema });
+  t.after(async () => {
+    try { await db.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
+    finally { await db.close(); }
+  });
+  await migrateDatabase(db, { through: 2 });
+  await db.exec(`
+    INSERT INTO sessions VALUES('owner',1,9999999999999);
+    INSERT INTO app_meta VALUES('payment_environment','sandbox');
+    INSERT INTO resume_files(id,owner_session_id,file_name,size,page_count,uploaded_at,expires_at)
+      VALUES('file','owner','fixture.pdf',100,1,1,9999999999999);
+    INSERT INTO resumes(id,file_id,owner_session_id,status,created_at,updated_at) VALUES('resume','file','owner','SUCCEEDED',1,1);
+    INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,resume_id)
+      VALUES('paid-project','owner','{}',1,10,'resume'),('newer-project','owner','{}',1,20,'resume'),
+        ('older-payment','owner','{}',1,5,'resume');
+    INSERT INTO orders(out_trade_no,project_id,amount_fen,status,created_at,updated_at)
+      VALUES('paid-order','paid-project',199,'PAID',1,1),('pending-order','newer-project',199,'PENDING',1,1),
+        ('older-order','older-payment',199,'PAID',1,1);
+    INSERT INTO entitlements(project_id,status,granted_by_order,granted_at)
+      VALUES('paid-project','ACTIVE','paid-order',1),('older-payment','ACTIVE','older-order',1);
+    INSERT INTO payment_events(out_trade_no,trade_status,accepted_at)
+      VALUES('paid-order','TRADE_SUCCESS',1),('older-order','TRADE_SUCCESS',1);
+    INSERT INTO shares(token,project_id,revision,config_json,created_at,expires_at)
+      VALUES('keep-link','paid-project',1,'{}',1,9999999999999),('drop-link','newer-project',1,'{}',1,9999999999999);
+    INSERT INTO downloads(token,project_id,revision,expires_at) VALUES('drop-download','newer-project',1,9999999999999);
+    INSERT INTO deliveries(project_id,kind,status) VALUES('newer-project','export','DELIVERED');
+    INSERT INTO github_deployments(id,project_id,revision,repo,stage,updated_at)
+      VALUES('drop-deployment','newer-project',1,'fixture','failed',1);
+    INSERT INTO generations(id,owner_session_id,idempotency_key,status,created_at,updated_at,project_id,resume_request_json,lease_token)
+      VALUES('finished','owner','finished','SUCCEEDED',1,1,'newer-project',NULL,NULL),
+        ('pending','owner','pending','RUNNING',1,1,NULL,'{"resumeId":"resume"}','old-lease');
+  `);
+  const preview = await exec(process.execPath, ["scripts/postgresql.mjs", "preview-project-unification"], {
+    env: { ...process.env, DATABASE_URL: testDatabaseUrl(), DATABASE_SCHEMA: schema }
+  });
+  assert.deepEqual(JSON.parse(preview.stdout), {
+    duplicateProjects: 2, removedOrders: 2, removedPaidOrders: 1, removedUnsettledOrders: 1, removedShareLinks: 1
+  });
+  await assert.rejects(() => migrateDatabase(db, { paymentEnvironment: "production" }), /refusing production/);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM projects").get()).n, 3);
+  await migrateDatabase(db, { paymentEnvironment: "sandbox" });
+  await migrateDatabase(db);
+  assert.deepEqual(await db.prepare("SELECT id FROM projects").all(), [{ id: "paid-project" }]);
+  assert.deepEqual(await db.prepare("SELECT out_trade_no FROM orders").all(), [{ out_trade_no: "paid-order" }]);
+  assert.deepEqual(await db.prepare("SELECT out_trade_no FROM payment_events").all(), [{ out_trade_no: "paid-order" }]);
+  assert.deepEqual(await db.prepare("SELECT token FROM shares").all(), [{ token: "keep-link" }]);
+  assert.deepEqual(await db.prepare("SELECT id,status,lease_token FROM generations").all(), [
+    { id: "pending", status: "CANCELLED", lease_token: null }
+  ]);
+  assert.equal((await db.prepare("SELECT status FROM entitlements WHERE project_id='paid-project'").get()).status, "ACTIVE");
+  await assert.rejects(() => db.exec(`INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,resume_id)
+    VALUES('duplicate','owner','{}',1,1,'resume')`), { code: "23505" });
 });

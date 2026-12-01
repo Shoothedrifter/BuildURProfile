@@ -1,21 +1,12 @@
 import type { DesignConfig } from "../../../../packages/contracts/src/config";
+import { csrfToken } from "./sessionApi";
 
 export type OwnedProject = { id: string; resumeId?: string; config: DesignConfig; revision: number; paid: boolean; pendingAction: "share" | "export" | "github-pages" | null; pendingAmountFen: number | null };
 export type Offer = { configured: boolean; mode: "sandbox" | "production" | null; configurationError?: string | null; priceFen: number | null; priceYuan: string | null; service: string; shareDays: number; githubPagesEnabled?: boolean };
 export type PublishedShare = { token: string; url: string; expiresAt: number };
 
-let csrfPromise: Promise<string> | null = null;
-async function csrfToken(): Promise<string> {
-  csrfPromise ??= fetch("/api/session", { credentials: "same-origin" })
-    .then(async (response) => {
-      if (!response.ok) throw new Error("无法建立安全会话。");
-      return ((await response.json()) as { csrfToken: string }).csrfToken;
-    }).catch((error) => { csrfPromise = null; throw error; });
-  return csrfPromise;
-}
-
-async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const csrf = await csrfToken();
+async function request<T>(path: string, method = "GET", body?: unknown, refreshSession = false): Promise<T> {
+  const csrf = await csrfToken(refreshSession);
   const response = await fetch(path, {
     method, credentials: "same-origin",
     headers: { ...(body === undefined ? {} : { "content-type": "application/json" }),
@@ -34,7 +25,10 @@ export const paymentApi = {
   projects: () => request<OwnedProject[]>("/api/projects"),
   project: (id: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`),
   createProject: (config: DesignConfig, resumeId?: string) => request<OwnedProject>("/api/projects", "POST", { config, resumeId }),
-  updateProject: (id: string, config: DesignConfig) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config }),
+  updateProject: (id: string, config: DesignConfig, revision: number) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config, revision }),
+  showRecoveryId: (id: string) => request<{ recoveryId: string }>(`/api/projects/${encodeURIComponent(id)}/recovery-id`, "POST"),
+  // The old Cookie can disappear without the current tab being reloaded.
+  restoreProject: (recoveryId: string) => request<OwnedProject>("/api/projects/restore", "POST", { recoveryId }, true),
   deleteProject: (id: string) => request<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, "DELETE"),
   checkout: (id: string, action: "share" | "export" | "github-pages") => request<{ alreadyPaid: boolean; paymentHtml?: string; amountYuan?: string }>(
     `/api/projects/${encodeURIComponent(id)}/checkout`, "POST", { action }),

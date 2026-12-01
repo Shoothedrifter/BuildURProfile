@@ -18,6 +18,7 @@ import { PixelTemplatePreview } from "./PixelHero";
 import { LaunchPage } from "./LaunchPage";
 import {
   BuilderChrome,
+  ProjectRecoveryId,
   ProjectsDialog,
   ProofButton,
   ProofCard,
@@ -151,7 +152,7 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
     <p>{pixel
       ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片在私有服务端保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
       : direct
-        ? "照片可选。上传后存储于私有资产区，并在作品集中直接展示原图；不发送给图像生成供应商，保存作品时嵌入页面。"
+        ? "照片可选。上传后存储于私有资产区并内嵌到作品中，由当前页面直接展示。原图不发送给图像生成供应商。"
         : "此模板使用默认头像。"}</p>
     {enabled ? <>
       <label className="proof-avatar-upload">
@@ -629,7 +630,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
               {resultTab === "style" && <div className="result-tab-content">
                 <p>当前模板 <strong>{activeTemplate?.label ?? "兼容模板"}</strong></p>
                 {canChangeTemplate ? <ProofButton onClick={props.onRestartQuiz}>更换模板</ProofButton>
-                  : <p className="proof-note">原简历草稿不可用，可以继续编辑当前作品。</p>}
+                  : <p className="proof-note">原简历可能已到期或删除，可以继续编辑当前作品。</p>}
               </div>}
               {resultTab === "settings" && <div className="result-tab-content">
                 <InteractionSettings config={generated} onChange={props.onEditGenerated} isTouch={isTouch} />
@@ -673,6 +674,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             {previewError && <p className="proof-inline-error" role="alert">{previewError}</p>}
           </> : <>
             <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
+            {deliveryUnlocked && projectId && <ProjectRecoveryId key={projectId} projectId={projectId} />}
             {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>

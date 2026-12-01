@@ -1,4 +1,5 @@
 import type { ResumeDraftV2 } from "../../../../packages/contracts/src/resume-draft";
+import { csrfToken } from "./sessionApi";
 
 export type ResumeStatus = { resumeId: string; fileId?: string; status: string; stage?: string; progress?: number; errorCode?: string | null; ocrAvailable?: boolean };
 export type PendingResumeImage = { imageId: string; itemId: string | null; contentType: string; size: number };
@@ -10,15 +11,6 @@ export type ResumeCandidate = {taskId:string;resumeId:string;status:string;stage
 // 原文对照摘录（服务端已裁剪：仅 blockId/page/readingOrder/text）
 export type SourceBlockExcerpt = { blockId: string; page: number; readingOrder: number; text: string };
 export type SourceBlocks = { blocks: SourceBlockExcerpt[] };
-
-let csrfPromise: Promise<string> | null = null;
-async function csrfToken(): Promise<string> {
-  csrfPromise ??= fetch("/api/session", { credentials: "same-origin" }).then(async (response) => {
-    if (!response.ok) throw new Error("无法建立安全会话。");
-    return ((await response.json()) as { csrfToken: string }).csrfToken;
-  }).catch((error) => { csrfPromise = null; throw error; });
-  return csrfPromise;
-}
 
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, { method, credentials: "same-origin",
@@ -59,10 +51,6 @@ export const resumeApi = {
   },
   parse(fileId: string, ocrRequested = false): Promise<ResumeStatus> {
     return request("/api/resumes/parse", "POST", { fileId, idempotencyKey: crypto.randomUUID(), ocrRequested });
-  },
-  reparse(resumeId: string): Promise<ResumeStatus> {
-    return request(`/api/resumes/${encodeURIComponent(resumeId)}/reparse`, "POST",
-      { idempotencyKey: crypto.randomUUID() });
   },
   createCandidate(resumeId:string,expectedRevision:number,mode:'overwrite'|'fillEmpty',ocrRequested=false):Promise<ResumeCandidate>{
     return request(`/api/resumes/${encodeURIComponent(resumeId)}/reparse-candidates`,'POST',

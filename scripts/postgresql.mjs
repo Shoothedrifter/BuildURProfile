@@ -6,6 +6,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { migrateDatabase, openDatabase, transaction } from "../packages/storage/src/database.mjs";
 import { openDatabase as upgradeLegacyDatabase } from "../packages/storage/src/legacy-sqlite.mjs";
+import { duplicateProjects } from "../packages/storage/src/migrations/003-unified-projects.mjs";
 
 // Foreign-key order. These identifiers and those read from the current SQLite schema
 // are checked against the target schema before any INSERT is attempted.
@@ -19,6 +20,10 @@ const tables = [
 ];
 const ordered = new Set(["orders", "resume_blocks", "resume_parse_tasks", "resume_images", "github_deployments"]);
 const latestLegacyVersion = 15;
+const postgresProjectColumns = {
+  sessions: ["recovery_window", "recovery_attempts"], resumes: ["latest_generation_id"],
+  projects: ["recovery_id"], generations: ["base_project_id", "base_project_revision"]
+};
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 
 function fail(code, scope = "") {
@@ -122,7 +127,9 @@ async function transferSqlite(source, target, report, apply) {
     const key = sourceColumns.filter(column => column.pk).sort((a,b) => a.pk - b.pk).map(column => column.name);
     const targetColumns = (await target.query("SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2",
       [target.schema, table])).rows.map(column => column.column_name);
-    if (!key.length || columns.length !== targetColumns.length || columns.some(column => !targetColumns.includes(column))) {
+    const extraColumns = targetColumns.filter(column => !columns.includes(column));
+    if (!key.length || columns.some(column => !targetColumns.includes(column)) ||
+        extraColumns.some(column => !postgresProjectColumns[table]?.includes(column))) {
       fail("TARGET_SCHEMA_MISMATCH", table);
     }
     if (apply) {
@@ -164,13 +171,29 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   const { values } = parseArgs({ args, options: {
     source: { type: "string" }, "dry-run": { type: "boolean" }, apply: { type: "boolean" },
-    "resume-root": { type: "string" }, "avatar-root": { type: "string" }
+    "resume-root": { type: "string" }, "avatar-root": { type: "string" },
+    "before-project-unification": { type: "boolean" }
   } });
   if (command === "migrate") {
     const target = openDatabase();
     try {
-      await migrateDatabase(target);
+      await migrateDatabase(target, { ...(values["before-project-unification"] ? { through: 2 } : {}),
+        paymentEnvironment: process.env.PAYMENT_ENV });
       console.log(JSON.stringify({ status: "migrated" }));
+    } finally { await target.close(); }
+    return;
+  }
+  if (values["before-project-unification"]) fail("INVALID_COMMAND_OPTION");
+  if (command === "preview-project-unification") {
+    const target = openDatabase();
+    try {
+      const { rows: [report] } = await target.query(`WITH duplicates AS (${duplicateProjects})
+        SELECT (SELECT count(*) FROM duplicates) AS "duplicateProjects",
+          (SELECT count(*) FROM orders WHERE project_id IN (SELECT id FROM duplicates)) AS "removedOrders",
+          (SELECT count(*) FROM orders WHERE project_id IN (SELECT id FROM duplicates) AND status='PAID') AS "removedPaidOrders",
+          (SELECT count(*) FROM orders WHERE project_id IN (SELECT id FROM duplicates) AND status IN ('PENDING','CLOSED')) AS "removedUnsettledOrders",
+          (SELECT count(*) FROM shares WHERE project_id IN (SELECT id FROM duplicates)) AS "removedShareLinks"`);
+      console.log(JSON.stringify(report));
     } finally { await target.close(); }
     return;
   }
