@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
@@ -112,8 +112,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onPatchItem: (patch: Partial<ResumeDraftItem>) => void;
   onPatchFactValue: (factKey: string, value: string) => void;
   onIncludeFact: (factKey: string, included: boolean) => void;
-  onAddFact: () => void;
-  onPatchFactLabel: (factKey: string, label: string) => void;
+  onAddFact: (label: string, value: string) => string | undefined;
+  onPatchFactLabel: (factKey: string, label: string) => string | undefined;
   onUploadImage: (file: File) => void;
   onRemoveImage: (imageId: string) => void;
   imageUrl: (imageId: string) => string;
@@ -132,7 +132,10 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   // 三态徽标：待确认 / 已核对（低置信度但用户点过）/ 已识别（高置信度自动通过）；
   // 隐藏模块与用户新建的条目不显示——隐藏会批量清掉 needsReview，低置信度条目不该因此显绿
   const state = !visible || item.origin !== "agent" ? null : item.needsReview ? "wait" : lowConfidence ? "ok" : "auto";
-  const customFacts = item.facts.filter((fact) => fact.key.startsWith("custom-"));
+  const [addingFact, setAddingFact] = useState(false);
+  const [factLabel, setFactLabel] = useState("");
+  const [factValue, setFactValue] = useState("");
+  const [factError, setFactError] = useState("");
   const supplements = item.supplements ?? { text: "", links: [], images: [] };
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
@@ -182,16 +185,35 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         onChange={(event) => onPatchItem({ sourceText: [...event.target.value].slice(0, 12000).join("") })} /></label>
     <p className="proof-supplement-count">{[...(item.sourceText ?? "")].length}/12000</p>
     {item.facts.map((fact) => <div key={fact.key} className="proof-fact-row">
-      <label className="proof-field"><span>{fact.label}</span>
-        <input value={fact.value} onChange={(event) => onPatchFactValue(fact.key, event.target.value)} /></label>
+      <div>
+        {fact.key.startsWith("custom-") && <label className="proof-field"><span>字段名称</span>
+          {/* Commit the full name, so typing “邮箱说明” does not stop at “邮箱”. */}
+          <input key={fact.label} defaultValue={fact.label}
+            onBlur={(event) => setFactError(onPatchFactLabel(fact.key, event.target.value) ?? "")} /></label>}
+        <label className="proof-field"><span>{fact.label || "字段内容"}</span>
+          <input value={fact.value} onChange={(event) => onPatchFactValue(fact.key, event.target.value)} /></label>
+      </div>
       {kind === "basicInfo" && !["name", "email", "phone"].includes(fact.key)
         ? <span className="proof-fact-private">不进入作品集</span>
         : <label className="proof-fact-check"><input type="checkbox" checked={fact.included}
           onChange={(event) => onIncludeFact(fact.key, event.target.checked)} />用于网站</label>}
     </div>)}
-    {canAddFacts && <ProofButton variant="quiet" onClick={onAddFact}>添加字段</ProofButton>}
-    {customFacts.map((fact) => <label key={`${fact.key}-label`} className="proof-field"><span>字段名称</span>
-      <input value={fact.label} onChange={(event) => onPatchFactLabel(fact.key, event.target.value)} /></label>)}
+    {canAddFacts && !addingFact && <ProofButton variant="quiet" onClick={() => { setFactError(""); setAddingFact(true); }}>添加字段</ProofButton>}
+    {addingFact && <fieldset className="proof-supplement">
+      <legend>添加字段</legend>
+      <label className="proof-field"><span>字段名称</span><input autoFocus value={factLabel} placeholder="例如：邮箱、手机号"
+        onChange={event => setFactLabel(event.target.value)} /></label>
+      <label className="proof-field"><span>字段内容</span><input value={factValue}
+        onChange={event => setFactValue(event.target.value)} /></label>
+      {kind === "basicInfo" && <p className="proof-microcopy">姓名、邮箱和电话可选择用于网站；其他字段仅保存在草稿。</p>}
+      <ProofButton disabled={!factLabel.trim() || !factValue.trim()} onClick={() => {
+        const message = onAddFact(factLabel.trim(), factValue.trim());
+        setFactError(message ?? "");
+        if (!message) { setAddingFact(false); setFactLabel(""); setFactValue(""); }
+      }}>确认添加字段</ProofButton>
+      <ProofButton variant="quiet" onClick={() => {setAddingFact(false);setFactLabel("");setFactValue("");setFactError("");}}>取消添加</ProofButton>
+    </fieldset>}
+    {factError && <p className="proof-inline-error" role="alert">{factError}</p>}
     {(kind === "campusExperience" || kind === "awards" || Boolean(item.presentationHighlights?.length)) && <EntryHighlights kind={kind} item={item}
       visible={visible} sourceExcerpt={sourceExcerpt}
       onChange={(presentationHighlights) => onPatchItem({ presentationHighlights })} />}

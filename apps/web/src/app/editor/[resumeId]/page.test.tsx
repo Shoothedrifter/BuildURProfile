@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import fixture from "../../../../../../packages/contracts/fixtures/resume-draft.v1.json";
-import { normalizeResumeDraft } from "../../../../../../packages/contracts/src/resume-draft";
+import { normalizeResumeDraft, projectConfirmedResumeV3 } from "../../../../../../packages/contracts/src/resume-draft";
 import ResumeEditorPage from "./page";
 import { resumeApi } from "../../../lib/resumeApi";
 import * as localDraft from "../../../lib/resumeLocalDraft";
@@ -43,6 +43,59 @@ beforeEach(() => {
   vi.mocked(resumeApi.uploadImage).mockReset();
   vi.mocked(resumeApi.deleteImage).mockClear();
   vi.mocked(resumeApi.pendingImages).mockReset().mockResolvedValue({images:[]});
+});
+
+it("adds a named email, lets the author publish it and preserves it after saving", async () => {
+  const draft = normalizeResumeDraft(fixture);
+  draft.sections[0].items[0].facts = draft.sections[0].items[0].facts.filter(fact=>fact.key!=="email");
+  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
+  vi.mocked(resumeApi.save).mockImplementation(async (_id,next)=>({draft:next,revision:2,expiresAt:"2026-12-09T00:00:00Z"}));
+  const view = render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
+  const basic = (await screen.findByRole("heading",{name:"基本信息"})).closest("section")!;
+  fireEvent.click(within(basic).getByRole("button",{name:"添加字段"}));
+  fireEvent.change(within(basic).getByLabelText("字段名称"),{target:{value:"邮箱"}});
+  fireEvent.change(within(basic).getByLabelText("字段内容"),{target:{value:"manual@example.test"}});
+  fireEvent.click(within(basic).getByRole("button",{name:"确认添加字段"}));
+  const row = within(basic).getByLabelText("邮箱").closest(".proof-fact-row")!;
+  const publish = within(row as HTMLElement).getByRole("checkbox",{name:"用于网站"});
+  expect(publish).not.toBeChecked();
+  fireEvent.click(publish);
+  fireEvent.click(screen.getByRole("button",{name:"保存草稿"}));
+  await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
+  const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1];
+  expect(projectConfirmedResumeV3(saved).profile.email).toBe("manual@example.test");
+  view.unmount();
+  vi.mocked(resumeApi.read).mockResolvedValue({draft:saved,revision:2,expiresAt:"2026-12-09T00:00:00Z"});
+  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
+  expect(await screen.findByLabelText("邮箱")).toHaveValue("manual@example.test");
+});
+
+it("repairs a previously added custom phone when its field name is corrected", async () => {
+  const draft = normalizeResumeDraft(fixture), item = draft.sections[0].items[0];
+  item.facts = item.facts.filter(fact=>fact.key!=="phone");
+  item.facts.push({key:"custom-old",label:"新字段",value:"139-2468-1357",included:true});
+  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
+  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
+  const fieldName = await screen.findByLabelText("字段名称");
+  fireEvent.change(fieldName,{target:{value:"手机号"}});
+  fireEvent.blur(fieldName);
+  const row = screen.getByLabelText("手机号").closest(".proof-fact-row")!;
+  expect(within(row as HTMLElement).getByRole("checkbox",{name:"用于网站"})).not.toBeChecked();
+  expect(screen.getByLabelText("手机号")).toHaveValue("139-2468-1357");
+});
+
+it("keeps the add-field form open instead of overwriting an existing email", async () => {
+  const draft = normalizeResumeDraft(fixture);
+  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
+  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
+  const basic = (await screen.findByRole("heading",{name:"基本信息"})).closest("section")!;
+  fireEvent.click(within(basic).getByRole("button",{name:"添加字段"}));
+  fireEvent.change(within(basic).getByLabelText("字段名称"),{target:{value:"邮箱"}});
+  fireEvent.change(within(basic).getByLabelText("字段内容"),{target:{value:"different@example.test"}});
+  fireEvent.click(within(basic).getByRole("button",{name:"确认添加字段"}));
+  expect(within(basic).getByRole("alert")).toHaveTextContent("已有邮箱字段");
+  expect(within(basic).getByLabelText("字段内容")).toHaveValue("different@example.test");
+  expect(within(basic).getByLabelText("email")).toHaveValue("synthetic@example.test");
 });
 
 it('reorders modules and lets the user split a project at a paragraph boundary', async () => {

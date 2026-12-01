@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { projectConfirmedResumeV3, RESUME_MODULE_MAPPING } from "../../../../../../packages/contracts/src/resume-draft";
-import type { ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2, ResumeModuleKind } from "../../../../../../packages/contracts/src/resume-draft";
+import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2, ResumeModuleKind } from "../../../../../../packages/contracts/src/resume-draft";
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
 import { supportsHighlights } from "../../../../../../packages/contracts/src/presentation-highlights.mjs";
 import { resumeApi, type PendingResumeImage, type ResumeCandidate } from "../../../lib/resumeApi";
@@ -12,6 +12,7 @@ import { AgentChrome } from "../../../components/AgentChrome";
 import { ProofButton, ProofCard, StepHeader } from "../../../components/BuilderChrome";
 import { ConfirmDialog, EntryCard, ModuleCard, ModuleChecklist } from "../../../components/AgentEditor";
 import { mergeResumeItems, moveResumeItem, moveResumeSection, splitResumeItem } from "../../../lib/resumeEdit";
+import { applyManualFact } from "../../../lib/resumeFacts";
 
 const labels: Record<ResumeModuleKind, string> = {
   basicInfo: "基本信息", jobIntent: "求职意向", selfEvaluation: "自我评价", education: "教育背景",
@@ -213,6 +214,15 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const updateItem = (kind: ResumeModuleKind, itemId: string, change: (item: ResumeDraftItemV2) => ResumeDraftItemV2) =>
     updateSection(kind, (section) => ({ items: section.items.map((item) =>
       item.itemId === itemId ? change(item) : item) }));
+
+  const applyFact = (kind: ResumeModuleKind, itemId: string, fact: DraftFact): string | undefined => {
+    const section = draftRef.current?.sections.find(section => section.kind === kind);
+    if (!section) return "草稿未就绪，请稍后重试。";
+    try {
+      const updated = applyManualFact(section, itemId, fact);
+      updateSection(kind, () => updated);
+    } catch (cause) { return cause instanceof Error ? cause.message : "添加字段失败，请重试。"; }
+  };
 
   const patchItem = (kind: ResumeModuleKind, itemId: string, patch: Partial<ResumeDraftItemV2>) => {
     const previous=draftRef.current?.sections.find(section=>section.kind===kind)?.items.find(item=>item.itemId===itemId)?.supplements;
@@ -586,12 +596,12 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 editedFields:[...new Set([...(current.editedFields ?? []),`fact:${factKey}`])],
                 facts: current.facts.map((fact) => fact.key === factKey ? { ...fact, value } : fact) }))}
               onIncludeFact={(factKey, included) => includeFact(section.kind, item.itemId, factKey, included)}
-              onAddFact={() => {const key=`custom-${crypto.randomUUID()}`;updateItem(section.kind, item.itemId, (current) => ({ ...current,
-                editedFields:[...new Set([...(current.editedFields ?? []),`fact:${key}`])], facts: [...current.facts, {
-                key, label: "新字段", value: "", included: false }] }));}}
-              onPatchFactLabel={(factKey, nextLabel) => updateItem(section.kind, item.itemId, (current) => ({ ...current,
-                editedFields:[...new Set([...(current.editedFields ?? []),`fact:${factKey}`])],
-                facts: current.facts.map((fact) => fact.key === factKey ? { ...fact, label: nextLabel } : fact) }))}
+              onAddFact={(label, value) => applyFact(section.kind, item.itemId,
+                {key:`custom-${crypto.randomUUID()}`,label,value,included:false})}
+              onPatchFactLabel={(factKey, label) => {
+                const fact = item.facts.find(fact => fact.key === factKey);
+                return fact ? applyFact(section.kind,item.itemId,{...fact,label}) : "字段不存在，请刷新草稿。";
+              }}
               onUploadImage={(file) => { void uploadSupplementImage(section.kind, item.itemId, file); }}
               onRemoveImage={(imageId)=>{immediateSaveRef.current=true;updateItem(section.kind,item.itemId,current=>({...current,
                 editedFields:[...new Set([...(current.editedFields ?? []),'supplements'])],
