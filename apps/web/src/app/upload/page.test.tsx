@@ -6,7 +6,7 @@ import { resumeApi } from "../../lib/resumeApi";
 import { preflightPdf } from "../../lib/pdfPreflight";
 
 vi.mock("../../lib/resumeApi", () => ({ resumeApi: {
-  upload: vi.fn(), parse: vi.fn(), status: vi.fn(), cancel: vi.fn()
+  upload: vi.fn(), parse: vi.fn(), status: vi.fn(), cancel: vi.fn(), config: vi.fn()
 } }));
 // 预检依赖 pdf.js worker，jsdom 下整体 mock；默认当作 2 页可读 PDF
 vi.mock("../../lib/pdfPreflight", () => ({ preflightPdf: vi.fn() }));
@@ -30,6 +30,9 @@ beforeEach(() => {
   vi.mocked(resumeApi.cancel).mockReset();
   // 组件对 cancel 的返回值直接 .catch：reset 后不补默认返回，任何触发取消 / 回到空态的用例都会以 TypeError 失败
   vi.mocked(resumeApi.cancel).mockResolvedValue({ status: "CANCELLED" });
+  vi.mocked(resumeApi.config).mockReset();
+  // 供应商名单来自 /api/config；默认按三家齐全返回，与旧写死文案等价
+  vi.mocked(resumeApi.config).mockResolvedValue({ textProviders: ["OpenAI", "智谱", "硅基流动"] });
   vi.mocked(preflightPdf).mockReset();
   vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
   // jsdom 未实现导航；用 spy 捕获跳转调用
@@ -71,8 +74,8 @@ it("discloses retention and OpenAI before uploading, then queues Agent parse", a
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
   const view = render(<ResumeUpload />);
-  // 披露行可见供应商；期限在规则卡（规则卡里也含 30 天，披露细节默认折叠，故用供应商句定位披露行）
-  expect(screen.getByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeInTheDocument();
+  // 披露行可见供应商（名单异步来自 /api/config）；期限在规则卡（规则卡里也含 30 天，披露细节默认折叠，故用供应商句定位披露行）
+  expect(await screen.findByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeInTheDocument();
   expect(screen.getByText(/模型供应商/)).toBeInTheDocument();
   expect(screen.queryByText(/本机 OCR 只在你主动选择后处理无文字页/)).not.toBeInTheDocument();
   expect(screen.getByText("仅 PDF · 单次 1 个文件")).toBeInTheDocument();
@@ -155,7 +158,7 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
   view.unmount();
 });
 
-it("lists five upload rules and folds the data details behind an inline link", () => {
+it("lists five upload rules and folds the data details behind an inline link", async () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传规则" });
   expect(within(rules).getAllByRole("listitem")).toHaveLength(5);
@@ -165,7 +168,7 @@ it("lists five upload rules and folds the data details behind an inline link", (
   expect(within(rules).getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeVisible();
   expect(within(rules).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
   // 披露行：供应商可见；期限在规则卡；细节默认折叠
-  expect(screen.getByText(/整理所需文字将由配置的模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeVisible();
+  expect(await screen.findByText(/整理所需文字将由配置的模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).toBeVisible();
   const privacy = screen.getByText("查看数据与保留说明").closest("details")!;
   expect(privacy).not.toHaveAttribute("open");
   expect(within(privacy).queryByText("供应商只接收逐条格式化的必要文字")).not.toBeVisible();
@@ -669,7 +672,7 @@ it("places the data notice below the drop zone and hides it once parsing starts"
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
   const view = render(<ResumeUpload />);
   const zone = document.querySelector(".proof-upload-card")!;
-  const notice = screen.getByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/).closest(".proof-privacy")!;
+  const notice = (await screen.findByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/)).closest(".proof-privacy")!;
   expect(zone.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   choosePdf("synthetic.pdf");
   await screen.findByText(/✓ 页数/);
@@ -737,6 +740,25 @@ it("uses a small solid button and a square icon button in the file chip", async 
   expect(screen.getByRole("button", { name: "重新选择" })).toHaveClass("proof-button--sm");
   expect(screen.getByRole("button", { name: "移除文件" })).toHaveClass("proof-icon-button");
   expect(screen.getByRole("button", { name: "再看看别的文件" })).not.toHaveClass("proof-button--quiet");
+  view.unmount();
+});
+
+// 供应商名单不再写死：按 .env.agent 配置经 /api/config 回显，换供应商后披露跟着变
+it("reads the disclosed text providers from /api/config instead of hard-coding them", async () => {
+  vi.mocked(resumeApi.config).mockResolvedValue({ textProviders: ["智谱"] });
+  const view = render(<ResumeUpload />);
+  expect(await screen.findByText(/模型供应商处理（智谱）/)).toBeInTheDocument();
+  expect(screen.queryByText(/OpenAI/)).toBeNull();
+  view.unmount();
+});
+
+// 接口不可用时披露不能整行消失：退回不带名单的通用句，用户仍能在上传前看到「交给模型供应商」这一事实
+it("keeps a provider-less disclosure when /api/config fails", async () => {
+  vi.mocked(resumeApi.config).mockRejectedValue(new Error("boom"));
+  const view = render(<ResumeUpload />);
+  await waitFor(() => expect(resumeApi.config).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText(/由配置的模型供应商处理，/)).toBeInTheDocument();
+  expect(screen.queryByText(/（OpenAI|（智谱|（硅基流动/)).toBeNull();
   view.unmount();
 });
 

@@ -33,6 +33,9 @@ services:
       DATABASE_SCHEMA: public
       AVATAR_ASSET_ROOT: /app/data/avatar-assets
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?set AGENT_SERVICE_TOKEN in .env}
+      # 上传前披露回显的文本模型供应商名单（非密钥）：从根 .env 插值，须与 .env.agent 同名变量一致；密钥仍只在 agent 容器
+      RESUME_TEXT_PROVIDER: ${RESUME_TEXT_PROVIDER:-openai}
+      RESUME_TEXT_FALLBACKS: ${RESUME_TEXT_FALLBACKS:-}
     ports:
       - "127.0.0.1:8787:8787"
     volumes:

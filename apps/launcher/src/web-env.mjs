@@ -21,3 +21,15 @@ export function sanitizeWebEnv(env) {
   for (const key of Object.keys(next)) if (key.startsWith("POSTGRES_")) delete next[key];
   return next;
 }
+
+// 允许从 .env.agent 反向透传给 web 子进程的键：只有文本模型的供应商名单（非密钥），
+// 上传页披露行靠 /api/config 回显「OpenAI / 智谱」；密钥与模型名仍留在 WEB_EXCLUDED_KEYS。
+const WEB_SHARED_AGENT_KEYS = ['RESUME_TEXT_PROVIDER', 'RESUME_TEXT_FALLBACKS'];
+
+// 把 .env.agent 中已声明的共享键复制进 webEnv（文件值优先）；未声明的键不写入。
+export function shareAgentConfigWithWeb(webEnv, agentFile) {
+  for (const key of WEB_SHARED_AGENT_KEYS) {
+    if (agentFile[key] !== undefined) webEnv[key] = agentFile[key];
+  }
+  return webEnv;
+}

@@ -14,6 +14,7 @@ import { pixelFontGlyphs } from "../lib/pixelFontLabels.mjs";
 import { handleGenerationRoutes } from "./routes/generations.mjs";
 import { handleInternalAgentRoutes, validateAgentToken } from "./routes/internal-agent.mjs";
 import { createGitHubPagesService } from "./github-pages.mjs";
+import { textProviderLabels } from "./text-providers.mjs";
 
 function resolveRepoRoot() {
   const cwd = process.cwd();
@@ -84,7 +85,7 @@ function parseRoute(path) {
 }
 
 export function createRequestHandler({ db, service, generationService = null, resumeRepository = null, portraitEnabled = true, agentToken = null,
-  agentStyleLoader, paymentConfig, priceFen, configurationError = null,
+  agentStyleLoader, paymentConfig, priceFen, configurationError = null, textProviders = textProviderLabels(),
   secret = loadSessionSecret(), htmlBuilder = buildStaticHtml, pixelFont = createPixelFontService(),
   githubConfig = null, githubFetch, githubNow, registerCleanup, queueNotifications }) {
   const configuredAgentToken = validateAgentToken(agentToken);
@@ -141,6 +142,10 @@ export function createRequestHandler({ db, service, generationService = null, re
           res.setHeader("set-cookie", `${COOKIE}=${id}.${signature(secret, id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}${secure ? "; Secure" : ""}`);
         }
         sendJson(res, 200, { csrfToken: signature(secret, `csrf:${id}`) }); return;
+      }
+      // 上传前披露用的文本模型供应商名单：公开 GET，无会话要求，与 /api/offer 同为配置回显
+      if (req.method === "GET" && url.pathname === "/api/config") {
+        sendJson(res, 200, { textProviders }); return;
       }
       if (req.method === "GET" && url.pathname === "/api/offer") {
         sendJson(res, 200, { configured: Boolean(paymentConfig), mode: paymentConfig?.mode ?? null,

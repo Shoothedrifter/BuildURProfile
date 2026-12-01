@@ -23,6 +23,8 @@
 
 支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。Agent 简历解析需在根 `.env.agent` 配置 `RESUME_TEXT_PROVIDER`、`RESUME_TEXT_MODEL`，以及对应的 `OPENAI_API_KEY` 或 `ZAI_API_KEY`；缺少时解析任务返回 `PARSE_FAILED`。GLM Key 不能放在 `OPENAI_API_KEY` 下冒充 OpenAI Key。
 
+上传页在上传前披露文字将交给哪些模型供应商，名单由公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显（只输出供应商名，不含模型名与密钥）。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则披露名单会与实际处理简历的供应商不符；两项都缺省时披露为 `OpenAI`，与 Agent 的默认供应商一致。
+
 ## 本机开发
 
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
@@ -56,7 +58,7 @@ docker compose -f compose.agent.yml up --build
 
 在服务器上安装 Docker Engine 与 Compose 插件，将仓库部署文件复制到服务器；不复制开发环境的 `.env`、沙箱凭据或 `data/`。使用下列样例分别准备仓库根目录 `.env`、`.env.api` 和 `.env.agent`；已有文件逐项合并，不覆盖。限制这些文件的读取权限，例如 `chmod 600 .env .env.api .env.agent`。
 
-- `.env`：从 `deploy/.env.compose.example` 设置独立随机 `AGENT_SERVICE_TOKEN` 和三项 PostgreSQL 密码。
+- `.env`：从 `deploy/.env.compose.example` 设置独立随机 `AGENT_SERVICE_TOKEN` 和三项 PostgreSQL 密码；并把与 `.env.agent` 一致的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 抄入根 `.env`，供上传披露回显。
 - `.env.api`：从 `apps/launcher/.env.example` 配置 `PAYMENT_ENV=production`、生产售价、生产应用和商户参数，`PUBLIC_BASE_URL=https://域名`，`ALIPAY_NOTIFY_URL=https://域名/api/payment/notify`。私钥由部署者自行安全注入，不能提交或发送到聊天。
 - `.env.agent`：从 `apps/agent/.env.example` 设置所需供应商参数；无肖像作品仍需要运行 Agent。
 
@@ -81,7 +83,7 @@ Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上�
 
 完整运行需要两个服务：Next.js 先执行 `npm run build`，再以进程环境启动 `npm start`（监听 `SERVER_PORT`，默认 8787）；Python 安装锁定依赖后，以其虚拟环境执行 `python -m buildurprofile_agent.server`。两者注入相同服务令牌，Python 的 `AGENT_API_URL` 指向可访问的 Next.js 私有地址。
 
-Python 环境包括 `AGENT_SERVICE_TOKEN`、`AGENT_API_URL`、`AGENT_CHECKPOINT_DATABASE_URL`、可选 `AGENT_CHECKPOINT_SCHEMA`，以及所选供应商配置；可设置 `AGENT_HOST`、`AGENT_PORT`。Next.js 服务端独立配置服务绑定、数据库、资产目录和支付。部署平台负责环境注入，不依赖模块目录中隐式加载的环境文件。
+Python 环境包括 `AGENT_SERVICE_TOKEN`、`AGENT_API_URL`、`AGENT_CHECKPOINT_DATABASE_URL`、可选 `AGENT_CHECKPOINT_SCHEMA`，以及所选供应商配置；可设置 `AGENT_HOST`、`AGENT_PORT`。Next.js 服务端独立配置服务绑定、数据库、资产目录和支付，并注入与 Agent 一致的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 供上传披露回显。部署平台负责环境注入，不依赖模块目录中隐式加载的环境文件。
 
 从旧版升级成果展示合同，先更新 Agent Worker 再更新 Web。新建 PDF 或 OCR 解析任务及包含成果字段的生成任务会等待新版 Worker。两端启动完成后再验收完整生成链路。
 

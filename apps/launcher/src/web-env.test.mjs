@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeWebEnv } from './web-env.mjs';
+import { sanitizeWebEnv, shareAgentConfigWithWeb } from './web-env.mjs';
 
 // 模拟操作者按 AGENTS.md 允许的「注入进程环境」方式（shell 导出或根 .env）
 // 提供的全部 Agent 专用变量，以及 web 进程正常需要的变量。
@@ -60,4 +60,25 @@ test('sanitizeWebEnv 保留清洗清单之外的变量且不修改入参', () =>
     Object.keys(sampleEnv).sort(),
     'sanitizeWebEnv 不应修改传入的 env 对象'
   );
+});
+
+test('shareAgentConfigWithWeb 只把 RESUME_TEXT_PROVIDER / RESUME_TEXT_FALLBACKS 从 .env.agent 透传给 web 子进程', () => {
+  const webEnv = {};
+  shareAgentConfigWithWeb(webEnv, {
+    RESUME_TEXT_PROVIDER: 'zai',
+    RESUME_TEXT_FALLBACKS: 'openai:deepseek-v4,zai:glm-5.3',
+    RESUME_TEXT_MODEL: 'glm-5.3',
+    ZAI_API_KEY: 'zai-1'
+  });
+  // 供应商名单不是密钥：上传页披露行要靠它显示「OpenAI / 智谱」；密钥与模型名仍只进 Agent 进程
+  assert.equal(webEnv.RESUME_TEXT_PROVIDER, 'zai');
+  assert.equal(webEnv.RESUME_TEXT_FALLBACKS, 'openai:deepseek-v4,zai:glm-5.3');
+  assert.equal(webEnv.RESUME_TEXT_MODEL, undefined);
+  assert.equal(webEnv.ZAI_API_KEY, undefined);
+});
+
+test('shareAgentConfigWithWeb 对 .env.agent 未声明的键不写入 web 子进程', () => {
+  const webEnv = { PATH: '/usr/bin' };
+  shareAgentConfigWithWeb(webEnv, {});
+  assert.deepEqual(webEnv, { PATH: '/usr/bin' });
 });

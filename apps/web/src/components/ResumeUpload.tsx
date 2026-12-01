@@ -77,6 +77,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   // 记录最近一次失败的 errorCode，用于附带操作提示
   const [errorCode, setErrorCode] = useState("");
   const [ocrAvailable, setOcrAvailable] = useState(false);
+  // 上传前披露的供应商名单：null = 尚未拿到 / 接口不可用，披露行退回不带名单的通用句
+  const [providers, setProviders] = useState<string[] | null>(null);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
   const [check, setCheck] = useState<Check>({ status: "idle" });
   // 拖拽高亮：用计数器而非布尔值，避免拖入子元素时 dragleave 误触发导致闪烁
@@ -290,6 +292,14 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   }, [parsing]);
   // 通知页面外壳（步骤条）当前是否处于解析中
   useEffect(() => { onParsingChange?.(parsing); }, [parsing, onParsingChange]);
+  // 供应商名单来自 /api/config（服务端按 .env.agent 回显），不再写死；拿不到就保持无名单的通用句，不阻塞上传
+  useEffect(() => {
+    let alive = true;
+    resumeApi.config().then(
+      (config) => { if (alive) setProviders(config.textProviders); },
+      () => { /* 接口不可用：披露行照常显示，只是不带名单 */ });
+    return () => { alive = false; };
+  }, []);
 
   // 首行：有文件时带体积；刷新恢复的解析没有文件信息，不伪造体积
   const sizePart = file ? `${(file.size / 1_048_576).toFixed(1)}MB · ` : "";
@@ -361,7 +371,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
           {/* 上传前披露跟在拖拽框 / chip 之后（upload.html .privacy）：供应商在行内可见，「查看数据与保留说明」内联折叠细节；
               保留期限同时写在右侧规则卡。解析中已上传，不再显示 */}
           {!parsing && <div className="proof-privacy">
-            <span aria-hidden="true">🔒</span> 整理所需文字将由配置的模型供应商处理（OpenAI / 智谱 / 硅基流动），
+            <span aria-hidden="true">🔒</span> 整理所需文字将由配置的模型供应商处理{providers?.length ? `（${providers.join(" / ")}）` : ""}，
             <details>
               <summary>查看数据与保留说明</summary>
               <ul>
