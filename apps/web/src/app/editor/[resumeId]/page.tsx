@@ -54,10 +54,15 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 读取失败后原地重试：递增让 read effect 重跑
+  const [reloadKey, setReloadKey] = useState(0);
   const [savedAt, setSavedAt] = useState("");
   const [saveStatus,setSaveStatus]=useState<'saved'|'dirty'|'saving'|'offline'|'conflict'|'invalid'>('saved');
   const [saveFeedback, setSaveFeedback] = useState('');
-  const [imagesOpen, setImagesOpen] = useState(false);
+  // 原文面板页签与跳页：图片材料不自动展开，由用户点页签触发刷新；跳页记录当前定位的条目用于高亮
+  const [sourceTab, setSourceTab] = useState<"pdf" | "images">("pdf");
+  const [sourcePage, setSourcePage] = useState<number | null>(null);
+  const [activeSourceItem, setActiveSourceItem] = useState<string | null>(null);
   const [imagesLoading, setImagesLoading] = useState(false);
   const [imagesError, setImagesError] = useState('');
   const [candidateMode,setCandidateMode]=useState<'overwrite'|'fillEmpty'>('fillEmpty');
@@ -148,9 +153,10 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         .catch(()=>{}).finally(()=>{if(active)setLocalReady(true);});
       else setLocalReady(true);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "草稿读取失败。"); });
+    // 孤立图片只更新页签计数，不自动切到图片材料页签
     void resumeApi.pendingImages(resumeId).then(result => {
-      if (active) { setPendingImages(result.images); if (result.images.length) setImagesOpen(true); }
-    }).catch(() => { /* 可以通过管理入口重试；不影响现有草稿。 */ });
+      if (active) setPendingImages(result.images);
+    }).catch(() => { /* 可以通过图片材料页签重试；不影响现有草稿。 */ });
     // 原文对照是辅助信息：拉取失败时静默降级为不显示，不阻塞编辑
     void resumeApi.blocks(resumeId).then((result) => {
       if (!active) return;
@@ -158,7 +164,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         [blockId, { blockId, page, text }])));
     }).catch(() => { /* 原文对照不可用即隐藏 */ });
     return () => { active = false; };
-  }, [resumeId]);
+  }, [resumeId, reloadKey]);
 
   useEffect(()=>{
     if(!draft||!resumeId||!baseDraftRef.current)return;
@@ -407,8 +413,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     }catch(cause){setError(cause instanceof Error?cause.message:'取消候选失败。');}
   };
 
+  // 每次点击「图片材料」页签都重新拉取，再次点击即重试
   const refreshPendingImages = async () => {
-    setImagesOpen(true);
     setImagesLoading(true);
     setImagesError("");
     try { setPendingImages((await resumeApi.pendingImages(resumeId)).images); }
@@ -483,7 +489,11 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       <ProofCard className="proof-error-card">
         <h1>简历不存在或已过期</h1>
         <p>{error}</p>
-        <ProofButton onClick={() => window.location.assign("/upload")}>返回上传</ProofButton>
+        <div className="proof-actions" style={{ marginTop: 16 }}>
+          {/* 网络抖动等临时错误可原地重读；真正过期时重试只会再次失败 */}
+          <ProofButton onClick={() => { setError(""); setReloadKey((key) => key + 1); }}>重试</ProofButton>
+          <ProofButton onClick={() => window.location.assign("/upload")}>返回上传</ProofButton>
+        </div>
       </ProofCard>
     </section>
   </AgentChrome>;
@@ -497,7 +507,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       <div className="proof-status-row">
         <p role="status">{saveStatus==='saving'?'正在保存…':saveStatus==='dirty'?'待自动保存':saveStatus==='offline'?'保存失败：修改保存在本机，可重试':saveStatus==='invalid'?'链接地址无效，请修改后保存':saveStatus==='conflict'?'其他页面已更新：本机修改已保留':saveFeedback || (savedAt ? `已保存 ${savedAt}` : draft ? "草稿已保存" : "正在读取草稿…")}
           {pendingSections > 0 ? ` · 待确认 ${pendingSections} 个模块` : ""}</p>
-        <ProofButton disabled={busy || !draft || imagesLoading} aria-expanded={imagesOpen} aria-controls="pending-resume-images" onClick={() => void refreshPendingImages()}>管理未保存图片</ProofButton>
         <ProofButton disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
         <ProofButton disabled={busy || !draft || !!candidateTaskId} onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
         {ocrAvailable&&<ProofButton disabled={busy || !draft || !!candidateTaskId}
@@ -530,34 +539,16 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <ProofButton onClick={downloadLocalDelta}>下载差异</ProofButton>
         <ProofButton onClick={()=>{if(cacheScopeRef.current)void removeLocalDelta(cacheScopeRef.current,resumeId).catch(()=>{});setRecoverableDelta(null);}}>丢弃本机副本</ProofButton>
       </section>}
-      {draft && imagesOpen && <section id="pending-resume-images" className="proof-card" aria-label="未保存图片">
-        <h2>未保存图片</h2>
-        <ProofButton variant="quiet" onClick={() => setImagesOpen(false)}>关闭未保存图片</ProofButton>
-        {imagesLoading && <p role="status">正在读取未保存图片…</p>}
-        {imagesError && <p role="alert">{imagesError}</p>}
-        {!imagesLoading && !imagesError && recoverableImages.length === 0 && <p>暂无未保存图片。</p>}
-        {recoverableImages.length > 0 && <>
-        <p>这些上传尚未进入已保存草稿，仍会占用图片额度。可恢复到条目或删除；请保留其他编辑页面仍在使用的图片。</p>
-        <div className="resume-image-grid">{recoverableImages.map((image, index) => {
-          const preferred = recoveryTargets[image.imageId] ?? image.itemId;
-          const targetId = draft.sections.some(section => section.items.some(item => item.itemId === preferred)) ? preferred! : "";
-          return <article key={image.imageId}>
-            <img src={resumeApi.imageUrl(resumeId, image.imageId)} alt={`未保存图片 ${index + 1}`} />
-            <label className="proof-field"><span>恢复到条目 {index + 1}</span>
-              <select value={targetId} onChange={event => setRecoveryTargets(previous => ({...previous, [image.imageId]:event.target.value}))}>
-                <option value="">请选择条目</option>
-                {draft.sections.flatMap(section => section.items.map((item, itemIndex) => <option key={item.itemId} value={item.itemId}>{labels[section.kind]} · {item.title || `条目 ${itemIndex + 1}`}</option>))}
-              </select>
-            </label>
-            <ProofButton disabled={!targetId} onClick={() => recoverImage(image.imageId, targetId)}>恢复图片 {index + 1}</ProofButton>
-            <ProofButton onClick={() => void discardPendingImage(image.imageId)}>删除未保存图片 {index + 1}</ProofButton>
-          </article>;
-        })}</div>
-        </>}
-      </section>}
+      {/* 读取中：三栏骨架占位（清单 / 条目卡 / 原文面板），不含任何可操作元素 */}
+      {!draft && <div className="proof-confirm-layout proof-confirm-skeleton" aria-busy="true" aria-label="正在读取草稿">
+        <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <span key={index} className="proof-skeleton-line" />)}</div>
+        <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card" />)}</div>
+        <div aria-hidden="true" className="proof-skeleton-card proof-skeleton-card--pdf" />
+      </div>}
       {draft && <div className="proof-confirm-layout">
         <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
-          label: labels[section.kind], pending: section.items.some((item) => item.needsReview) }))}
+          label: labels[section.kind], pending: section.items.some((item) => item.needsReview),
+          pendingCount: section.items.filter((item) => item.needsReview).length }))}
           activeKind={expandedKind} onSelect={selectModule} />
         <div className="proof-editor-column">
           {[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => <ModuleCard key={section.kind} kind={section.kind}
@@ -600,23 +591,64 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 ? () => {setMergeChoice('combine');setDialog({kind:'mergeItem',sectionKind:section.kind,itemId:item.itemId,
                     nextId:[...section.items].sort((a,b)=>a.order-b.order)[index+1].itemId});} : undefined}
               onRequestRemove={() => setDialog({ kind: "removeItem", sectionKind: section.kind, itemId: item.itemId })}
-              onMoveTo={(to) => moveItem(section.kind, item.itemId, to)} />)}
+              onMoveTo={(to) => moveItem(section.kind, item.itemId, to)}
+              onLocateSource={(page) => { setSourcePage(page); setSourceTab("pdf"); setActiveSourceItem(item.itemId); }}
+              active={activeSourceItem === item.itemId} />)}
           </ModuleCard>)}
         </div>
-        <aside className="proof-pdf-panel" aria-label="原 PDF 预览">
-          <h2>原 PDF</h2>
-          <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId)} />
+        {/* ⑦ 原文面板：页签切换同一块面板的内容；图片区跟随面板在窄屏沉底，data-tab 供 CSS 在图片页签下解除粘性 */}
+        <aside className="proof-pdf-panel" aria-label="原 PDF 预览" data-tab={sourceTab}>
+          <div className="proof-source-tabs" role="tablist" aria-label="原文对照">
+            <button type="button" role="tab" id="source-tab-pdf" aria-selected={sourceTab === "pdf"} aria-controls="source-panel-pdf" onClick={() => setSourceTab("pdf")}>PDF 原文</button>
+            <button type="button" role="tab" id="source-tab-images" aria-selected={sourceTab === "images"} aria-controls="source-panel-images" onClick={() => { setSourceTab("images"); void refreshPendingImages(); }}>图片材料{recoverableImages.length ? ` (${recoverableImages.length})` : ""}</button>
+          </div>
+          {/* iframe 只隐藏不卸载：切回 PDF 时不重新加载、保留阅读位置 */}
+          <div role="tabpanel" id="source-panel-pdf" aria-labelledby="source-tab-pdf" hidden={sourceTab !== "pdf"}>
+            <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId) + (sourcePage ? `#page=${sourcePage}` : "")} />
+          </div>
+          {sourceTab === "images" && <section id="source-panel-images" className="proof-card" aria-label="未保存图片">
+            <h2>未保存图片</h2>
+            {imagesLoading && <p role="status">正在读取未保存图片…</p>}
+            {imagesError && <p role="alert">{imagesError}</p>}
+            {!imagesLoading && !imagesError && recoverableImages.length === 0 && <p>暂无未保存图片。</p>}
+            {recoverableImages.length > 0 && <>
+            <p>这些上传尚未进入已保存草稿，仍会占用图片额度。可恢复到条目或删除；请保留其他编辑页面仍在使用的图片。</p>
+            <div className="resume-image-grid">{recoverableImages.map((image, index) => {
+              const preferred = recoveryTargets[image.imageId] ?? image.itemId;
+              const targetId = draft.sections.some(section => section.items.some(item => item.itemId === preferred)) ? preferred! : "";
+              return <article key={image.imageId}>
+                <img src={resumeApi.imageUrl(resumeId, image.imageId)} alt={`未保存图片 ${index + 1}`} />
+                <label className="proof-field"><span>恢复到条目 {index + 1}</span>
+                  <select value={targetId} onChange={event => setRecoveryTargets(previous => ({...previous, [image.imageId]:event.target.value}))}>
+                    <option value="">请选择条目</option>
+                    {draft.sections.flatMap(section => section.items.map((item, itemIndex) => <option key={item.itemId} value={item.itemId}>{labels[section.kind]} · {item.title || `条目 ${itemIndex + 1}`}</option>))}
+                  </select>
+                </label>
+                <ProofButton disabled={!targetId} onClick={() => recoverImage(image.imageId, targetId)}>恢复图片 {index + 1}</ProofButton>
+                <ProofButton onClick={() => void discardPendingImage(image.imageId)}>删除未保存图片 {index + 1}</ProofButton>
+              </article>;
+            })}</div>
+            </>}
+          </section>}
         </aside>
       </div>}
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
         请在基本信息中勾选姓名，以及邮箱或电话，再继续。<a href="#resume-basicInfo">返回基本信息 ↑</a>
       </p>}
-      <div className="proof-actions">
+      {/* ⑨ 底部粘性确认栏：摘要 → 删除 → 主按钮。摘要不加 role=status，状态行已有唯一 status */}
+      <div className="proof-actions proof-confirm-actions">
+        <p className="proof-confirm-summary">
+          {!draft ? "正在读取草稿…"
+            : pendingSections > 0
+              ? <span data-pending="true">还有 {pendingSections} 个模块待确认</span>
+              : <span>✓ {draft.sections.length - pendingSections} / {draft.sections.length} 模块已核对</span>}
+          {savedAt ? ` · 草稿已于 ${savedAt} 自动保存` : ""}
+        </p>
+        <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
+          onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>
         <ProofButton variant="primary" disabled={busy || !draft}
           aria-describedby={draft && (!hasName || !hasContact) ? "resume-confirm-hint" : undefined}
           onClick={() => void save(true)}>确认并选择风格 →</ProofButton>
-        <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
-          onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>
       </div>
     </section>
     <ConfirmDialog open={dialog?.kind === "hideSection"} title="隐藏待核对模块"

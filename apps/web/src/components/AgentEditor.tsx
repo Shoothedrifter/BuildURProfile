@@ -1,26 +1,39 @@
 "use client";
 
 import { useEffect } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
 import type { ItemSupplements, ResumeDraftItem, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
 
-// 左栏模块核对清单：「确认进度 n / 10」+ 每个模块的 ✓/○ 状态，点击展开对应模块
+// 左栏模块核对清单：进度环 + 每个模块的 ✓/待确认条数，点击展开对应模块
 export function ModuleChecklist({ entries, activeKind, onSelect }: {
-  entries: { kind: ResumeModuleKind; label: string; pending: boolean }[];
+  entries: { kind: ResumeModuleKind; label: string; pending: boolean; pendingCount: number }[];
   activeKind: ResumeModuleKind | null;
   onSelect: (kind: ResumeModuleKind) => void;
 }) {
   const done = entries.filter((entry) => !entry.pending).length;
+  const total = entries.length;
+  const pendingModules = total - done;
   return <ProofCard className="proof-module-nav proof-checklist">
-    <h2>确认进度 {done} / {entries.length}</h2>
+    <div className="proof-checklist-head">
+      <span className="proof-progress-ring" role="img" aria-label={`确认进度 ${done} / ${total}`}
+        style={{ "--proof-progress": `${total ? Math.round(done / total * 100) : 0}%` } as CSSProperties}>
+        <i>{done}/{total}</i>
+      </span>
+      <div>
+        <h2>确认进度</h2>
+        <p className="proof-microcopy">{pendingModules ? `还有 ${pendingModules} 个模块待确认` : "全部模块已核对"}</p>
+      </div>
+    </div>
     <nav aria-label="模块核对清单">
       {entries.map((entry) => <button type="button" key={entry.kind}
         className={activeKind === entry.kind ? "is-active" : ""}
         aria-current={activeKind === entry.kind ? "true" : undefined}
         onClick={() => onSelect(entry.kind)}>
-        <span>{entry.pending ? "○" : "✓"}</span> {entry.label}
+        <span className="proof-checklist-mark" data-pending={entry.pending || undefined}
+          data-done={!entry.pending || undefined}>{entry.pending ? entry.pendingCount : "✓"}</span> {entry.label}
+        {entry.pending ? ` · ${entry.pendingCount} 条待确认` : ""}
       </button>)}
     </nav>
   </ProofCard>;
@@ -42,8 +55,10 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   onDrop?: () => void;
   children: ReactNode;
 }) {
-  const pending = section.items.some((item) => item.needsReview);
-  return <section id={`resume-${kind}`} className="proof-card proof-module-card"
+  const pendingCount = section.items.filter((item) => item.needsReview).length;
+  const pending = pendingCount > 0;
+  const badgeState = section.items.length === 0 ? "empty" : pending ? "wait" : "ok";
+  return <section id={`resume-${kind}`} className="proof-card proof-module-card" data-pending={pending || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-module-head">
       <span draggable aria-label="拖动模块" role="button" tabIndex={0}
@@ -54,8 +69,8 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
       <h2>{label}</h2>
       <ProofButton variant="quiet" onClick={onMoveUp} aria-label="模块上移">↑</ProofButton>
       <ProofButton variant="quiet" onClick={onMoveDown} aria-label="模块下移">↓</ProofButton>
-      <span className="proof-module-badge" data-pending={pending || undefined}>
-        {section.items.length === 0 ? "空" : pending ? "待确认" : `已识别 ${section.items.length} 条`}
+      <span className="proof-module-badge" data-state={badgeState}>
+        {section.items.length === 0 ? "空" : pending ? `待确认 ${pendingCount} 条` : `已识别 ${section.items.length} 条`}
       </span>
       {kind !== "basicInfo" && <label className="proof-module-switch">
           <input type="checkbox" checked={section.visible} aria-label={`显示${label}`}
@@ -84,7 +99,7 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop }: {
+  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active }: {
   kind: ResumeModuleKind;
   label: string;
   item: ResumeDraftItem;
@@ -110,13 +125,19 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onMerge?: () => void;
   onDragStart?: () => void;
   onDrop?: () => void;
+  onLocateSource?: (page: number) => void;
+  active?: boolean;
 }) {
   const lowConfidence = item.confidence < 0.7 || item.segmentationConfidence < 0.7;
+  // 三态徽标：待确认 / 已核对（低置信度但用户点过）/ 已识别（高置信度自动通过）；
+  // 隐藏模块与用户新建的条目不显示——隐藏会批量清掉 needsReview，低置信度条目不该因此显绿
+  const state = !visible || item.origin !== "agent" ? null : item.needsReview ? "wait" : lowConfidence ? "ok" : "auto";
   const customFacts = item.facts.filter((fact) => fact.key.startsWith("custom-"));
   const supplements = item.supplements ?? { text: "", links: [], images: [] };
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
-  return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`}
+  return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`} data-state={state ?? undefined}
+    data-active={active || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
       <div className="proof-entry-tools">
@@ -131,13 +152,18 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         {onMerge && <ProofButton variant="quiet" onClick={onMerge}>与下一条合并</ProofButton>}
         <ProofButton variant="quiet" onClick={onRequestRemove}>删除条目</ProofButton>
       </div>
+      {state && <span className="proof-entry-badge" data-state={state}>
+        {state === "wait" ? "待确认" : state === "ok" ? "已核对" : "已识别"}</span>}
     </div>
     {lowConfidence && <p className="proof-entry-warn">⚠ AI 识别置信度较低，请确认内容与分类
       （分类 {Math.round(item.confidence * 100)}% · 拆条 {Math.round(item.segmentationConfidence * 100)}%）</p>}
     {!lowConfidence && item.needsReview && <p className="proof-entry-warn">请核对条目的内容与分类。</p>}
     {item.needsReview && <ProofButton onClick={() => onPatchItem({ needsReview: false })}>已核对</ProofButton>}
     {!!sourceExcerpt?.length && <div className="proof-entry-source">
-      <p className="proof-entry-source-head">原文对照（PDF 摘录）</p>
+      {/* 可跳页时标题变成按钮：点击让右栏 PDF 跳到首个摘录块所在页，并用左侧橙线标出当前条目 */}
+      {onLocateSource
+        ? <button type="button" className="proof-entry-source-head" onClick={() => onLocateSource(sourceExcerpt[0].page)}>原文对照（PDF 摘录）</button>
+        : <p className="proof-entry-source-head">原文对照（PDF 摘录）</p>}
       {sourceExcerpt.map((block, blockIndex) => <p key={block.blockId} className="proof-entry-source-text">
         {/* 相邻摘录同页时页码只标一次，避免逐行重复 */}
         {(blockIndex === 0 || sourceExcerpt[blockIndex - 1].page !== block.page) &&
