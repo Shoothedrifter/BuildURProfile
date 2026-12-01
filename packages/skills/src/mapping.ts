@@ -77,16 +77,15 @@ export function styleToConfig(vector: StyleVector, jobRole: JobRole): DesignConf
   };
 }
 
-const templateVectors: Record<TemplateId, StyleVector> = {
+const templateVectors: Partial<Record<TemplateId, StyleVector>> = {
   "cyber-creator-v1": { E: 1, K: 0.75, P: 0.75, S: 0.75, PChoice: "cool" },
   "pixel-world-v1": { E: 0.75, K: 0.25, P: 0.75, S: 0.75, PChoice: "cool" },
   "warm-v1": { E: 0.75, K: 0.5, P: 0.5, S: 0.5, PChoice: "warm" },
-  "warm-macaron-v1": { E: 0.75, K: 0.5, P: 0.5, S: 0.5, PChoice: "warm" },
-  "minimal-v1": { E: 0.25, K: 0.25, P: 0.25, S: 0.75, PChoice: "neutral" },
-  "bold-v1": { E: 1, K: 1, P: 1, S: 0.5, PChoice: "vivid" }
+  "warm-macaron-v1": { E: 0.75, K: 0.5, P: 0.5, S: 0.5, PChoice: "warm" }
 };
 
 export function templateToConfig(templateId: TemplateId, jobRole: JobRole): Omit<DesignConfigV4, "content"> & { content: DesignConfig["content"] } {
-  if (!Object.hasOwn(templateVectors, templateId)) throw new Error("Unknown template");
-  return { ...styleToConfig(templateVectors[templateId], jobRole), templateId };
+  const vector = templateVectors[templateId];
+  if (!vector) throw new Error("Unknown template");
+  return { ...styleToConfig(vector, jobRole), templateId };
 }

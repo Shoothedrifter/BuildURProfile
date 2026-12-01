@@ -43,3 +43,10 @@ test("generation-brief V4 schema 枚举新模板但不感知 heroPhoto", () => {
   assert.ok(briefSchema.properties.templateId.enum.includes("warm-v1"));
   assert.equal("heroPhoto" in briefSchema.properties, false);
 });
+
+test("retired minimal-v1 and bold-v1 templates no longer map", () => {
+  for (const id of ["minimal-v1", "bold-v1"]) {
+    assert.throws(() => templateToConfig(id, "ui-ux-designer"), /Unknown template/);
+    assert.equal(designConfigV4Schema.properties.templateId.enum.includes(id), false);
+  }
+});

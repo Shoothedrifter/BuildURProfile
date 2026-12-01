@@ -475,12 +475,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   box-shadow: 2px 2px 0 var(--proof-line);
   transition: transform .12s;
 }
-/* 五套配色按 style.html：赛博深紫渐变、像素棋盘格、马卡龙三色渐变、简约米白、大胆淡蓝 */
+/* 三套配色按 style.html：赛博深紫渐变、像素棋盘格、马卡龙三色渐变 */
 .proof-style-options button[data-preset="cyber"] { background: linear-gradient(135deg, #1d1436, #3b1f5e); color: #c9b8ff; }
 .proof-style-options button[data-preset="cyber"] > strong { color: #8fe3ff; }
 .proof-style-options button[data-preset="macaron"] { background: linear-gradient(120deg, #ffd9e0, #ffe9d1 55%, #d9f0e2); color: #8a4a5e; }
-.proof-style-options button[data-preset="minimal"] { background: #f4f2ee; color: #333; }
-.proof-style-options button[data-preset="bold"] { background: #dceafd; color: #24417a; }
 .proof-style-options button[data-preset="pixel"] { background: repeating-conic-gradient(#ffe9c9 0 25%, #ffd9a0 0 50%) 0 0 / 16px 16px; color: #7a4a2b; }
 .proof-portfolio-snapshot--pixel { background: #1a2437; color: #fff2d9; }
 .proof-portfolio-snapshot--pixel img { image-rendering: pixelated; }
@@ -601,7 +599,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-style-preview > :is(.macaron-template-preview, .pixel-template-preview, .proof-portfolio-snapshot) { border-radius: 0; }
 /* 舞台默认米白（style.html pv-min），各模板再各自覆盖；换模板时底色渐变 */
 .proof-portfolio-snapshot { min-width: 0; padding: 30px; display: grid; align-content: start; gap: 16px; border-radius: 12px; background: #f6f4f0; color: #17251c; overflow: hidden; transition: background .3s; }
-.proof-portfolio-snapshot--bold { background: #e4eeff; }
 .proof-portfolio-snapshot--cyber { display: block; position: relative; min-height: 420px; background: radial-gradient(circle at 58% 60%, #3c174c, #0c0c0c 64%); color: #fff; }
 .proof-portfolio-snapshot--cyber > span, .proof-portfolio-snapshot--cyber > small { display: block; position: relative; z-index: 2; }
 .proof-portfolio-snapshot.proof-portfolio-snapshot--cyber > strong { display: block; position: relative; z-index: 1; margin-top: 54px; font-family: Kanit, "Arial Narrow", sans-serif; font-size: clamp(48px, 7vw, 94px); line-height: .85; text-transform: uppercase; background: linear-gradient(180deg, #fff 15%, #bdc4d9 68%, #6b6d82); color: transparent; background-clip: text; }
@@ -941,9 +938,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border: 1.5px dashed var(--proof-accent); border-radius: 999px; color: var(--proof-accent);
   font-size: 13px; cursor: pointer; }
 .proof-supplement-upload input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+/* 条目头「+ 图片」只是把焦点送到上面视觉隐藏的 input；用 :focus-within 而非 :focus-visible，
+   鼠标点击触发的程序化 focus() 在 Chrome 不匹配 :focus-visible，入口会点了没反应 */
+.proof-supplement-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
 .proof-supplement-note { margin: 0; font-size: 12px; color: var(--proof-muted); }
 .proof-supplement-image img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
   border: 1px solid #e0d2c8; justify-self: start; align-self: end; }
+/* ↑↓ 紧贴缩略图右侧第二列，说明输入框与「移除图片」顺延到下一行 */
+.proof-supplement-image-tools { display: flex; gap: 4px; grid-column: 2; }
 .proof-fact-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .proof-fact-check { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 14px; font-size: 14px; }
 .proof-entry-move { max-width: 320px; }

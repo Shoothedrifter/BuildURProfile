@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
@@ -101,7 +101,7 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active }: {
+  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active, imageError }: {
   kind: ResumeModuleKind;
   label: string;
   item: ResumeDraftItem;
@@ -118,6 +118,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onPatchFactLabel: (factKey: string, label: string) => string | undefined;
   onUploadImage: (file: File) => void;
   onRemoveImage: (imageId: string) => void;
+  // 该条目最近一次图片校验错误（类型 / 体积 / 数量），就近渲染；缺省即无错误
+  imageError?: string;
   imageUrl: (imageId: string) => string;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -138,11 +140,13 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   const [factLabel, setFactLabel] = useState("");
   const [factValue, setFactValue] = useState("");
   const [factError, setFactError] = useState("");
+  // 条目头图片入口只负责把焦点送到下方隐藏的 file input，不依赖按钮 ref 转发
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const supplements = item.supplements ?? { text: "", links: [], images: [] };
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
   return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`} data-state={state ?? undefined}
-    data-active={active || undefined}
+    data-item-id={item.itemId} data-active={active || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
       {/* editor.html .entry-top：拖柄 · 「条目 N」序号 · 徽标靠左，拆分 / 合并与方块图标靠右 */}
@@ -156,6 +160,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         {state && <span className="proof-entry-badge" data-state={state}>
           {state === "wait" ? "待确认" : state === "ok" ? "已核对" : "已识别"}</span>}
         <span className="proof-entry-gap" aria-hidden="true" />
+        <ProofButton variant="quiet" disabled={supplements.images.length >= 6} onClick={() => imageInputRef.current?.focus()}>
+          {supplements.images.length > 0 ? `图片 ${supplements.images.length}` : "+ 图片"}</ProofButton>
         {onSplit && <ProofButton variant="quiet" onClick={onSplit}>拆分此条</ProofButton>}
         {onMerge && <ProofButton variant="quiet" onClick={onMerge}>与下一条合并</ProofButton>}
         <ProofButton variant="quiet" className="proof-icon-btn" disabled={index === 0} onClick={onMoveUp} aria-label="上移">↑</ProofButton>
@@ -251,7 +257,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
       <div className="proof-supplement-row">
         <span>图片 {supplements.images.length}/6</span>
         <label className="proof-supplement-upload">
-          <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传图片" disabled={supplements.images.length >= 6}
+          <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传图片" disabled={supplements.images.length >= 6}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
@@ -261,8 +267,18 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         </label>
       </div>
       <p className="proof-supplement-note">每条最多 6 张，整份最多 24 张 / 50 MiB；单张最多 5 MiB、1–8000 像素，说明不超过 80 字</p>
+      {imageError && <p className="proof-inline-error" role="alert">{imageError}</p>}
       {supplements.images.map((image, imageIndex) => <div key={image.imageId} className="proof-supplement-image">
         <img src={imageUrl(image.imageId)} alt={`补充图片 ${imageIndex + 1}`} />
+        {/* 数组顺序即展示顺序（第一张是首图）：↑↓ 只交换相邻两项，再整体写回 images */}
+        <div className="proof-supplement-image-tools">
+          <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === 0} aria-label={`上移图片 ${imageIndex + 1}`}
+            onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
+              i === imageIndex - 1 ? [supplements.images[imageIndex], entry] : i === imageIndex ? [] : [entry]) })}>↑</ProofButton>
+          <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === supplements.images.length - 1} aria-label={`下移图片 ${imageIndex + 1}`}
+            onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
+              i === imageIndex ? [supplements.images[imageIndex + 1], entry] : i === imageIndex + 1 ? [] : [entry]) })}>↓</ProofButton>
+        </div>
         <label className="proof-field"><span>图片说明</span>
           <input value={image.caption}
             onChange={(event) => patchSupplements({ images:

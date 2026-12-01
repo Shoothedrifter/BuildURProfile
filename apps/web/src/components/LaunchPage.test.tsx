@@ -145,10 +145,10 @@ describe("LaunchPage", () => {
     }
   });
 
-  it("changes the comparison reveal and selects one of the five templates", () => {
+  it("changes the comparison reveal and selects one of the three templates", () => {
     const { container } = renderLaunchPage();
     const scene = within(screen.getByRole("region", { name: /同一份经历.*你的表达/ }));
-    expect(scene.getAllByRole("button", { pressed: false })).toHaveLength(4);
+    expect(scene.getAllByRole("button", { pressed: false })).toHaveLength(2);
     const pixel = scene.getByRole("button", { name: "像素世界风" });
     fireEvent.click(pixel);
     expect(pixel).toHaveAttribute("aria-pressed", "true");

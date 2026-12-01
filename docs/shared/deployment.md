@@ -72,6 +72,17 @@ docker compose -p buildurprofile-production -f compose.agent.yml ps
 
 Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上的 Nginx 负责 HTTPS 和反向代理至 `http://127.0.0.1:8787`，并在转发前拒绝 `/_internal/agent/` 和 `/api/_internal/agent/` 及其子路径；支付宝通知路径 `/api/payment/notify` 必须允许 POST 且不重定向。两个 PostgreSQL 数据库和应用文件卷均需备份；不要使用 `down -v` 删除生产卷。确认 `/healthz` 和 `/readyz` 正常，以及公网内部接口不可访问。支付宝回调和真实付款仍须在域名及生产凭据就绪后按[支付上线验收](../api/payment.md)逐项验证。
 
+**删除模板后的部署前检查：** 自本次改动起，新流程模板白名单收窄到 `cyber-creator-v1` / `pixel-world-v1` / `warm-macaron-v1`（`warm-v1` 仅存量）。部署前先确认队列里没有旧模板的未完成任务：
+
+```sql
+SELECT id, status, brief_json::jsonb->>'templateId' AS template_id
+FROM generations
+WHERE status IN ('QUEUED', 'RUNNING')
+  AND brief_json::jsonb->>'templateId' IN ('minimal-v1', 'bold-v1');
+```
+
+有结果则等待其完成或取消后再部署；部署后这类任务在 Agent 回传 `complete` 时以 400 FAILED，不扣费（生成免费，收费在正式分享）。存量 `minimal-v1` / `bold-v1` 作品的渲染、分享与导出不受影响，但重新打开后不能再保存轻量编辑（保存走 `cleanConfig` 白名单，会以 400「作品模板无效」拒绝）；需要改动请回到风格页换成保留模板。
+
 ### 像素头像启用与验收
 
 1. 在 Compose 的 `.env.api` 或本地根 `.env` 设置 `PIXEL_AVATAR_ENABLED=1`。这是 Web 服务端开关，默认关闭；不区分监听地址、支付环境或构建模式。旧 `AVATAR_DEMO_ENABLED` 不再读取。赛博科技的旧肖像任务不再接受新提交；像素头像无需安装旧版风格资源。

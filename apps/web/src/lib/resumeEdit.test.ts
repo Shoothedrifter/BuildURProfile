@@ -123,3 +123,13 @@ it('returns conflicting merged highlights to review and preserves distinct award
   expect(rows.map(row => [row.level, row.selected])).toEqual([['省级', false], ['省级', false], ['省部级', true]]);
   expect(new Set(rows.map(row => row.id)).size).toBe(3);
 });
+
+it('combine-merging appends the second item\'s images after the first item\'s images', () => {
+  const draft = projectDraft();
+  const projects = draft.sections.find(section => section.kind === 'projects')!;
+  projects.items.push({ ...projects.items[0], itemId: 'project-two', order: 1,
+    supplements: { text: '', links: [], images: [{ imageId: 'img_2', caption: '' }, { imageId: 'img_3', caption: '' }] } });
+  const merged = mergeResumeItems(draft, 'projects', 'project-one', 'project-two', 'combine');
+  expect(merged.sections.find(section => section.kind === 'projects')!.items[0].supplements?.images.map(image => image.imageId))
+    .toEqual(['img_1', 'img_2', 'img_3']);
+});

@@ -83,3 +83,12 @@ it('recovers source candidates with colliding IDs after a merge from their origi
   expect(new Set(item.presentationHighlights!.map(row => row.id)).size).toBe(2);
   expect(item.sourceBlockIds).toEqual(['block-a', 'block-b']);
 });
+
+it('keeps the saved order of supplement images in the local delta', () => {
+  const base = normalizeResumeDraft(fixture);
+  const changed = structuredClone(base);
+  changed.sections[0].items[0].supplements = { text: '', links: [], images: [{ imageId: 'second', caption: '' }, { imageId: 'first', caption: '' }] };
+  const delta = makeLocalDelta(base, changed, 'scope-a', 'resume-a', '2099-01-01T00:00:00Z');
+  const recovered = applyLocalDelta(base, delta, 'scope-a', 'resume-a', Date.now());
+  expect(recovered.sections[0].items[0].supplements?.images.map(image => image.imageId)).toEqual(['second', 'first']);
+});

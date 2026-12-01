@@ -78,14 +78,14 @@ it("aligns UI tokens with the jld2nd palette", () => {
   expect(cssSource).toMatch(/--pixel-shadow:\s*#000000/);
 });
 
-// 预设按钮底色接替：五个预设各有个性化底色；macaron 接替 warm 后，
+// 预设按钮底色接替：三个预设各有个性化底色；macaron 接替 warm 后，
 // 旧 data-preset="warm" 规则是死规则（按钮不再渲染该值），不得残留。
 it("styles the macaron preset button and drops the retired warm rule", () => {
   expect(cssSource).toMatch(/\.proof-style-options button\[data-preset="macaron"\]\s*\{[^}]*background/);
   expect(cssSource).not.toMatch(/data-preset="warm"/);
 });
 
-// style.html 诊断：通用样张固定浅绿底，切到理性简约时预览不「换肤」。
+// style.html 诊断：通用样张固定浅绿底，切到赛博科技时预览不「换肤」。
 // 默认舞台改米白（pv-min），各模板再各自覆盖；jsdom 不做布局，只能钉源文本。
 it("keeps the generic preview stage warm off-white instead of green", () => {
   const snapshot = cssSource.match(/\n\.proof-portfolio-snapshot\s*\{[^}]*\}/)?.[0] ?? "";
@@ -93,7 +93,7 @@ it("keeps the generic preview stage warm off-white instead of green", () => {
   expect(snapshot).not.toMatch(/#e6f2e7/);
 });
 
-// style.html：模板卡三列一排（窄屏两列），五张卡占两行
+// style.html：模板卡三列一排（窄屏两列），三张卡占一行
 it("lays the template cards out in three columns", () => {
   const options = workflowSource.match(/\.workflow-ui \.proof-style-options\s*\{[^}]*\}/)?.[0] ?? "";
   expect(options).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
@@ -251,4 +251,17 @@ it("lays out the top bar actions as a wrapping flex row", () => {
   // 独立状态行已删除，样式不得残留成死规则
   expect(cssSource).not.toMatch(/\.proof-status-row/);
   expect(workflowSource).not.toMatch(/\.proof-status-row/);
+});
+
+it("drops the retired minimal and bold preset rules", () => {
+  expect(cssSource).not.toMatch(/data-preset="minimal"/);
+  expect(cssSource).not.toMatch(/data-preset="bold"/);
+  expect(cssSource).not.toMatch(/proof-portfolio-snapshot--bold/);
+});
+
+// 条目头「+ 图片」入口只是把焦点送到视觉隐藏的 file input（spec：滚动到图片行 → 聚焦 input）；
+// 没有 :focus-within 焦点环的话，真实浏览器里点了毫无可见反馈。与 .proof-avatar-upload:focus-within 同款
+it("shows a focus ring on the supplement upload control when its hidden input is focused", () => {
+  const rule = cssSource.match(/\.proof-supplement-upload:focus-within\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/outline:\s*3px solid var\(--proof-ink\)/);
 });

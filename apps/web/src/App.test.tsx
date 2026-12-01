@@ -72,7 +72,7 @@ async function reachStyle() {
 }
 
 function answerAll(optionIndex = 0) {
-  fireEvent.click(screen.getByRole("button", { name: optionIndex === 4 ? /大胆实验/ : /理性简约/ }));
+  fireEvent.click(screen.getByRole("button", { name: optionIndex === 4 ? /暖调马卡龙/ : /赛博科技/ }));
 }
 
 async function reachResult(optionIndex = 0) {
@@ -95,6 +95,16 @@ async function reachPixelStyle() {
 }
 
 const pixelArtwork = { assetUrl: "/api/hero-assets/12345678-1234-1234-1234-123456789012", styleId: "pixel-halfbody-v1", alt: "个人像素头像" };
+
+// 旧流程风格页已没有 S ≥ 0.65 的预设（理性简约退役，赛博 0.625 / 马卡龙 0.5），
+// 触屏降级用例需要 bindToScroll = true 的生成结果，只好在这一次生成里注入。
+function mockScrollBoundGeneration() {
+  vi.mocked(generationApi.generatePortfolio).mockImplementationOnce(async (brief) => {
+    if (!("content" in brief)) throw new Error("Server draft request must use dedicated fixture");
+    const mapped = styleToConfig({ E: 1, K: 0.75, P: 0.75, S: 0.75, PChoice: "cool" }, brief.role);
+    return { config: { ...mapped, marquee: { ...mapped.marquee, items: skillShortLabels(brief.content.expertise.skills) }, content: brief.content } };
+  });
+}
 
 async function choosePixelPhoto(input: HTMLElement, name = "synthetic.png") {
   fireEvent.change(input, { target: { files: [new File(["photo"], name, { type: "image/png" })] } });
@@ -587,7 +597,7 @@ describe("showcase builder", () => {
     // 展示方向分段控件是页面唯一的 radio；旧偏好问卷不得再出现
     expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: /理性简约/ }));
+    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
     expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     await screen.findByRole("heading", { name: "04 网站预览与轻量编辑" });
@@ -871,7 +881,7 @@ describe("showcase builder", () => {
     answerAll(4);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     const second = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
-    expect(second.skin).not.toBe(first.skin);
+    expect(second.styleVector).not.toEqual(first.styleVector);
     expect(second.marquee.speed).not.toBe(first.marquee.speed);
     expect(second.stackedCards.scaleStep).not.toBe(first.stackedCards.scaleStep);
     expect(second.content.projects).toEqual(first.content.projects);
@@ -1096,6 +1106,7 @@ describe("showcase builder", () => {
       render(<App />);
       await reachStyle();
       expect(screen.getAllByText(/检测到触屏/).length).toBeGreaterThan(0);
+      mockScrollBoundGeneration();
       answerAll();
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       const config = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
@@ -1111,6 +1122,7 @@ describe("showcase builder", () => {
   });
 
   it("downgrades an already generated configuration after an actual touch event", async () => {
+    mockScrollBoundGeneration();
     render(<App />);
     await reachResult();
     await screen.findByTestId("design-config-json");

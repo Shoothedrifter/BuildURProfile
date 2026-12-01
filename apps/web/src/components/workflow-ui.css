@@ -469,13 +469,25 @@
   position: static;
 }
 
-/* 图片区已是面板内容，不再套一层卡边框与阴影 */
-.workflow-ui .proof-pdf-panel #source-panel-images {
+/* 图片区已是面板内容，不再套一层卡边框与阴影（图库页签下是「作品图库」+「未保存图片」两个分区） */
+.workflow-ui .proof-pdf-panel #source-panel-images > .proof-card {
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
+.workflow-ui .proof-pdf-panel #source-panel-images {
+  display: grid;
+  gap: 16px;
+}
+
+/* 作品图库：自适应卡片网格，每张图一个 article；条目首图用橙色边框与「首图」标签区分 */
+.workflow-ui .proof-gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
+.workflow-ui .proof-gallery-grid article { display: grid; gap: 8px; padding: 12px; border: 1.5px solid var(--proof-line); border-radius: 14px; background: #fff; }
+.workflow-ui .proof-gallery-grid article[data-first] { border-color: var(--workflow-orange); }
+.workflow-ui .proof-gallery-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.workflow-ui .proof-gallery-grid article p { margin: 0; font-size: 13px; color: var(--proof-muted); overflow-wrap: anywhere; }
+.workflow-ui .proof-gallery-first { justify-self: start; padding: 2px 8px; border-radius: 999px; background: var(--proof-accent-soft); color: var(--workflow-orange); font-size: 12px; }
 
 /* ⑦ 原文面板页签（editor.html .src-tabs）：PDF 原文 / 图片材料做成文件夹页签——
    有边框、圆角只在上方，选中项换成表面色与面板底色融合，靠容器底线连成一条 */

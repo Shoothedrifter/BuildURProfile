@@ -333,6 +333,26 @@
 .cyber-project-more figure { margin: 0; }
 .cyber-project-more img { height: 230px; border-radius: 20px; }
 .cyber-project-more figcaption { margin-top: 7px; font-size: 12px; }
+
+/* 项目图灯箱入口：图片本身是按钮，铺满 figure；焦点环画在图片内侧 */
+.cyber-image-button { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.cyber-image-button:focus-visible { outline: 2px solid #ead2f2; outline-offset: -4px; }
+.cyber-project-more .cyber-image-button { height: 230px; }
+/* margin: auto 必须显式写出：Tailwind preflight 的 * { margin: 0 } 会覆盖 UA 对 <dialog> 的 margin: auto，
+   少了它 inset: 0 的 fixed dialog 会钉在视口左上角而不是居中 */
+.cyber-lightbox { position: fixed; margin: auto; max-width: min(96vw, 1400px); max-height: 96vh; padding: 0; border: 1px solid #76818a; border-radius: clamp(20px, 3vw, 38px); background: #17171d; color: #e0e4e8; }
+.cyber-lightbox::backdrop { background: #000c; }
+.cyber-lightbox-figure { margin: 0; }
+.cyber-lightbox-figure img { display: block; max-width: 100%; max-height: 82vh; object-fit: contain; }
+.cyber-lightbox-figure figcaption { padding: 14px 18px; font-size: 13px; }
+.cyber-lightbox-close { position: absolute; top: 12px; right: 12px; padding: 8px 14px; border: 2px solid #d7e2ea; border-radius: 999px; background: #17171d; color: #ead2f2; font-size: 13px; cursor: pointer; }
+.cyber-lightbox-close:focus-visible { outline: 2px solid #ead2f2; outline-offset: 4px; }
+/* 动画只在允许动态效果时启用；减少动态效果与静态导出（data-static）下不播 */
+@media (prefers-reduced-motion: no-preference) {
+  .cyber-lightbox[open] { animation: cyber-lightbox-in .18s ease-out; }
+}
+.cyber-creator-page[data-static="true"] .cyber-lightbox { animation: none; }
+@keyframes cyber-lightbox-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 .cyber-generic { padding-block: clamp(72px, 8vw, 110px); }
 .cyber-generic h2 { max-width: 1100px; overflow-wrap: anywhere; }
 .cyber-entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 25px; }

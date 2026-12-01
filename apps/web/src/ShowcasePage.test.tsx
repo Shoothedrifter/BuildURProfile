@@ -50,6 +50,14 @@ describe("fixed template dispatch", () => {
     expect(screen.queryByTestId("warm-macaron-page")).toBeNull();
     expect(container.querySelector(".showcase-page")).not.toBeNull();
   });
+
+  it("keeps retired minimal-v1 and bold-v1 projects on the legacy skeleton", () => {
+    for (const templateId of ["minimal-v1", "bold-v1"] as const) {
+      const { container } = render(<ShowcasePage config={{ ...defaultConfig, templateId } as DesignConfigV4} />);
+      expect(screen.queryByTestId("warm-macaron-page")).toBeNull();
+      expect(container.querySelector(".showcase-page")).not.toBeNull();
+    }
+  });
 });
 
 describe("ShowcasePage image content", () => {

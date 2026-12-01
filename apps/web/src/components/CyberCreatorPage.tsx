@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./CyberCreatorPage.css";
 import type { MouseEvent } from "react";
 import type { DesignConfigV4, ResumeDisplayItem } from "../../../../packages/contracts/src/config";
@@ -40,6 +40,14 @@ function ProjectCard({ project, resolveResumeImage }: { project: CyberProject; r
   const primary = images.slice(0, 3);
   const remaining = images.slice(3);
   const detailText = item.sourceText?.trim() && item.sourceText.trim() !== item.details.trim() ? item.sourceText : "";
+  // 灯箱：点任一项目图打开原生 dialog 看大图，关闭后焦点回到被点的那张图
+  const [zoom, setZoom] = useState<{ src: string; caption: string } | null>(null);
+  const imageButton = (image: CyberProject["images"][number]) => {
+    const alt = image.caption || `${item.title}的项目图片`;
+    const src = resolveResumeImage(image.imageId);
+    return <button type="button" className="cyber-image-button" aria-label={`查看大图：${alt}`} onClick={() => setZoom({ src, caption: alt })}>
+      <img loading="lazy" src={src} alt={alt} /></button>;
+  };
   return <article className="cyber-project-card" data-layout={layout}>
     <div className="cyber-project-top"><span>{String(project.index).padStart(2, "0")}</span><h3>{item.title || `项目 ${project.index}`}</h3>
       {link && <a className="cyber-project-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label || "查看项目"} ↗</a>}</div>
@@ -51,12 +59,42 @@ function ProjectCard({ project, resolveResumeImage }: { project: CyberProject; r
         {item.supplement.links.length > 1 && <ul>{item.supplement.links.slice(1).map((extra, index) => <li key={`${extra.url}-${index}`}><a href={extra.url} target="_blank" rel="noopener noreferrer">{extra.label || extra.url} ↗</a></li>)}</ul>}
       </div>
       {primary.length > 0 && <div className={`cyber-project-mosaic cyber-project-mosaic--${layout}`}>
-        {primary.map(image => <figure key={image.imageId}><img loading="lazy" src={resolveResumeImage(image.imageId)} alt={image.caption || `${item.title}的项目图片`} />{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}
+        {primary.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}
       </div>}
     </div>
     {detailText.trim() && <details className="cyber-text-detail cyber-project-detail"><summary>查看项目详情</summary><div className="cyber-detail-body"><p>{detailText}</p></div></details>}
-    {remaining.length > 0 && <details className="cyber-project-more"><summary>查看其余图片</summary><div>{remaining.map(image => <figure key={image.imageId}><img loading="lazy" src={resolveResumeImage(image.imageId)} alt={image.caption || `${item.title}的项目图片`} />{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}</div></details>}
+    {remaining.length > 0 && <details className="cyber-project-more"><summary>查看其余图片</summary><div>{remaining.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}</div></details>}
+    {zoom && <CyberLightbox {...zoom} onClose={() => setZoom(null)} />}
   </article>;
+}
+
+// 赛博灯箱：原生 <dialog> 看大图。Esc（cancel 与 keyDown 兜底）、点背景、关闭按钮三路都走 onClose；
+// 挂载时锁 body 滚动并把焦点放到关闭按钮，卸载时恢复滚动与触发图焦点
+function CyberLightbox({ src, caption, onClose }: { src: string; caption: string; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const trigger = document.activeElement as HTMLElement | null;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    if (typeof dialog?.showModal === "function") dialog.showModal();
+    else dialog?.setAttribute("open", "");
+    closeRef.current?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      // jsdom 可能没有 showModal / close（上面已回退为 open 属性），这里同样回退为移除属性
+      if (dialog?.open) { if (typeof dialog.close === "function") dialog.close(); else dialog.removeAttribute("open"); }
+      trigger?.focus?.({ preventScroll: true });
+    };
+  }, []);
+  return <dialog ref={dialogRef} className="cyber-lightbox" aria-modal="true" aria-label={caption || "图片预览"}
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+    <button ref={closeRef} type="button" className="cyber-lightbox-close" aria-label="关闭图片预览" onClick={onClose}>关闭 ✕</button>
+    <figure className="cyber-lightbox-figure"><img src={src} alt={caption} />{caption && <figcaption>{caption}</figcaption>}</figure>
+  </dialog>;
 }
 
 function ItemContent({ item, resolveResumeImage }: { item: ResumeDisplayItem; resolveResumeImage: ResumeImageResolver }) {

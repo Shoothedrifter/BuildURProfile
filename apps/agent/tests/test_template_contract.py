@@ -67,15 +67,27 @@ def test_warm_macaron_template_registers_with_optional_hero_photo():
 
 def test_template_mapping_parity_and_schema_files():
     script = """import { templateToConfig } from './packages/skills/src/mapping.ts';
-      const ids=['cyber-creator-v1','pixel-world-v1','warm-v1','warm-macaron-v1','minimal-v1','bold-v1'];
+      const ids=['cyber-creator-v1','pixel-world-v1','warm-v1','warm-macaron-v1'];
       const roles=['ui-ux-designer','frontend-creative-developer','brand-motion-copy'];
       process.stdout.write(JSON.stringify(ids.flatMap(id=>roles.map(role=>({id,role,config:templateToConfig(id,role)})))));"""
     cases = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
                                       capture_output=True, text=True, check=True).stdout)
     for case in cases:
         assert template_to_config(case["id"], case["role"]) == case["config"]
-    assert len(cases) == 18
+    assert len(cases) == 12
     pixel = template_to_config("pixel-world-v1", "frontend-creative-developer")
     assert (pixel["templateId"], pixel["skin"], pixel["marquee"]["speed"]) == ("pixel-world-v1", "dark-tech", 55)
     for filename, model in (("generation-brief.v4.json", GenerationBriefV4), ("design-config.v4.json", DesignConfigV4)):
         assert json.loads((ROOT / "packages/contracts/schema" / filename).read_text()) == model.model_json_schema()
+
+
+def test_retired_templates_are_rejected_by_new_generation():
+    from typing import get_args
+    from buildurprofile_agent.contracts import TemplateId
+    assert set(get_args(TemplateId)) == {"cyber-creator-v1", "pixel-world-v1", "warm-v1", "warm-macaron-v1"}
+    assert GenerationBriefV4.model_json_schema()["properties"]["templateId"]["enum"] == [
+        "cyber-creator-v1", "pixel-world-v1", "warm-v1", "warm-macaron-v1"]
+    with pytest.raises(ValueError):
+        template_to_config("minimal-v1", "ui-ux-designer")
+    with pytest.raises(ValueError):
+        template_to_config("bold-v1", "ui-ux-designer")

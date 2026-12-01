@@ -733,3 +733,13 @@ test("an attached Pixel World candidate with a missing file cannot be reused", a
     await assert.rejects(async () => await service.readArtworkAsset("a", assetId), { status: 404 });
   } finally { await db.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test("enqueuing rejects the retired minimal-v1 and bold-v1 templates", () => {
+  const config = JSON.parse(readFileSync(new URL("../../../packages/contracts/fixtures/agent-golden.v3.json", import.meta.url))).expected.config;
+  const resume = JSON.parse(readFileSync(new URL("../../../packages/contracts/fixtures/resume-enrichment.v3.json", import.meta.url)));
+  const content = { ...config.content, resume };
+  for (const templateId of ["minimal-v1", "bold-v1"]) {
+    assert.throws(() => cleanGenerationBrief({ role: brief.role, templateId, content }), /作品模板无效/);
+    assert.throws(() => cleanConfig({ ...config, templateId, content }), /作品模板无效/);
+  }
+});

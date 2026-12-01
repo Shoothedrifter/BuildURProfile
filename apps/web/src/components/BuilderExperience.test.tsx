@@ -133,12 +133,13 @@ describe("BuilderExperience photo gating", () => {
 });
 
 describe("BuilderExperience preset handover", () => {
-  it("lists five presets with macaron replacing the retired warm entry", () => {
+  it("lists three presets after retiring minimal and bold", () => {
     renderStyleStep();
     const presets = Array.from(document.querySelectorAll("[data-preset]"));
-    expect(presets).toHaveLength(5);
+    expect(presets).toHaveLength(3);
     expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /温暖创意/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /理性简约/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /大胆实验/ })).not.toBeInTheDocument();
   });
 
   it("selects the macaron template and applies the warm answer combination", () => {
@@ -168,7 +169,7 @@ describe("BuilderExperience preset handover", () => {
     expect(card).toHaveAttribute("aria-pressed", "true");
     expect(within(card).getByText("✓")).toHaveClass("proof-tpl-tick");
     expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "理性简约" })).queryByText("✓")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "赛博科技" })).queryByText("✓")).not.toBeInTheDocument();
   });
 
   // ⑫ 从 label 划到子元素（＋ / 「上传照片」）时浏览器会先 dragenter 子元素再 dragleave label：

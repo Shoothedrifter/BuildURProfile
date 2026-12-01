@@ -60,12 +60,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [savedAt, setSavedAt] = useState("");
   const [saveStatus,setSaveStatus]=useState<'saved'|'dirty'|'saving'|'offline'|'conflict'|'invalid'>('saved');
   const [saveFeedback, setSaveFeedback] = useState('');
-  // 原文面板页签与跳页：图片材料不自动展开，由用户点页签触发刷新；跳页记录当前定位的条目用于高亮
+  // 原文面板页签与跳页：作品图库不自动展开，由用户点页签触发刷新；跳页记录当前定位的条目用于高亮
   const [sourceTab, setSourceTab] = useState<"pdf" | "images">("pdf");
   const [sourcePage, setSourcePage] = useState<number | null>(null);
   const [activeSourceItem, setActiveSourceItem] = useState<string | null>(null);
   const [imagesLoading, setImagesLoading] = useState(false);
   const [imagesError, setImagesError] = useState('');
+  // 条目图片上传的类型 / 体积校验错误按 itemId 就近显示；服务端错误仍走页面顶部 error
+  const [imageErrors, setImageErrors] = useState<Record<string, string>>({});
   const [candidateMode,setCandidateMode]=useState<'overwrite'|'fillEmpty'>('fillEmpty');
   const [candidateTaskId,setCandidateTaskId]=useState('');
   const [candidate,setCandidate]=useState<ResumeCandidate|null>(null);
@@ -77,6 +79,13 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const immediateSaveRef=useRef(false);
   const allowLeaveRef=useRef(false);
   const [expandedKind, setExpandedKind] = useState<ResumeModuleKind | null>("basicInfo");
+  // 图库「定位到条目」的滚动目标：目标模块折叠时条目此刻还不在 DOM 里，同步 querySelector 查不到，
+  // 所以先记下目标，等 React 提交（模块已展开、条目已渲染）后在 effect 里滚到条目；每次点击都是新对象，重复定位同一张图也会再滚
+  const [locateTarget, setLocateTarget] = useState<{ itemId: string } | null>(null);
+  useEffect(() => {
+    if (!locateTarget) return;
+    document.querySelector(`.proof-confirm-entry[data-item-id="${locateTarget.itemId}"]`)?.scrollIntoView?.({ block: "center" });
+  }, [locateTarget]);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [splitBoundary, setSplitBoundary] = useState(1);
   const [mergeChoice, setMergeChoice] = useState<'combine' | 'first' | 'second'>('combine');
@@ -159,10 +168,10 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         .catch(()=>{}).finally(()=>{if(active)setLocalReady(true);});
       else setLocalReady(true);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "草稿读取失败。"); });
-    // 孤立图片只更新页签计数，不自动切到图片材料页签
+    // 孤立图片只进作品图库的「未保存图片」分区，不自动切到图库页签
     void resumeApi.pendingImages(resumeId).then(result => {
       if (active) setPendingImages(result.images);
-    }).catch(() => { /* 可以通过图片材料页签重试；不影响现有草稿。 */ });
+    }).catch(() => { /* 可以通过作品图库页签重试；不影响现有草稿。 */ });
     // 原文对照是辅助信息：拉取失败时静默降级为不显示，不阻塞编辑
     void resumeApi.blocks(resumeId).then((result) => {
       if (!active) return;
@@ -353,11 +362,11 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const uploadSupplementImage = async (kind: ResumeModuleKind, itemId: string, file: File) => {
     if (!resumeId || uploading.current) return;
     const item = draft?.sections.find(s=>s.kind===kind)?.items.find(i=>i.itemId===itemId);
-    if ((item?.supplements?.images.length ?? 0) >= 6 || (draft?.sections.flatMap(s=>s.items.flatMap(i=>i.supplements?.images ?? [])).length ?? 0) >= 24) { setError("每条最多 6 张、整份简历最多 24 张图片。"); return; }
+    if ((item?.supplements?.images.length ?? 0) >= 6 || (draft?.sections.flatMap(s=>s.items.flatMap(i=>i.supplements?.images ?? [])).length ?? 0) >= 24) { setImageErrors(prev => ({ ...prev, [itemId]: "每条最多 6 张、整份简历最多 24 张图片。" })); return; }
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setError("仅支持 PNG、JPG 或 WebP 图片。"); return;
+      setImageErrors(prev => ({ ...prev, [itemId]: "仅支持 PNG、JPG 或 WebP 图片。" })); return;
     }
-    if (file.size > 5 * 1024 * 1024) { setError("每张图片不超过 5MB。"); return; }
+    if (file.size > 5 * 1024 * 1024) { setImageErrors(prev => ({ ...prev, [itemId]: "每张图片不超过 5MB。" })); return; }
     try {
       uploading.current = true;
       const { imageId } = await resumeApi.uploadImage(resumeId, file, itemId);
@@ -369,7 +378,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         editedFields: [...new Set([...(current.editedFields ?? []), 'supplements'])],
         supplements: { ...(current.supplements ?? { text: "", links: [], images: [] }),
           images: [...(current.supplements?.images ?? []), { imageId, caption: "" }] } }));
-      setError("");
+      setImageErrors(prev => { const next = { ...prev }; delete next[itemId]; return next; });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "图片上传失败。");
     } finally { uploading.current = false; }
@@ -428,7 +437,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     }catch(cause){setError(cause instanceof Error?cause.message:'取消候选失败。');}
   };
 
-  // 每次点击「图片材料」页签都重新拉取，再次点击即重试
+  // 每次点击「作品图库」页签都重新拉取未保存图片，再次点击即重试
   const refreshPendingImages = async () => {
     setImagesLoading(true);
     setImagesError("");
@@ -473,11 +482,45 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const localImageIds = new Set(draft?.sections.flatMap(section => section.items.flatMap(item =>
     (item.supplements?.images ?? []).map(image => image.imageId))) ?? []);
   const recoverableImages = pendingImages.filter(image => !localImageIds.has(image.imageId));
+  // 作品图库：已保存图片按编辑器的模块 / 条目显示顺序扁平化，带上所在条目与条目内序号（0 即首图）
+  const savedImages = draft ? [...draft.sections].sort((a, b) => a.order - b.order).flatMap(section =>
+    [...section.items].sort((a, b) => a.order - b.order).flatMap((item, itemIndex) =>
+      (item.supplements?.images ?? []).map((image, imageIndex) =>
+        ({ kind: section.kind, item, itemIndex, image, imageIndex })))) : [];
+  const savedImageCount = savedImages.length;
 
   const selectModule = (kind: ResumeModuleKind) => {
     setExpandedKind(kind);
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(`resume-${kind}`)?.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  };
+  // 删除条目图片：写回草稿并立即保存，释放服务端已上传的文件；该条目的校验错误随之清除。
+  // 条目图片行的「移除图片」与作品图库的「删除图片」共用
+  const removeImage = (kind: ResumeModuleKind, itemId: string, imageId: string) => {
+    immediateSaveRef.current = true;
+    updateItem(kind, itemId, current => ({ ...current,
+      editedFields: [...new Set([...(current.editedFields ?? []), 'supplements'])],
+      supplements: { ...(current.supplements ?? { text: "", links: [], images: [] }),
+        images: (current.supplements?.images ?? []).filter(m => m.imageId !== imageId) } }));
+    releaseImage(imageId);
+    setImageErrors(prev => { const next = { ...prev }; delete next[itemId]; return next; });
+  };
+  // 设为首图：数组顺序即展示顺序，把该图片挪到 images[0]；已是首图则不写草稿也不触发保存
+  const promoteImage = (kind: ResumeModuleKind, itemId: string, imageId: string) => {
+    const images = draft?.sections.find(s => s.kind === kind)?.items.find(i => i.itemId === itemId)?.supplements?.images ?? [];
+    if (!images.some(image => image.imageId === imageId) || images[0]?.imageId === imageId) return;
+    immediateSaveRef.current = true;
+    updateItem(kind, itemId, current => ({ ...current,
+      editedFields: [...new Set([...(current.editedFields ?? []), 'supplements'])],
+      supplements: { ...(current.supplements ?? { text: "", links: [], images: [] }),
+        images: [images.find(image => image.imageId === imageId)!, ...images.filter(image => image.imageId !== imageId)] } }));
+  };
+  // 图库「定位到条目」：高亮条目、展开所在模块并滚到条目中间（滚动由 locateTarget 的 effect 在提交后执行）；不切页签，用户可以继续在图库操作。
+  // 不走 selectModule：它会把页面滚到模块头，与滚到条目互相抢
+  const locateEntry = (kind: ResumeModuleKind, itemId: string) => {
+    setActiveSourceItem(itemId);
+    setExpandedKind(kind);
+    setLocateTarget({ itemId });
   };
   const splitTarget = dialog?.kind === 'splitItem'
     ? draft?.sections.find(section=>section.kind===dialog.sectionKind)?.items.find(item=>item.itemId===dialog.itemId)
@@ -593,9 +636,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 return fact ? applyFact(section.kind,item.itemId,{...fact,label}) : "字段不存在，请刷新草稿。";
               }}
               onUploadImage={(file) => { void uploadSupplementImage(section.kind, item.itemId, file); }}
-              onRemoveImage={(imageId)=>{immediateSaveRef.current=true;updateItem(section.kind,item.itemId,current=>({...current,
-                editedFields:[...new Set([...(current.editedFields ?? []),'supplements'])],
-                supplements:{...(current.supplements ?? {text:"",links:[],images:[]}),images:(current.supplements?.images ?? []).filter(m=>m.imageId!==imageId)}}));releaseImage(imageId);}}
+              imageError={imageErrors[item.itemId]}
+              onRemoveImage={(imageId) => removeImage(section.kind, item.itemId, imageId)}
               imageUrl={(imageId) => resumeApi.imageUrl(resumeId, imageId)}
               onMoveUp={() => moveItemWithin(section.kind, item.itemId, -1)}
               onMoveDown={() => moveItemWithin(section.kind, item.itemId, 1)}
@@ -616,14 +658,30 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <aside className="proof-pdf-panel" aria-label="原 PDF 预览" data-tab={sourceTab}>
           <div className="proof-source-tabs" role="tablist" aria-label="原文对照">
             <button type="button" role="tab" id="source-tab-pdf" aria-selected={sourceTab === "pdf"} aria-controls="source-panel-pdf" onClick={() => setSourceTab("pdf")}>PDF 原文</button>
-            <button type="button" role="tab" id="source-tab-images" aria-selected={sourceTab === "images"} aria-controls="source-panel-images" onClick={() => { setSourceTab("images"); void refreshPendingImages(); }}>图片材料{recoverableImages.length ? ` (${recoverableImages.length})` : ""}</button>
+            <button type="button" role="tab" id="source-tab-images" aria-selected={sourceTab === "images"} aria-controls="source-panel-images" onClick={() => { setSourceTab("images"); void refreshPendingImages(); }}>作品图库{savedImageCount ? ` (${savedImageCount})` : ""}</button>
           </div>
           {/* iframe 只隐藏不卸载：切回 PDF 时不重新加载、保留阅读位置 */}
           <div role="tabpanel" id="source-panel-pdf" aria-labelledby="source-tab-pdf" hidden={sourceTab !== "pdf"}>
             <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId) + (sourcePage ? `#page=${sourcePage}` : "")} />
           </div>
-          {sourceTab === "images" && <section id="source-panel-images" className="proof-card" aria-label="未保存图片">
-            <h2>未保存图片</h2>
+          {sourceTab === "images" && <div role="tabpanel" id="source-panel-images" aria-labelledby="source-tab-images">
+          {/* 作品图库：上半是已保存图片（数组第一张即条目首图，可设为首图 / 删除 / 定位），下半是未保存图片 */}
+          <section className="proof-card" aria-label="作品图库">
+            <h2>作品图库</h2>
+            {savedImages.length === 0 && <p>暂无已保存图片，在条目里上传后会出现在这里。</p>}
+            {savedImages.length > 0 && <div className="proof-gallery-grid">{savedImages.map(({ kind, item, itemIndex, image, imageIndex }, n) => <article key={image.imageId}
+              data-first={imageIndex === 0 || undefined}>
+              <img src={resumeApi.imageUrl(resumeId, image.imageId)} alt={`图库图片 ${n + 1}`} />
+              <p>{labels[kind]} · {item.title || `条目 ${itemIndex + 1}`}</p>
+              {image.caption && <p>{image.caption}</p>}
+              {imageIndex === 0 && <span className="proof-gallery-first">首图</span>}
+              <ProofButton variant="quiet" disabled={imageIndex === 0} onClick={() => promoteImage(kind, item.itemId, image.imageId)}>设为首图</ProofButton>
+              <ProofButton variant="quiet" onClick={() => removeImage(kind, item.itemId, image.imageId)}>删除图片</ProofButton>
+              <ProofButton variant="quiet" onClick={() => locateEntry(kind, item.itemId)}>定位到条目</ProofButton>
+            </article>)}</div>}
+          </section>
+          <section className="proof-card" aria-label="未保存图片">
+            <h2>未保存图片{recoverableImages.length ? ` (${recoverableImages.length})` : ""}</h2>
             {imagesLoading && <p role="status">正在读取未保存图片…</p>}
             {imagesError && <p role="alert">{imagesError}</p>}
             {!imagesLoading && !imagesError && recoverableImages.length === 0 && <p>暂无未保存图片。</p>}
@@ -645,7 +703,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
               </article>;
             })}</div>
             </>}
-          </section>}
+          </section>
+          </div>}
         </aside>
       </div>}
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">

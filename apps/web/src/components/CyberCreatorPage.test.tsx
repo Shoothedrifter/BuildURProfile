@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DesignConfig, DesignConfigV4, StructuredResumeV3 } from "../../../../packages/contracts/src/config";
 import rawConfig from "../demo/config.json";
 import { ShowcasePage } from "../ShowcasePage";
+import cyberCss from "./CyberCreatorPage.css?raw";
 
 function config(images: string[] = []): DesignConfigV4 {
   return { ...rawConfig, templateId: "cyber-creator-v1", content: { ...rawConfig.content,
@@ -315,5 +316,43 @@ describe("赛博科技固定模板", () => {
     render(<ShowcasePage config={withoutEmail} />);
     expect(screen.queryByRole("heading", { name: "项目甲" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /联系我/ })).not.toBeInTheDocument();
+  });
+
+  it("opens a native dialog lightbox from project images and restores focus on close", () => {
+    const props = { resolveResumeImage: (id: string) => `/media/${id}` };
+    render(<ShowcasePage config={config(["a", "b"])} {...props} />);
+    const first = screen.getByRole("button", { name: "查看大图：图片a" });
+    first.focus();
+    fireEvent.click(first);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog).getByRole("img", { name: "图片a" })).toHaveAttribute("src", "/media/a");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(first).toHaveFocus();
+    // 关闭按钮
+    fireEvent.click(screen.getByRole("button", { name: "查看大图：图片b" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /关闭图片预览/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 点击背景（target === currentTarget）
+    fireEvent.click(screen.getByRole("button", { name: "查看大图：图片a" }));
+    fireEvent.click(screen.getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 图片本身仍在卡片里
+    expect(screen.getByRole("img", { name: "图片a" })).toBeInTheDocument();
+  });
+
+  it("keeps the lightbox available under static decorations and for folded images", () => {
+    render(<ShowcasePage config={config(["a", "b", "c", "d"])} staticDecorations />);
+    fireEvent.click(screen.getByText("查看其余图片"));
+    fireEvent.click(screen.getByRole("button", { name: "查看大图：图片d" }));
+    expect(within(screen.getByRole("dialog")).getByRole("img", { name: "图片d" })).toBeInTheDocument();
+  });
+
+  it("centers the lightbox against the Tailwind preflight margin reset", () => {
+    // Tailwind preflight 把所有元素的 margin 清零，覆盖了 UA 对 <dialog> 的 margin: auto；
+    // 少了它，inset: 0 的 fixed dialog 会钉在视口左上角。jsdom 不做真实布局，这里静态校验源文本
+    const rule = cyberCss.match(/(?:^|\n)\.cyber-lightbox\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(rule).toMatch(/;\s*margin:\s*auto\s*;/);
   });
 });

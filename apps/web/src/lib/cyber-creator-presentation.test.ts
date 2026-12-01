@@ -100,4 +100,15 @@ describe("赛博科技展示映射", () => {
       .toEqual(["60项", "18项", "33项", "9项"]);
     expect(result("包括：国家级竞赛18项，省级竞赛33项")).toEqual([]);
   });
+
+  it("keeps the first array image as the card lead and leaves layout unchanged by order", () => {
+    const result = buildCyberCreatorPresentation(config([
+      { kind: "projects", order: 0, items: [{ ...item("a", ["a2", "a1"]), order: 0 }] }]));
+    expect(result.projects[0].images.map(image => image.imageId)).toEqual(["a2", "a1"]);
+    expect(result.projects[0].layout).toBe("double");
+    const swapped = buildCyberCreatorPresentation(config([
+      { kind: "projects", order: 0, items: [{ ...item("a", ["a1", "a2"]), order: 0 }] }]));
+    expect(swapped.projects[0].images[0].imageId).toBe("a1");
+    expect(swapped.projects[0].layout).toBe("double");
+  });
 });

@@ -205,7 +205,7 @@ test("Pixel World workers lease only their advertised avatar versions", async t 
     const output = await request(`${path}/output`, png, { ...headers, "content-type": "image/png" });
     assert.equal(output.status, 200);
     const { assetId } = await output.json();
-    assert.equal((await request(complete, { leaseToken, config: { ...config, templateId: "minimal-v1" } })).status, 400);
+    assert.equal((await request(complete, { leaseToken, config: { ...config, templateId: "warm-v1" } })).status, 400);
     assert.equal((await request(complete, { leaseToken, config: { ...config, marquee: { ...config.marquee, speed: config.marquee.speed + 1 } } })).status, 400);
     assert.equal((await request(complete, { leaseToken, config })).status, 200);
     const result = await service.getTask("owner", id);

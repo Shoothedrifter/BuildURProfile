@@ -172,4 +172,11 @@ describe("buildWarmMacaronModel", () => {
     expect(buildWarmMacaronModel(config).hero.intro).toBe("用设计，让复杂变简单。");
     expect(buildWarmMacaronModel(makeConfig(resume)).hero.intro).toBe("关注无障碍与信息层次。");
   });
+
+  it("keeps card images in supplement order so the first one is the card lead", () => {
+    const model = buildWarmMacaronModel(makeConfig({ version: "resume-v3", sections: [
+      section("education", 0, [item("edu", "某大学", "计算机科学", [], { supplement: { text: "", links: [],
+        images: [{ imageId: "later", caption: "" }, { imageId: "lead", caption: "" }] } })])] } as StructuredResumeV3));
+    expect(model.sections.find(section => section.id === "education")!.cards[0].images.map(image => image.imageId)).toEqual(["later", "lead"]);
+  });
 });

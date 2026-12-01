@@ -31,7 +31,7 @@ export type DraftGroup = "basicInfo" | "jobIntent" | "selfEvaluation" | "workExp
 export type ReclassifyTarget = DraftGroup;
 export type DeliveryAction = "share" | "export";
 type ConfirmModule = "basic" | DraftGroup;
-type StylePresetId = "macaron" | "minimal" | "bold" | "cyber" | "pixel";
+type StylePresetId = "macaron" | "cyber" | "pixel";
 
 const confirmationGroups: Array<{ key: DraftGroup; title: string; hint: string }> = [
   { key: "basicInfo", title: "更多基本信息", hint: "电话、所在地等默认不展示，请主动选择" },
@@ -97,40 +97,6 @@ const stylePresets: Array<{
       "s-browse": 2,
       "s-control": 2
     }
-  },
-  {
-    id: "minimal",
-    templateId: "minimal-v1",
-    label: "理性简约",
-    description: "留白 / 秩序 / 内容优先",
-    tone: "Aa / 你好",
-    answers: {
-      "e-presence": 1,
-      "e-type": 0,
-      "k-pace": 1,
-      "k-cards": 1,
-      "p-tone": 1,
-      "p-strength": 1,
-      "s-browse": 3,
-      "s-control": 3
-    }
-  },
-  {
-    id: "bold",
-    templateId: "bold-v1",
-    label: "大胆实验",
-    description: "对比 / 动态 / 个性探索",
-    tone: "Aa / 你好",
-    answers: {
-      "e-presence": 4,
-      "e-type": 4,
-      "k-pace": 4,
-      "k-cards": 4,
-      "p-tone": 3,
-      "p-strength": 4,
-      "s-browse": 0,
-      "s-control": 4
-    }
   }
 ];
 
@@ -194,7 +160,7 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
     : <ProofCard as="section" className="proof-avatar-card" aria-labelledby="avatar-heading">{content}</ProofCard>;
 }
 
-function PortfolioSnapshot({ name, role, intro, project, projectDescription = "", photo, tone = "minimal", draftPreview = false, hidePortrait = false }: {
+function PortfolioSnapshot({ name, role, intro, project, projectDescription = "", photo, tone = "cyber", draftPreview = false, hidePortrait = false }: {
   name: string; role: string; intro: string; project: string; projectDescription?: string; photo?: string | null; tone?: StylePresetId; draftPreview?: boolean; hidePortrait?: boolean;
 }) {
   const displayName = name.trim() || "你的名字";
@@ -551,7 +517,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           </div>
           <PortfolioSnapshot name={draft?.name.value ?? props.confirmedContent?.profile.name ?? ""} role={roles.find((entry) => entry.value === role)?.label ?? ""}
             intro={draft?.selfEvaluation[0]?.value ?? props.confirmedContent?.profile.summary ?? ""}
-            project={previewProjectTitle} projectDescription={previewProjectDescription} tone={selectedPreset ?? "minimal"}
+            project={previewProjectTitle} projectDescription={previewProjectDescription} tone={selectedPreset ?? "cyber"}
             photo={selectedPreset === "cyber" ? "/cyber-neutral-print-anime.webp" : pixelSelected ? pixelDefaultPortrait : photoDataUrl}
             draftPreview hidePortrait={selectedPreset !== "cyber"} />
           <p className="proof-style-preview-foot">{pixelSelected ? "当前样张展示默认像素角色；头像功能可用时，可以上传照片生成个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。"}</p>
