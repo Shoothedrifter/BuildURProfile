@@ -331,6 +331,8 @@
   align-self: center;
   margin-left: 8px;
   padding: 2px 10px;
+  /* 与上面的三态规则同宽：wait / ok 只换成透明色，auto 换成绿实线，徽标尺寸始终不变 */
+  border: 1px solid transparent;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;

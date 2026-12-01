@@ -171,6 +171,20 @@ describe("BuilderExperience preset handover", () => {
     expect(within(screen.getByRole("button", { name: "理性简约" })).queryByText("✓")).not.toBeInTheDocument();
   });
 
+  // ⑫ 从 label 划到子元素（＋ / 「上传照片」）时浏览器会先 dragenter 子元素再 dragleave label：
+  // 不计数的话高亮会在每次划过子元素时闪一下
+  it("keeps the avatar drop zone highlighted while the drag passes over its child elements", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;
+    const child = within(zone).getByText("上传照片");
+    fireEvent.dragEnter(zone);
+    fireEvent.dragEnter(child);
+    fireEvent.dragLeave(zone);
+    expect(zone).toHaveAttribute("data-dragging", "true");
+    fireEvent.dragLeave(child);
+    expect(zone).not.toHaveAttribute("data-dragging");
+  });
+
   it("accepts a dropped photo through the same handler as the file input", () => {
     const { props } = renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
     const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;

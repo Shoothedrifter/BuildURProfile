@@ -310,10 +310,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
 .proof-upload-rules h3 { margin: 0; font-size: 18px; }
 .proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
-/* 披露行：供应商句与「查看数据与保留说明」内联排布，展开后细节独占一行 */
+/* 披露行：供应商句与「查看数据与保留说明」内联排布；细节 ul 在 <details> 内（不是本容器的 flex 子项），展开后自然独占一行 */
 .proof-privacy { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13px; color: var(--proof-muted); }
 .proof-privacy summary { cursor: pointer; color: var(--workflow-orange); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.proof-privacy ul { flex-basis: 100%; margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.proof-privacy ul { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;
@@ -866,6 +866,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* 拖拽悬停：边框转 orange 实线（上面的 dashed 后置会压掉基础规则的 solid，这里补回），箭头同色上浮（upload.html .is-hover） */
 .home-upload .proof-upload-card[data-dragging] { border-style: solid; border-color: var(--workflow-orange); }
 .home-upload .proof-upload-card[data-dragging] .proof-upload-arrow { color: var(--workflow-orange); transform: translateY(-6px); }
+/* 红框上拖入新文件是允许的（投放会替换失败文件）：悬停底色与光标也要压过 [data-error] 的红底 + default */
+.home-upload .proof-upload-card[data-error][data-dragging] { background: var(--proof-accent-soft); cursor: pointer; }
 .home-upload .proof-upload-card .proof-hint { align-self: center; }
 /* 右栏卡：20px 内边距、13.5px 标题、12.5px 列表，每项前带 .proof-rule-key */
 .home-upload .proof-upload-rules { padding: 20px; }

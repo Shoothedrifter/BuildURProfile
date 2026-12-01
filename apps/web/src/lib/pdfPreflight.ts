@@ -23,7 +23,8 @@ export async function preflightPdf(file: File): Promise<{ pageCount: number }> {
       workerConfigured = true;
     }
     const data = await file.arrayBuffer();
-    task = pdfjs.getDocument({ data });
+    // 非 PDF 字节会让 pdf.js 往 console 刷一串解析告警；结果已映射成 FILE_TYPE_INVALID，只保留错误级日志
+    task = pdfjs.getDocument({ data, verbosity: pdfjs.VerbosityLevel.ERRORS });
   } catch {
     coded("PREFLIGHT_UNAVAILABLE");
   }
@@ -38,6 +39,7 @@ export async function preflightPdf(file: File): Promise<{ pageCount: number }> {
     const encrypted = cause instanceof Error && cause.name === "PasswordException";
     coded(encrypted ? "PDF_ENCRYPTED" : "FILE_TYPE_INVALID");
   } finally {
-    void task.destroy();
+    // worker 可能已随文档一起销毁；释放失败不影响预检结果，也不能变成 unhandledRejection
+    void task.destroy().catch(() => {});
   }
 }

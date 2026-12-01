@@ -116,6 +116,25 @@ it("matches the upload mockup drop zone, hover and crawling progress bar", () =>
   expect(workflowSource).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.proof-progress-fill\s*\{\s*animation:\s*none/);
 });
 
+// 校验失败的红框上拖入新文件是允许的（投放会替换失败文件），悬停反馈要压过 [data-error] 的红底与 default 光标
+it("lets a drag hover override the validation-failure tint on the upload drop zone", () => {
+  const hover = cssSource.match(/\n\.home-upload \.proof-upload-card\[data-error\]\[data-dragging\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(hover).toMatch(/background:\s*var\(--proof-accent-soft\)/);
+  expect(hover).toMatch(/cursor:\s*pointer/);
+});
+
+// 展开后的细节 ul 在 <details> 里，不是 .proof-privacy 的 flex 子项：flex-basis 对它无效，别再写回去
+it("does not declare flex-basis on the disclosure details list", () => {
+  const list = cssSource.match(/\n\.proof-privacy ul\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(list).not.toMatch(/flex-basis/);
+});
+
+// 条目徽标三态里 wait / ok 只换 border-color、auto 写 1px 实线：基类不预留透明边框，切到「已识别」时徽标会长出 2px
+it("reserves the entry badge border so switching states does not change its size", () => {
+  const base = workflowSource.match(/\n\.workflow-ui \.proof-entry-badge\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(base).toMatch(/border:\s*1px solid transparent/);
+});
+
 // upload.html .m-card：右栏卡 20px 内边距；标题到栅格的间距与风格页一致
 it("tightens the upload rules card padding and the heading gap", () => {
   const rules = cssSource.match(/\n\.home-upload \.proof-upload-rules\s*\{[^}]*\}/)?.[0] ?? "";

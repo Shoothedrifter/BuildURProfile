@@ -267,6 +267,8 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   const activeStep = stage ? (STAGE_STEP[stage] ?? 1) : 1;
   // 校验失败态：选中的文件被预检 / 同步校验 / 服务端上传拒绝拦下（带校验码、没有 fileId），拖拽框转红框
   const validationFailed = Boolean(file && error && !fileId && !parsing && VALIDATION_CODES.has(errorCode));
+  // 拖拽框可见：空态或校验失败态；解析中（含刷新恢复、没有本地文件的解析）不显示
+  const dropZoneVisible = (!parsing && !file) || validationFailed;
   // 标题：空态 / 已选 / 校验失败为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
   const heading = parsing || (error && fileId)
     ? { number: 2, title: "正在整理你的经历…", description: parsing
@@ -305,12 +307,15 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               {errorCode && REJECT_HINTS[errorCode] && <p className="proof-microcopy">{REJECT_HINTS[errorCode]}</p>}
             </div>
           </div>}
-          {/* input 常驻 DOM（拖拽框收起后「重新选择」仍要能打开它）；空态用 label 关联，点击框内按钮即选文件 */}
+          {/* input 常驻 DOM（拖拽框收起后「重新选择」仍要能打开它）；空态用 label 关联，点击框内按钮即选文件。
+              透明遮罩下的 input 仍在 Tab 顺序里：拖拽框可见时保留键盘入口，chip 态下退出，避免多停一站 */}
           <input ref={inputRef} id="proof-upload-input" className="proof-upload-input" type="file" disabled={busy}
+            tabIndex={dropZoneVisible ? 0 : -1}
             accept=".pdf,application/pdf" aria-label="选择或拖入 PDF 简历"
             onChange={(event) => choose(event.currentTarget.files?.[0])} />
-          {/* 空态与校验失败态都渲染拖拽框：失败时转红框，只显示文件名 · 体积 · 页数，不再放选择按钮 */}
-          {(!file || validationFailed) && <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
+          {/* 空态与校验失败态都渲染拖拽框：失败时转红框，只显示文件名 · 体积 · 页数，不再放选择按钮；
+              刷新恢复的解析没有本地文件，但解析进行中不露框 */}
+          {dropZoneVisible && <ProofCard className="proof-upload-card" data-dragging={dragging && !busy || undefined}
             data-error={validationFailed || undefined}
             onDragOver={(event) => event.preventDefault()}
             onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}

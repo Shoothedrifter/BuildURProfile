@@ -10,7 +10,8 @@ export const demoTemplates: readonly { id: TemplateId; name: string; background:
   { id: "bold-v1", name: "大胆实验", background: "#e5dafd", foreground: "#302063" }
 ];
 
-export const demoModules = [
+// 样例作品集的模块清单与默认草稿只服务 createDemoShowcaseConfig，不对外导出
+const demoModules = [
   { kind: "projects", label: "项目经历" },
   { kind: "workExperience", label: "工作经历" },
   { kind: "skills", label: "专业技能" },
@@ -20,7 +21,7 @@ export const demoModules = [
 type DemoModule = (typeof demoModules)[number]["kind"];
 type Section = StructuredResumeV3["sections"][number];
 
-export type DemoDraft = {
+type DemoDraft = {
   name: string;
   role: string;
   headline: string;
@@ -29,8 +30,7 @@ export type DemoDraft = {
   showContact: boolean;
 };
 
-export const demoDraftKey = "burp-showcase-demo-v1";
-export const defaultDemoDraft: DemoDraft = {
+const defaultDemoDraft: DemoDraft = {
   name: "林予安",
   role: "产品体验设计师",
   headline: "用设计，让复杂变简单。",
@@ -75,27 +75,4 @@ export function createDemoShowcaseConfig(templateId: TemplateId, draft: DemoDraf
     ...base,
     content: { ...content, profile: { ...content.profile, intro: draft.headline.trim() }, resume }
   };
-}
-
-export function readDemoDraft(raw: string | null): DemoDraft {
-  try {
-    const draft = raw ? JSON.parse(raw) as Partial<DemoDraft> | null : null;
-    if (!draft || !Array.isArray(draft.modules) || draft.modules.length !== demoModules.length ||
-        new Set(draft.modules.map(module => module?.kind)).size !== demoModules.length ||
-        !draft.modules.every(module => demoModules.some(({ kind }) => kind === module?.kind) && typeof module.visible === "boolean")) {
-      return defaultDemoDraft;
-    }
-    const text = (value: unknown, fallback: string, limit: number) =>
-      typeof value === "string" ? value.replaceAll("\0", "").slice(0, limit) : fallback;
-    return {
-      name: text(draft.name, defaultDemoDraft.name, 30),
-      role: text(draft.role, defaultDemoDraft.role, 50),
-      headline: text(draft.headline, defaultDemoDraft.headline, 80),
-      templateId: demoTemplates.find(({ id }) => id === draft.templateId)?.id ?? defaultDemoDraft.templateId,
-      modules: draft.modules,
-      showContact: typeof draft.showContact === "boolean" ? draft.showContact : defaultDemoDraft.showContact
-    };
-  } catch {
-    return defaultDemoDraft;
-  }
 }

@@ -28,6 +28,8 @@ beforeEach(() => {
   vi.mocked(resumeApi.parse).mockReset();
   vi.mocked(resumeApi.status).mockReset();
   vi.mocked(resumeApi.cancel).mockReset();
+  // 组件对 cancel 的返回值直接 .catch：reset 后不补默认返回，任何触发取消 / 回到空态的用例都会以 TypeError 失败
+  vi.mocked(resumeApi.cancel).mockResolvedValue({ status: "CANCELLED" });
   vi.mocked(preflightPdf).mockReset();
   vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
   // jsdom 未实现导航；用 spy 捕获跳转调用
@@ -735,5 +737,35 @@ it("uses a small solid button and a square icon button in the file chip", async 
   expect(screen.getByRole("button", { name: "重新选择" })).toHaveClass("proof-button--sm");
   expect(screen.getByRole("button", { name: "移除文件" })).toHaveClass("proof-icon-button");
   expect(screen.getByRole("button", { name: "再看看别的文件" })).not.toHaveClass("proof-button--quiet");
+  view.unmount();
+});
+
+// 刷新恢复的解析没有本地文件，但解析进行中不该再露出拖拽框（否则看着像还能再投一份）
+it("hides the drop zone while a restored parse is running without a local file", async () => {
+  sessionStorage.setItem("burp-agent-resume-id", "resume-1");
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "verify_evidence", progress: 90 });
+  const view = render(<UploadPage />);
+  await screen.findByRole("status");
+  expect(document.querySelector(".proof-upload-card")).toBeNull();
+  view.unmount();
+});
+
+// 隐藏的 file input（opacity:0，仍在 Tab 顺序里）只在拖拽框可见时可聚焦；chip 态下「重新选择」按钮已能打开它，否则 Tab 会多停一站
+it("keeps the hidden file input in the tab order only while the drop zone is visible", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 28 });
+  const view = render(<ResumeUpload />);
+  const input = document.getElementById("proof-upload-input") as HTMLInputElement;
+  // 空态：拖拽框可见，键盘可达
+  expect(input).toHaveAttribute("tabindex", "0");
+  fireEvent.change(input, { target: { files: [new File(["%PDF-synthetic"], "a.pdf", { type: "application/pdf" })] } });
+  // 校验失败态：红框可见，键盘仍可达
+  await screen.findByRole("alert");
+  expect(input).toHaveAttribute("tabindex", "0");
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 3 });
+  fireEvent.change(input, { target: { files: [new File(["%PDF-synthetic"], "b.pdf", { type: "application/pdf" })] } });
+  await screen.findByText("✓ 页数 3 / 20 · 未加密");
+  // chip 态：拖拽框收起，input 退出 Tab 顺序
+  expect(document.querySelector(".proof-upload-card")).toBeNull();
+  expect(input).toHaveAttribute("tabindex", "-1");
   view.unmount();
 });

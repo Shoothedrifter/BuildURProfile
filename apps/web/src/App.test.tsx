@@ -520,6 +520,8 @@ describe("showcase builder", () => {
   it.each([
     ["#features", "不是套模板，而是重新组织你的故事。"],
     ["#design", "同一份经历，你的表达。"],
+    // 标题里是「四步开启<br/>创作之旅」，可访问名称按文本拼接，用正则容忍换行处的空白
+    ["#check", /四步开启\s*创作之旅/],
     ["#tips", "温馨提示"]
   ])("keeps the direct %s target available despite a previously started generation", (hash, section) => {
     window.history.replaceState(null, "", "/" + hash);

@@ -686,6 +686,8 @@ it("shows a three-column skeleton while reading and retries a failed read", asyn
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const skeleton = screen.getByLabelText("正在读取草稿");
   expect(skeleton).toHaveAttribute("aria-busy", "true");
+  // aria-busy 单独不会进无障碍树：补 role=status 让读屏器把它当作「正在加载」的活区域播报
+  expect(skeleton).toHaveAttribute("role", "status");
   expect(within(skeleton).queryByRole("heading")).not.toBeInTheDocument();
   expect(within(skeleton).queryByRole("button")).not.toBeInTheDocument();
   // 读取失败后不只有「返回上传」，还能原地重试

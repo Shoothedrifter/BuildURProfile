@@ -146,8 +146,10 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
   onPhoto: (file: File) => void;
   onClear: () => void;
 }) {
-  // ⑫ 拖放态：文件悬停在头像区时高亮虚线框，离开或放下后恢复
+  // ⑫ 拖放态：文件悬停在头像区时高亮虚线框，离开或放下后恢复。
+  // 用 dragenter/dragleave 计数而非直接置 false：划过框内子元素时浏览器会先 enter 子元素再 leave label，否则高亮会闪
   const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const content = <>
     {/* 风格页标题按 style.html 标明「可选」；结果页「更换照片」面板里保持原名 */}
     <h2 id="avatar-heading">{inline ? "个人头像 · 可选" : "个人头像"}</h2>
@@ -158,10 +160,11 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
         : "照片可选；此处不展示原图，生成后再查看与模板匹配的头像。"}</p>
     {enabled ? <>
       <label className="proof-avatar-upload" data-dragging={dragging || undefined}
+        onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
         onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={() => { if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
         onDrop={(event) => {
-          event.preventDefault(); setDragging(false);
+          event.preventDefault(); dragDepth.current = 0; setDragging(false);
           const file = event.dataTransfer.files[0];
           if (file) onPhoto(file);
         }}>

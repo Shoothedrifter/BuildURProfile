@@ -555,8 +555,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <ProofButton onClick={downloadLocalDelta}>下载差异</ProofButton>
         <ProofButton onClick={()=>{if(cacheScopeRef.current)void removeLocalDelta(cacheScopeRef.current,resumeId).catch(()=>{});setRecoverableDelta(null);}}>丢弃本机副本</ProofButton>
       </section>}
-      {/* 读取中：三栏骨架占位（清单 / 条目卡 / 原文面板），不含任何可操作元素 */}
-      {!draft && <div className="proof-confirm-layout proof-confirm-skeleton" aria-busy="true" aria-label="正在读取草稿">
+      {/* 读取中：三栏骨架占位（清单 / 条目卡 / 原文面板），不含任何可操作元素；role=status 让读屏器把它当作加载中的活区域 */}
+      {!draft && <div className="proof-confirm-layout proof-confirm-skeleton" role="status" aria-busy="true" aria-label="正在读取草稿">
         <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <span key={index} className="proof-skeleton-line" />)}</div>
         <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card" />)}</div>
         <div aria-hidden="true" className="proof-skeleton-card proof-skeleton-card--pdf" />

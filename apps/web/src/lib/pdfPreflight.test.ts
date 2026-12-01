@@ -12,7 +12,7 @@ const { getDocument, PasswordException, workerSrcSets, pdfjsFactory } = vi.hoist
     get workerSrc() { return ""; },
     set workerSrc(_value: string) { workerSrcSets.count++; }
   };
-  const pdfjsFactory = () => ({ getDocument: (options: unknown) => getDocument(options), GlobalWorkerOptions, PasswordException });
+  const pdfjsFactory = () => ({ getDocument: (options: unknown) => getDocument(options), GlobalWorkerOptions, PasswordException, VerbosityLevel: { ERRORS: 0 } });
   return { getDocument, PasswordException, workerSrcSets, pdfjsFactory };
 });
 vi.mock("pdfjs-dist", () => pdfjsFactory());
@@ -83,4 +83,31 @@ it("configures the worker URL once across calls", async () => {
   await fresh(synthetic());
   expect(getDocument).toHaveBeenCalledTimes(2);
   expect(workerSrcSets.count).toBe(1);
+});
+
+it("passes verbosity ERRORS so malformed bytes do not spam the console with pdf.js warnings", async () => {
+  stubDocument({ numPages: 1 });
+  await preflightPdf(synthetic());
+  // 选中非 PDF 字节时 pdf.js 会 console.warn 一串解析告警；预检已把结果映射成 FILE_TYPE_INVALID，这些噪声对用户没用
+  expect(getDocument).toHaveBeenCalledWith(expect.objectContaining({ verbosity: 0 }));
+});
+
+it("swallows a rejection from destroy() instead of leaving an unhandled rejection", async () => {
+  // destroy 不能用 vi.fn()：它会给返回的 promise 挂 .then 记录 settledResults，拒绝就被当成「已处理」，复现不了真实场景
+  let destroyCalls = 0;
+  getDocument.mockReturnValue({
+    promise: Promise.resolve({ numPages: 1, getPermissions: async () => null }),
+    destroy: () => { destroyCalls++; return Promise.reject(new Error("Worker was destroyed")); }
+  });
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  try {
+    await expect(preflightPdf(synthetic())).resolves.toEqual({ pageCount: 1 });
+    // unhandledRejection 在本轮微任务排空后才触发
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(destroyCalls).toBe(1);
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", unhandled);
+  }
 });
