@@ -444,43 +444,31 @@
   min-height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
 }
 
+/* style.html .st-layout：预览 1.35fr / 配置 1fr，间距 18px */
 .workflow-ui .proof-style-layout {
-  grid-template-columns: minmax(0, 1.85fr) minmax(360px, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  gap: 18px;
   margin-top: 12px;
 }
 
-.workflow-ui .proof-style-preview {
-  background: #fffaf5;
+/* 顶栏 / 舞台 / 底栏贴合，覆盖 .proof-card 的统一内边距 */
+.workflow-ui .proof-style-layout > .proof-style-preview {
+  padding: 0;
+  overflow: hidden;
+  background: var(--proof-surface);
 }
 
+/* style.html .tpl-grid：三列一排，五张卡占两行 */
 .workflow-ui .proof-style-options {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.workflow-ui .proof-style-options button {
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 3px;
-  min-height: 76px;
-  padding: 10px;
-  border: 1px solid #473b34;
-  border-radius: 5px;
-}
-
-.workflow-ui .proof-style-options button b {
-  font-size: 14px;
-}
-
-/* ⑩ 选中态贴边橙色环（覆盖 styles.css 旧版偏移阴影）；键盘焦点仍为外扩 outline，叠加成双环 */
-.workflow-ui .proof-style-options button.is-selected {
-  box-shadow: 0 0 0 3px var(--workflow-orange);
-}
-
+/* ⑩ 选中态 3px 橙 outline 外扩 2px 在 styles.css；键盘焦点换成墨色环——同一位置的 outline 只能有一个，
+   橙环与墨环靠颜色区分，选中的卡获得焦点时对勾角标仍标示选中 */
 .workflow-ui .proof-style-options button:focus-visible {
-  outline: 3px solid var(--workflow-orange);
-  outline-offset: 3px;
+  outline: 3px solid var(--proof-ink);
+  outline-offset: 2px;
 }
 
 @media (max-width: 1100px) {
@@ -544,6 +532,11 @@
   .workflow-ui .proof-confirm-layout {
     grid-template-columns: minmax(0, 1fr);
     margin-top: 20px;
+  }
+
+  /* style.html ≤640px 模板卡两列；沿用项目 760 断点 */
+  .workflow-ui .proof-style-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .workflow-ui .proof-pdf-panel iframe {

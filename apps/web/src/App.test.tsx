@@ -705,7 +705,7 @@ describe("showcase builder", () => {
   it("offers photo upload without portrait style choices", async () => {
     render(<App />);
     await reachStyle();
-    const appearancePanel = screen.getByRole("region", { name: "头像与网站模板" });
+    const appearancePanel = screen.getByRole("region", { name: "网站模板与头像" });
     expect(within(appearancePanel).getByRole("heading", { name: "网站模板" })).toBeInTheDocument();
     expect(within(appearancePanel).getByRole("button", { name: /生成我的 Showcase/ })).toBeInTheDocument();
     expect(within(appearancePanel).queryByText(/点击生成前只保留|当前模板将自动使用|图像供应商/)).not.toBeInTheDocument();
@@ -718,7 +718,7 @@ describe("showcase builder", () => {
     fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["portrait"], "me.png", { type: "image/png" })] } });
     expect(await screen.findByText("me.png")).toBeInTheDocument();
     expect(within(screen.getByLabelText("首屏实时预览")).queryByRole("img")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "个人头像" })).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "个人头像 · 可选" })).queryByRole("img")).not.toBeInTheDocument();
     expect(generationApi.generateAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
     expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
@@ -732,8 +732,9 @@ describe("showcase builder", () => {
     await reachStyle();
     fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
     expect(screen.getByRole("button", { name: /赛博科技/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("heading", { name: "实时预览 / 赛博科技" })).toBeInTheDocument();
     const sample = screen.getByLabelText("首屏实时预览");
+    expect(within(sample).getByRole("heading", { name: "实时预览 / 首屏样张" })).toBeInTheDocument();
+    expect(within(sample).getByText("赛博科技", { selector: ".proof-style-preview-name" })).toBeInTheDocument();
     expect(within(sample).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
       .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
     expect(within(sample).getByText(/精选项目/)).toBeInTheDocument();

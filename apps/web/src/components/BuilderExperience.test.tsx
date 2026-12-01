@@ -207,10 +207,44 @@ describe("BuilderExperience preset handover", () => {
     expect(within(screen.getByRole("region", { name: "网站模板" })).queryByRole("button", { name: /生成我的 Showcase|正在生成作品/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "正在生成作品…" })).toHaveClass("proof-button--primary");
     expect(screen.getByRole("radio", { name: "UI / UX 设计师" })).toBeDisabled();
-    // 顺序：头像在模板之前，展示方向在模板之后
-    const text = screen.getByRole("region", { name: "头像与网站模板" }).textContent!;
-    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("网站模板"));
-    expect(text.indexOf("网站模板")).toBeLessThan(text.indexOf("展示方向"));
+  });
+
+  // style.html：右栏先选模板再看头像（头像行为随模板变），三张独立卡而不是一张大卡
+  it("orders the right column template, avatar, role and splits it into three standalone cards", () => {
+    renderStyleStep();
+    const column = screen.getByRole("region", { name: "网站模板与头像" });
+    expect(column).not.toHaveClass("proof-card");
+    const text = column.textContent!;
+    expect(text.indexOf("网站模板")).toBeLessThan(text.indexOf("个人头像"));
+    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("展示方向"));
+    const cards = Array.from(column.querySelectorAll(":scope > .proof-card"));
+    expect(cards).toHaveLength(3);
+    expect(screen.getByRole("region", { name: "个人头像 · 可选" })).toHaveClass("proof-card");
+  });
+
+  it("places the back link beside generate at the bottom of the right column", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const bar = screen.getByRole("button", { name: /生成我的 Showcase/ }).closest("section")!;
+    expect(bar).toHaveClass("proof-style-generate");
+    expect(within(bar).getByRole("link", { name: "← 返回资料" })).toHaveAttribute("href", "/editor/resume_synthetic");
+    expect(document.querySelector(".proof-style-actions")).not.toBeInTheDocument();
+  });
+
+  it("names the selected template in the preview caption instead of the heading", () => {
+    renderStyleStep({ selectedTemplate: "cyber-creator-v1" });
+    const sample = screen.getByLabelText("首屏实时预览");
+    expect(within(sample).getByRole("heading", { name: "实时预览 / 首屏样张" })).toBeInTheDocument();
+    expect(within(sample).getByText("赛博科技")).toHaveClass("proof-style-preview-name");
+    expect(within(sample).queryByRole("heading", { name: /赛博科技/ })).not.toBeInTheDocument();
+  });
+
+  it("leads the avatar slot with a decorative plus glyph", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;
+    const plus = within(zone).getByText("＋");
+    expect(plus).toHaveClass("proof-avatar-plus");
+    expect(plus).toHaveAttribute("aria-hidden", "true");
+    expect(within(zone).getByText("上传照片")).toBeInTheDocument();
   });
 });
 

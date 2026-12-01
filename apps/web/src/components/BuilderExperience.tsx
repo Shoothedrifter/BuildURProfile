@@ -149,7 +149,8 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
   // ⑫ 拖放态：文件悬停在头像区时高亮虚线框，离开或放下后恢复
   const [dragging, setDragging] = useState(false);
   const content = <>
-    <h2 id="avatar-heading">个人头像</h2>
+    {/* 风格页标题按 style.html 标明「可选」；结果页「更换照片」面板里保持原名 */}
+    <h2 id="avatar-heading">{inline ? "个人头像 · 可选" : "个人头像"}</h2>
     <p>{pixel
       ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
       : direct
@@ -164,6 +165,8 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
           const file = event.dataTransfer.files[0];
           if (file) onPhoto(file);
         }}>
+        {/* ＋ 圆形只是装饰，上传入口的名字由 input 的 aria-label 提供 */}
+        <span className="proof-avatar-plus" aria-hidden="true">＋</span>
         <strong>{photoDataUrl ? "重新选择照片" : "上传照片"}</strong>
         <p className="proof-avatar-drop-hint">拖放照片到此处，或点击上传</p>
         <input aria-label="选择个人肖像照片" type="file" accept="image/png,image/jpeg,image/webp"
@@ -183,7 +186,7 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
     </>}
   </>;
   return inline
-    ? <section className="proof-avatar-inline" aria-labelledby="avatar-heading">{content}</section>
+    ? <ProofCard as="section" className="proof-style-card proof-avatar-inline" aria-labelledby="avatar-heading">{content}</ProofCard>
     : <ProofCard as="section" className="proof-avatar-card" aria-labelledby="avatar-heading">{content}</ProofCard>;
 }
 
@@ -536,24 +539,24 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     </section>}
 
     {phase === "quiz" && (draft || props.hasConfirmedResume) && <section className="proof-step-page">
-      <StepHeader number={3} title="挑选风格与头像" description="头像可选；选择网站风格后查看首屏样张，再生成完整作品集。" />
+      <StepHeader number={3} title="挑选风格与头像" description="头像可选；选择网站风格后首屏样张实时联动，再生成完整作品集。" />
       <div className="proof-style-layout">
         <ProofCard as="section" className="proof-style-preview" aria-label="首屏实时预览">
-          <h2>实时预览 / {stylePresets.find((preset) => preset.id === selectedPreset)?.label ?? "风格示意"}</h2>
+          {/* style.html：顶栏左侧固定、右侧跟模板名，预览区紧贴顶栏换肤 */}
+          <div className="proof-style-preview-bar">
+            <h2>实时预览 / 首屏样张</h2>
+            <span className="proof-style-preview-name">{stylePresets.find((preset) => preset.id === selectedPreset)?.label ?? "风格示意"}</span>
+          </div>
           <PortfolioSnapshot name={draft?.name.value ?? props.confirmedContent?.profile.name ?? ""} role={roles.find((entry) => entry.value === role)?.label ?? ""}
             intro={draft?.selfEvaluation[0]?.value ?? props.confirmedContent?.profile.summary ?? ""}
             project={previewProjectTitle} projectDescription={previewProjectDescription} tone={selectedPreset ?? "minimal"}
             photo={selectedPreset === "cyber" ? "/cyber-neutral-print-anime.webp" : pixelSelected ? pixelDefaultPortrait : photoDataUrl}
             draftPreview hidePortrait={selectedPreset !== "cyber"} />
-          <p>{pixelSelected ? "当前样张展示默认像素角色；上传照片后，生成你的个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象；上传照片后的专属头像以生成结果为准。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。头像位置暂时留空，生成后再查看头像效果。"}</p>
+          <p className="proof-style-preview-foot">{pixelSelected ? "当前样张展示默认像素角色；上传照片后，生成你的个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象；上传照片后的专属头像以生成结果为准。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。头像位置暂时留空，生成后再查看头像效果。"}</p>
         </ProofCard>
-        <ProofCard as="section" className="proof-style-controls" aria-label="头像与网站模板">
-        <AvatarPicker inline pixel={pixelSelected} direct={macaronSelected}
-          enabled={pixelSelected ? Boolean(props.pixelAvatarEnabled) : macaronSelected || avatarDemo && (!props.selectedTemplate || Boolean(portraitPolicy))}
-          disabledReason={avatarDemo ? "当前模板暂不支持照片生成；移除照片后可继续生成。" : undefined}
-          photoDataUrl={photoDataUrl} photoName={photoName}
-          generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
-        <section className="proof-style-card" aria-labelledby="website-style-heading">
+        {/* style.html：右栏三张独立卡，模板在前——头像行为随模板切换，先选模板再看头像 */}
+        <section className="proof-style-controls" aria-label="网站模板与头像">
+        <ProofCard as="section" className="proof-style-card" aria-labelledby="website-style-heading">
           <h2 id="website-style-heading">网站模板</h2>
           <div className="proof-style-options">
             {stylePresets.filter(preset => props.hasConfirmedResume || preset.id !== "pixel").map((preset) => <button type="button" key={preset.id} data-preset={preset.id} className={isPresetSelected(preset.id) ? "is-selected" : ""}
@@ -567,9 +570,14 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           {isTouch && <p className="proof-note">检测到触屏：卡片可手动切换，跑马灯恒定滚动。</p>}
           {progress && <p className="proof-status" role="status">{progress}</p>}
           {error && <p className="proof-inline-error" role="alert">{error}</p>}
-        </section>
+        </ProofCard>
+        <AvatarPicker inline pixel={pixelSelected} direct={macaronSelected}
+          enabled={pixelSelected ? Boolean(props.pixelAvatarEnabled) : macaronSelected || avatarDemo && (!props.selectedTemplate || Boolean(portraitPolicy))}
+          disabledReason={avatarDemo ? "当前模板暂不支持照片生成；移除照片后可继续生成。" : undefined}
+          photoDataUrl={photoDataUrl} photoName={photoName}
+          generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
         {/* ⑬ 展示方向分段控件：原生 select 升级为 radiogroup，方向键在首尾回绕，生成中锁定 */}
-        <section className="proof-style-card proof-role-segment" aria-labelledby="job-role-heading">
+        <ProofCard as="section" className="proof-style-card proof-role-segment" aria-labelledby="job-role-heading">
           <h2 id="job-role-heading">展示方向</h2>
           <div role="radiogroup" aria-labelledby="job-role-heading" id="job-role">
             {roles.map((option, index) => <button type="button" key={option.value} role="radio"
@@ -585,18 +593,16 @@ export function BuilderExperience(props: BuilderExperienceProps) {
                 event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[role="radio"]')[next].focus();
               }}>{option.label}</button>)}
           </div>
-        </section>
-        {/* 生成按钮独立容器：桌面右栏底部粘性，单栏下回到文档流 */}
+        </ProofCard>
+        {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
         <section className="proof-style-generate">
+          {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
+            : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}
           <ProofButton variant="primary" disabled={!props.selectedTemplate || generatingAvatar || Boolean(!pixelSelected && !macaronSelected && photoDataUrl && !portraitPolicy)} onClick={props.onGenerate}>
             {generatingAvatar ? "正在生成作品…" : "生成我的 Showcase →"}
           </ProofButton>
         </section>
-        </ProofCard>
-      </div>
-      <div className="proof-actions proof-style-actions">
-        {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
-          : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}
+        </section>
       </div>
     </section>}
 

@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import cssSource from "./styles.css?raw";
+import workflowSource from "./components/workflow-ui.css?raw";
 import "./styles.css";
 
 afterEach(() => {
@@ -82,6 +83,20 @@ it("aligns UI tokens with the jld2nd palette", () => {
 it("styles the macaron preset button and drops the retired warm rule", () => {
   expect(cssSource).toMatch(/\.proof-style-options button\[data-preset="macaron"\]\s*\{[^}]*background/);
   expect(cssSource).not.toMatch(/data-preset="warm"/);
+});
+
+// style.html 诊断：通用样张固定浅绿底，切到理性简约时预览不「换肤」。
+// 默认舞台改米白（pv-min），各模板再各自覆盖；jsdom 不做布局，只能钉源文本。
+it("keeps the generic preview stage warm off-white instead of green", () => {
+  const snapshot = cssSource.match(/\n\.proof-portfolio-snapshot\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(snapshot).toMatch(/background:\s*#f6f4f0/);
+  expect(snapshot).not.toMatch(/#e6f2e7/);
+});
+
+// style.html：模板卡三列一排（窄屏两列），五张卡占两行
+it("lays the template cards out in three columns", () => {
+  const options = workflowSource.match(/\.workflow-ui \.proof-style-options\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(options).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 });
 
 it("keeps the legacy entry selector spaced and limits right alignment to Agent tools", () => {
