@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import type { TemplateId } from "../../../../packages/contracts/src/config";
 import { demoTemplates } from "../demo/showcaseDemo";
+import { HomeEngagement } from "./HomeEngagement";
 import "./LaunchPage.css";
 
 type LaunchPageProps = {
@@ -334,9 +335,12 @@ export function LaunchPage({ projectCount, onProjects, onSample, onLegacyParse }
 
   return <div className="journey-home" ref={root}>
     <header className="journey-header">
-      <a className="journey-brand" href="#intro" aria-label="返回 BuildURProfile 首页顶部">
-        <img src="/logo.png" width={94} height={49} alt="BuildURProfile" />
-      </a>
+      <div className="journey-header-brand">
+        <a className="journey-brand" href="#intro" aria-label="返回 BuildURProfile 首页顶部">
+          <img src="/logo.png" width={94} height={49} alt="BuildURProfile" />
+        </a>
+        <HomeEngagement />
+      </div>
       <nav aria-label="首页导航">
         {navigation.map(({ target, label }) => <a key={target} href={`#${target}`}
           aria-current={active === target ? "location" : undefined}>{label}</a>)}

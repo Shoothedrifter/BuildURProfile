@@ -17,6 +17,7 @@ import { scoreAnswers } from "./lib/assessment";
 import { styleToConfig } from "./lib/mapping";
 import { skillShortLabels } from "./lib/resume";
 
+vi.mock("./components/HomeEngagement", () => ({ HomeEngagement: () => null }));
 vi.mock("./lib/pdf", () => ({ extractPdfText: vi.fn() }));
 vi.mock("./lib/generationApi", () => ({ generationApi: { generatePortfolio: vi.fn(),
   generatePixelAvatar: vi.fn(), pixelAvatarEnabled: vi.fn().mockResolvedValue(false),

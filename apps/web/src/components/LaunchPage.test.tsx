@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { LaunchPage } from "./LaunchPage";
 
+vi.mock("./HomeEngagement", () => ({ HomeEngagement: () => <span aria-label="首页统计" /> }));
+
 function renderLaunchPage() {
   const actions = { onProjects: vi.fn(), onSample: vi.fn(), onLegacyParse: vi.fn() };
   return { ...render(<LaunchPage projectCount={2} {...actions} />), actions };
@@ -11,6 +13,8 @@ describe("LaunchPage", () => {
   it("links each homepage control to its section and routes uploads to the standalone page", () => {
     const { container, actions } = renderLaunchPage();
     expect(screen.getByRole("heading", { name: /你的经历.*值得被看见/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "返回 BuildURProfile 首页顶部" }).nextElementSibling)
+      .toHaveAttribute("aria-label", "首页统计");
 
     const destinations = [
       ["了解功能", "features"],
