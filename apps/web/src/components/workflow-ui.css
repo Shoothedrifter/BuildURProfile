@@ -88,6 +88,14 @@
   padding: 6px 9px;
 }
 
+/* chip 内的小号实心按钮（upload.html .m-btn--sm） */
+.workflow-ui .proof-button--sm {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  box-shadow: 2px 2px 0 var(--proof-line);
+}
+
 .workflow-ui .proof-button:active:not(:disabled) {
   transform: translate(2px, 2px);
   box-shadow: none;
@@ -557,6 +565,9 @@
   .workflow-ui .proof-skeleton-card span,
   .workflow-ui .proof-parse-skeleton .proof-skeleton-card .ln,
   .workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
+    animation: none;
+  }
+  .workflow-ui .proof-parse-card .proof-progress-fill {
     animation: none;
   }
   .workflow-ui .proof-style-options button {

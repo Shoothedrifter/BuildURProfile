@@ -99,6 +99,31 @@ it("lays the template cards out in three columns", () => {
   expect(options).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 });
 
+// upload.html .dropzone：300px 高的虚线框；.is-hover 边框转实线 orange；进度条纹爬动，reduced-motion 下停住
+it("matches the upload mockup drop zone, hover and crawling progress bar", () => {
+  const zone = cssSource.match(/\n\.home-upload \.proof-upload-card\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(zone).toMatch(/min-height:\s*300px/);
+  expect(zone).toMatch(/border-width:\s*1\.5px;\s*border-style:\s*dashed/);
+  // 颜色由基础规则给（--proof-line）；同特异性后置的 border 简写会压掉悬停实线与校验失败红边，不得再写
+  expect(zone).not.toMatch(/border-color|[^-]border:\s/);
+  const hover = cssSource.match(/\n\.home-upload \.proof-upload-card\[data-dragging\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(hover).toMatch(/border-style:\s*solid/);
+  expect(hover).toMatch(/border-color:\s*var\(--workflow-orange\)/);
+  // upload.html .is-error 只换色不换线型：红虚线来自基础 [data-error] 规则的 danger 色
+  expect(cssSource).toMatch(/\n\.proof-upload-card\[data-error\]\s*\{[^}]*border-color:\s*var\(--workflow-danger\)/);
+  expect(cssSource).toMatch(/@keyframes proof-crawl/);
+  expect(cssSource).toMatch(/\.proof-parse-card \.proof-progress-fill\s*\{[^}]*animation:\s*proof-crawl/);
+  expect(workflowSource).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.proof-progress-fill\s*\{\s*animation:\s*none/);
+});
+
+// upload.html .m-card：右栏卡 20px 内边距；标题到栅格的间距与风格页一致
+it("tightens the upload rules card padding and the heading gap", () => {
+  const rules = cssSource.match(/\n\.home-upload \.proof-upload-rules\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rules).toMatch(/padding:\s*20px/);
+  const layout = cssSource.match(/\n\.home-upload \.proof-upload-layout\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(layout).toMatch(/margin-top:\s*12px/);
+});
+
 it("keeps the legacy entry selector spaced and limits right alignment to Agent tools", () => {
   document.body.innerHTML = `
     <div class="proof-entry-top" data-testid="legacy-entry">

@@ -659,3 +659,81 @@ it("lets the server validate when the preflight itself cannot run", async () => 
   await waitFor(() => expect(resumeApi.upload).toHaveBeenCalledTimes(1));
   view.unmount();
 });
+
+// upload.html：披露行（.privacy）跟在拖拽框 / chip 之后，解析中不再出现
+it("places the data notice below the drop zone and hides it once parsing starts", async () => {
+  vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2 });
+  vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+  vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
+  const view = render(<ResumeUpload />);
+  const zone = document.querySelector(".proof-upload-card")!;
+  const notice = screen.getByText(/模型供应商处理（OpenAI \/ 智谱 \/ 硅基流动）/).closest(".proof-privacy")!;
+  expect(zone.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  choosePdf("synthetic.pdf");
+  await screen.findByText(/✓ 页数/);
+  const chip = document.querySelector(".proof-file-chip")!;
+  expect(chip.compareDocumentPosition(document.querySelector(".proof-privacy")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
+  await screen.findByText(/已上传 synthetic\.pdf/);
+  expect(document.querySelector(".proof-privacy")).not.toBeInTheDocument();
+  view.unmount();
+});
+
+// upload.html：校验失败的两个出口放在红框内部，不再占下方操作区
+it("moves the validation-failure actions inside the red drop zone", async () => {
+  vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 28 });
+  const view = render(<ResumeUpload />);
+  choosePdf("full_profile.pdf");
+  await screen.findByRole("alert");
+  const zone = document.querySelector<HTMLElement>(".proof-upload-card[data-error]")!;
+  expect(within(zone).getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
+  expect(within(zone).getByText("了解如何压缩 PDF")).toBeInTheDocument();
+  expect(document.querySelector(".proof-actions")).not.toBeInTheDocument();
+  view.unmount();
+});
+
+// upload.html .tip-list：每条规则前带装饰性 ✓，三条「解析会做什么」前带序号
+it("leads each rule with a decorative key", async () => {
+  const view = render(<ResumeUpload />);
+  const rules = screen.getByRole("region", { name: "上传规则" });
+  const checks = rules.querySelectorAll(".proof-rule-key");
+  expect(checks).toHaveLength(5);
+  expect(checks[0]).toHaveAttribute("aria-hidden", "true");
+  expect(checks[0]).toHaveTextContent("✓");
+  choosePdf("synthetic.pdf");
+  const what = await screen.findByRole("region", { name: "解析会做什么" });
+  expect(Array.from(what.querySelectorAll(".proof-rule-key")).map((key) => key.textContent)).toEqual(["1", "2", "3"]);
+  view.unmount();
+});
+
+// upload.html .upload-steps：每步带 20px 圆形状态图标（✓ / ◌ / 序号），百分比右对齐
+it("renders each parse step with a round status icon and right-aligns the percentage", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(0);
+  try {
+    vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2 });
+    vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    const view = render(<ResumeUpload />);
+    choosePdf("synthetic.pdf");
+    await screen.findByText(/✓ 页数/);
+    fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
+    const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
+    const icons = Array.from(card.querySelectorAll(".proof-parse-steps .proof-step-dot"));
+    expect(icons.map((icon) => icon.textContent)).toEqual(["✓", "✓", "◌", "4"]);
+    expect(icons.every((icon) => icon.hasAttribute("aria-hidden"))).toBe(true);
+    expect(within(card).getByText(/约 60% · 已用时 0 秒/)).toHaveClass("proof-parse-pct");
+    view.unmount();
+  } finally { vi.useRealTimers(); }
+});
+
+// upload.html：chip 里「重新选择」是实心小按钮，「✕」是方形图标按钮；「再看看别的文件」与主按钮同为实心
+it("uses a small solid button and a square icon button in the file chip", async () => {
+  const view = render(<ResumeUpload />);
+  choosePdf("synthetic.pdf");
+  await screen.findByText(/✓ 页数/);
+  expect(screen.getByRole("button", { name: "重新选择" })).toHaveClass("proof-button--sm");
+  expect(screen.getByRole("button", { name: "移除文件" })).toHaveClass("proof-icon-button");
+  expect(screen.getByRole("button", { name: "再看看别的文件" })).not.toHaveClass("proof-button--quiet");
+  view.unmount();
+});

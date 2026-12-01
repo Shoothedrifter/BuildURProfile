@@ -297,19 +297,6 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
       <StepHeader {...heading} />
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
-          {/* 上传前披露：供应商在行内可见，「查看数据与保留说明」内联折叠细节；保留期限同时写在右侧规则卡 */}
-          <div className="proof-privacy">
-            <span aria-hidden="true">🔒</span> 整理所需文字将由配置的模型供应商处理（OpenAI / 智谱 / 硅基流动），
-            <details>
-              <summary>查看数据与保留说明</summary>
-              <ul>
-                <li>原件与草稿保留 30 天，可随时提前删除</li>
-                <li>供应商只接收逐条格式化的必要文字</li>
-                <li>照片只在主动提交后交给图像供应商</li>
-                <li>到期自动删除</li>
-              </ul>
-            </details>
-          </div>
           {/* 失败横幅放在拖拽框上方：主句 + 部分原因附带的解法句 */}
           {error && <div className="proof-error-banner" role="alert">
             <b className="proof-error-mark" aria-hidden="true">!</b>
@@ -331,7 +318,18 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); choose(event.dataTransfer.files[0]); }}>
             <span className="proof-upload-arrow" aria-hidden="true">↑</span>
             {validationFailed && file
-              ? <p className="proof-upload-title">{file.name} · {(file.size / 1_048_576).toFixed(1)}MB{pages ? ` · ${pages} 页` : ""}</p>
+              ? <>
+                <p className="proof-upload-title">{file.name} · {(file.size / 1_048_576).toFixed(1)}MB{pages ? ` · ${pages} 页` : ""}</p>
+                {/* 校验失败：换文件是唯一出路，不给上传入口；超限类原因附压缩方法（内联展开，不外链）。
+                    两个出口放在红框内（upload.html），不再占下方操作区 */}
+                <div className="proof-upload-card-actions">
+                  <ProofButton variant="primary" onClick={remove}>重新选择文件</ProofButton>
+                  {(errorCode === "PDF_PAGE_LIMIT" || errorCode === "FILE_TOO_LARGE") && <details className="proof-hint">
+                    <summary className="proof-button proof-button--quiet">了解如何压缩 PDF</summary>
+                    <p className="proof-microcopy">导出时缩小图片或拆分文档可减少页数与体积。</p>
+                  </details>}
+                </div>
+              </>
               : <>
                 <p className="proof-upload-title">{dragging ? "松开鼠标，开始解析简历" : "将 PDF 拖到这里，或点击选择文件"}</p>
                 <label className="proof-upload-trigger" htmlFor="proof-upload-input">
@@ -351,45 +349,50 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
                   : check.status === "skipped" ? <span> 未能预检，上传后由服务端校验</span>
                   : null}</span>
             </div>
-            <ProofButton variant="quiet" disabled={busy} onClick={() => inputRef.current?.click()}>重新选择</ProofButton>
-            <ProofButton variant="quiet" disabled={busy} aria-label="移除文件" onClick={remove}>✕</ProofButton>
+            <ProofButton variant="secondary" className="proof-button--sm" disabled={busy} onClick={() => inputRef.current?.click()}>重新选择</ProofButton>
+            {/* upload.html .icon-btn：26px 方形图标按钮，名字由 aria-label 提供 */}
+            <button type="button" className="proof-icon-button" disabled={busy} aria-label="移除文件" onClick={remove}>✕</button>
           </div>}
-          {!parsing && <div className="proof-actions">
-            {validationFailed
-              ? <>
-                {/* 校验失败：换文件是唯一出路，不给上传入口；超限类原因附压缩方法（内联展开，不外链） */}
-                <ProofButton variant="primary" onClick={remove}>重新选择文件</ProofButton>
-                {(errorCode === "PDF_PAGE_LIMIT" || errorCode === "FILE_TOO_LARGE") && <details className="proof-hint">
-                  <summary className="proof-button proof-button--quiet">了解如何压缩 PDF</summary>
-                  <p className="proof-microcopy">导出时缩小图片或拆分文档可减少页数与体积。</p>
-                </details>}
-              </>
-              : <>
-                {/* 选了新文件要等预检通过才能上传（预检本身没跑起来时放行，交给服务端）；刷新恢复的 fileId 没有本地文件，直接可重试 */}
-                <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" && check.status !== "skipped" : !fileId)} onClick={() => void start()}>
-                  {fileId ? "重新解析原 PDF" : "上传并解析简历 →"}</ProofButton>
-                {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
-                  尝试本机 OCR</ProofButton>}
-                {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
-                {file && !busy && <ProofButton variant="quiet" onClick={remove}>再看看别的文件</ProofButton>}
-                {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
-                {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
-              </>}
+          {/* 上传前披露跟在拖拽框 / chip 之后（upload.html .privacy）：供应商在行内可见，「查看数据与保留说明」内联折叠细节；
+              保留期限同时写在右侧规则卡。解析中已上传，不再显示 */}
+          {!parsing && <div className="proof-privacy">
+            <span aria-hidden="true">🔒</span> 整理所需文字将由配置的模型供应商处理（OpenAI / 智谱 / 硅基流动），
+            <details>
+              <summary>查看数据与保留说明</summary>
+              <ul>
+                <li>原件与草稿保留 30 天，可随时提前删除</li>
+                <li>供应商只接收逐条格式化的必要文字</li>
+                <li>照片只在主动提交后交给图像供应商</li>
+                <li>到期自动删除</li>
+              </ul>
+            </details>
+          </div>}
+          {/* 解析进行中与校验失败态都不渲染操作区：前者取消入口在解析卡，后者出口在红框内 */}
+          {!parsing && !validationFailed && <div className="proof-actions">
+            {/* 选了新文件要等预检通过才能上传（预检本身没跑起来时放行，交给服务端）；刷新恢复的 fileId 没有本地文件，直接可重试 */}
+            <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" && check.status !== "skipped" : !fileId)} onClick={() => void start()}>
+              {fileId ? "重新解析原 PDF" : "上传并解析简历 →"}</ProofButton>
+            {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
+              尝试本机 OCR</ProofButton>}
+            {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
+            {file && !busy && <ProofButton onClick={remove}>再看看别的文件</ProofButton>}
+            {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
+            {fileId && !busy && error && <ProofButton onClick={resetFile}>换一份文件</ProofButton>}
           </div>}
           {parsing ? <div className="proof-parse-card" role="status">
             <ol className="proof-parse-steps">
-              <li data-state="done"><span aria-hidden="true">✓</span>{firstLine}</li>
+              <li data-state="done"><span className="proof-step-dot" aria-hidden="true">✓</span>{firstLine}</li>
               {PARSE_STEPS.slice(1).map((label, index) => {
                 // row 是该行在后三步中的序号，与 STAGE_STEP 的步骤号对齐
                 const row = index + 1;
                 const state = row < activeStep ? "done" : row === activeStep ? "active" : "";
                 return <li key={label} data-state={state || undefined}>
-                  <span aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "◌" : row + 1}</span>
+                  <span className="proof-step-dot" aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "◌" : row + 1}</span>
                   {label}{state === "active" ? "…" : ""}
                 </li>;
               })}
             </ol>
-            <p>约 {progress ?? 0}% · 已用时 {elapsed} 秒</p>
+            <p className="proof-parse-pct">约 {progress ?? 0}% · 已用时 {elapsed} 秒</p>
             <div className="proof-progress-track" aria-hidden="true">
               <div className="proof-progress-fill" style={{ width: `${progress ?? 0}%` }} />
             </div>
@@ -424,19 +427,20 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             ? <ProofCard as="section" className="proof-upload-rules" aria-label="解析会做什么">
               <h3>解析会做什么</h3>
               <ol>
-                <li>提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）</li>
-                <li>生成原文对照，每条内容都可回溯到 PDF 页码</li>
-                <li>显示的模块内全部条目进入作品集，低置信度条目需核对</li>
+                {/* 序号只是装饰（upload.html .tip-list .k），读屏按列表语义朗读 */}
+                <li><span className="proof-rule-key" aria-hidden="true">1</span>提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）</li>
+                <li><span className="proof-rule-key" aria-hidden="true">2</span>生成原文对照，每条内容都可回溯到 PDF 页码</li>
+                <li><span className="proof-rule-key" aria-hidden="true">3</span>显示的模块内全部条目进入作品集，低置信度条目需核对</li>
               </ol>
             </ProofCard>
             : <ProofCard as="section" className="proof-upload-rules" aria-label="上传规则">
               <h3>上传规则</h3>
               <ul>
-                <li>仅 PDF · 单次 1 个文件</li>
-                <li>大小 ≤ 10MB · 页数 1–20 页</li>
-                <li>不支持加密文件，选中后即时提示</li>
-                <li>扫描版 PDF 解析失败后可尝试本机 OCR</li>
-                <li>原件与草稿保留 30 天，可随时提前删除</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>仅 PDF · 单次 1 个文件</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–20 页</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>扫描版 PDF 解析失败后可尝试本机 OCR</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>原件与草稿保留 30 天，可随时提前删除</li>
               </ul>
             </ProofCard>}
         </aside>
