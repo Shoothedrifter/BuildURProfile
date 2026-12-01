@@ -272,10 +272,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-three-grid .proof-card.is-current { background: var(--proof-accent-soft); }
 .proof-faq { display: grid; gap: 16px; }
 
+/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
 .proof-upload-layout {
   display: grid;
-  grid-template-columns: minmax(0, 824fr) minmax(300px, 448fr);
-  gap: 24px;
+  grid-template-columns: 1.6fr .9fr;
+  gap: 18px;
+  align-items: start;
   margin-top: 32px;
 }
 .proof-upload-card {
@@ -290,16 +292,28 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border-radius: var(--proof-radius);
   box-shadow: var(--proof-shadow);
   cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
 }
 .proof-upload-card.has-file { background: #fffaf7; }
-.proof-upload-card:focus-within, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
-.proof-upload-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; }
+/* 拖拽悬停：实线强调边 + 浅底 + 箭头上浮 + 轻微放大（reduced-motion 下关掉 transform） */
+.proof-upload-card[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); transform: scale(1.008); }
+/* input 常驻在拖拽框外面，键盘聚焦时用兄弟选择器给框画焦点环 */
+.proof-upload-input:focus-visible ~ .proof-upload-card, .proof-avatar-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
+.proof-upload-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.proof-upload-arrow { font-size: 64px; font-weight: 700; line-height: 1; transition: transform .15s ease; }
+.proof-upload-card[data-dragging] .proof-upload-arrow { transform: translateY(-4px); }
 .proof-upload-card > strong { font-size: 28px; line-height: 1.5; }
 .proof-upload-card > span:not(.proof-upload-arrow):not(.proof-button) { color: var(--proof-muted); font-size: 16px; }
 .proof-upload-card > small { max-width: 720px; color: var(--proof-muted); font-size: 14px; }
 .proof-upload-guide { min-height: 267px; }
 .proof-upload-guide ol { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--proof-muted); font-size: 16px; }
+.proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
+.proof-upload-rules h3 { margin: 0; font-size: 18px; }
+.proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
+/* 披露行：供应商句与「查看数据与保留说明」内联排布，展开后细节独占一行 */
+.proof-privacy { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13px; color: var(--proof-muted); }
+.proof-privacy summary { cursor: pointer; color: var(--workflow-orange); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.proof-privacy ul { flex-basis: 100%; margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;
@@ -310,6 +324,23 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-file-ready > div { display: grid; gap: 8px; }
 .proof-file-ready strong { font-size: 22px; }
 .proof-file-ready p { margin: 0; color: var(--proof-muted); font-size: 15px; }
+/* 已选文件 chip：缩略图 + 文件名/预检结果 + 「重新选择」「移除」两个安静按钮；窄屏自动换行 */
+.proof-file-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--proof-line);
+  border-radius: var(--proof-radius);
+  background: var(--proof-surface);
+  box-shadow: var(--proof-shadow);
+}
+.proof-file-chip > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.proof-file-chip strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proof-file-chip .proof-file-meta { font-size: 12px; color: var(--proof-muted); }
+.proof-file-chip .ok { color: var(--workflow-success); font-weight: 600; }
+.proof-file-thumb { flex: none; width: 42px; height: 52px; border: 1.5px solid var(--proof-line); border-radius: 4px; background-image: repeating-linear-gradient(#e8d9cf 0 1.5px, transparent 1.5px 8px); background-size: 78% 70%; background-position: center 10px; background-repeat: no-repeat; }
 .proof-error-card { margin-top: 24px; border-color: #7f2d24; box-shadow: 4px 4px 0 #7f2d24; }
 .proof-error-card strong { color: #7f2d24; }
 .proof-edge-section { margin-top: 32px; display: grid; gap: 16px; }
@@ -323,6 +354,19 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   gap: 24px;
   flex-wrap: wrap;
 }
+/* ⑨ 编辑器底部粘性确认栏：贴底跟随滚动，摘要靠左自动占位，删除与主按钮靠右 */
+.proof-step-page > .proof-actions.proof-confirm-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: 32px;
+  padding: 14px 0;
+  background: var(--proof-surface);
+  border-top: 1.5px solid var(--proof-line);
+  flex-wrap: wrap;
+}
+.proof-confirm-summary { margin: 0; margin-right: auto; color: var(--proof-muted); }
+.proof-confirm-summary [data-pending] { color: var(--workflow-orange); font-weight: 700; }
 
 .proof-confirm-layout {
   margin-top: 32px;
@@ -355,7 +399,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-form-stack > header h2 { margin: 0; font-size: 22px; }
 .proof-form-stack > header p { margin: 0; color: var(--proof-muted); font-size: 15px; }
 .proof-field { display: grid; gap: 8px; color: var(--proof-ink); font-size: 14px; font-weight: 700; }
-.proof-field input, .proof-field textarea, .proof-field select, .proof-role-select select {
+.proof-field input, .proof-field textarea, .proof-field select {
   width: 100%;
   border: 1.5px solid var(--proof-line);
   border-radius: var(--proof-radius);
@@ -394,47 +438,69 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   gap: 24px;
   align-items: start;
 }
-.proof-avatar-card { position: sticky; top: 20px; display: grid; gap: 16px; }
-.proof-avatar-upload { display: grid; gap: 12px; justify-items: start; cursor: pointer; }
+.proof-avatar-card { display: grid; gap: 16px; }
+/* ⑫ 头像区兼作拖放目标：默认虚线框，文件悬停时实线高亮；style.html 改为居中的 ＋ 圆标 + 两行提示 */
+.proof-avatar-upload { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 120px; cursor: pointer; border: 1.5px dashed var(--proof-line); border-radius: var(--proof-radius); padding: 18px; background: #fff; text-align: center; font-size: 12.5px; color: var(--proof-muted); transition: background .15s; }
+.proof-avatar-upload:hover { background: var(--proof-accent-soft); }
+.proof-avatar-upload[data-dragging] { border-style: solid; border-color: var(--proof-accent); background: var(--proof-accent-soft); }
 .proof-avatar-upload input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.proof-avatar-upload > strong { padding: 14px 24px; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); background: var(--proof-accent); box-shadow: 3px 3px 0 var(--proof-line); font-size: 15px; }
+.proof-avatar-plus { width: 46px; height: 46px; display: grid; place-items: center; border: 1.5px solid var(--proof-line); border-radius: 50%; background: var(--proof-accent-soft); color: var(--proof-ink); font-size: 20px; line-height: 1; }
+.proof-avatar-upload > strong { color: var(--proof-ink); font-size: 13.5px; }
+.proof-avatar-upload > p { margin: 0; color: inherit; font-size: inherit; }
 .proof-file-name { overflow-wrap: anywhere; }
-.proof-avatar-inline { display: grid; justify-items: start; gap: 20px; }
-.proof-style-controls .proof-avatar-inline h2, .proof-style-controls .proof-style-card h2 { margin: 0; font-size: 24px; line-height: 1.5; }
-.proof-style-controls .proof-avatar-inline > p:first-of-type { font-size: 16px; }
-.proof-style-controls .proof-avatar-formats { color: var(--proof-ink); font-size: 14px; }
-.proof-style-card { display: grid; justify-items: stretch; gap: 20px; }
-.proof-style-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.proof-style-controls .proof-avatar-inline > p:first-of-type { font-size: 13px; }
+.proof-style-controls .proof-avatar-formats { color: var(--proof-muted); font-size: 12.5px; }
+/* style.html：右栏三张独立卡，标题 13.5px 粗体单行，卡内元素间距 12px */
+.proof-style-card { display: grid; justify-items: stretch; gap: 12px; }
+.proof-style-controls > .proof-style-card { padding: 20px; }
+.proof-style-card h2 { margin: 0; font-size: 13.5px; font-weight: 700; line-height: 1.5; }
+.proof-style-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .proof-style-options button {
-  min-height: 54px;
+  position: relative;
+  min-height: 96px;
   padding: 12px;
   display: flex;
-  align-items: center;
-  gap: 16px;
-  border: 0;
-  border-radius: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  border: 1.5px solid var(--proof-line);
+  border-radius: var(--proof-radius);
   background: #f6f1e7;
   color: var(--proof-ink);
   text-align: left;
   cursor: pointer;
+  box-shadow: 2px 2px 0 var(--proof-line);
+  transition: transform .12s;
 }
-.proof-style-options button[data-preset="macaron"] { background: linear-gradient(135deg, #e0a6b5, #fed2bc 55%, #deedc3); color: #4a3840; }
-.proof-style-options button[data-preset="minimal"] { background: #d8eadb; }
-.proof-style-options button[data-preset="bold"] { background: #dce7f7; }
-.proof-style-options button[data-preset="pixel"] { background: #222d42; color: #ffca7d; }
-.proof-style-options button[data-preset="pixel"].is-selected { outline-color: #ffca7d; }
+/* 五套配色按 style.html：赛博深紫渐变、像素棋盘格、马卡龙三色渐变、简约米白、大胆淡蓝 */
+.proof-style-options button[data-preset="cyber"] { background: linear-gradient(135deg, #1d1436, #3b1f5e); color: #c9b8ff; }
+.proof-style-options button[data-preset="cyber"] > strong { color: #8fe3ff; }
+.proof-style-options button[data-preset="macaron"] { background: linear-gradient(120deg, #ffd9e0, #ffe9d1 55%, #d9f0e2); color: #8a4a5e; }
+.proof-style-options button[data-preset="minimal"] { background: #f4f2ee; color: #333; }
+.proof-style-options button[data-preset="bold"] { background: #dceafd; color: #24417a; }
+.proof-style-options button[data-preset="pixel"] { background: repeating-conic-gradient(#ffe9c9 0 25%, #ffd9a0 0 50%) 0 0 / 16px 16px; color: #7a4a2b; }
 .proof-portfolio-snapshot--pixel { background: #1a2437; color: #fff2d9; }
 .proof-portfolio-snapshot--pixel img { image-rendering: pixelated; }
-.proof-style-options button:first-child { background: #23142f; color: #fff; }
-.proof-style-options button.is-selected { outline: 2px solid var(--proof-line); outline-offset: -2px; }
-.proof-style-options button:first-child.is-selected { outline-color: #9b5bda; }
-.proof-style-options button > strong { min-width: 2ch; font-size: 20px; }
-.proof-style-options button > b { font-size: 20px; line-height: 1.5; }
-.proof-style-controls .proof-style-preserve { font-size: 14px; }
+/* ⑩ 选中态：3px 橙色 outline 外扩 2px + 卡内右上角对勾角标；键盘焦点环在 workflow-ui.css 换墨色与之区分 */
+.proof-style-options button.is-selected { outline: 3px solid var(--workflow-orange); outline-offset: 2px; }
+.proof-tpl-tick { position: absolute; top: 7px; right: 7px; width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid var(--proof-line); border-radius: 50%; background: var(--workflow-orange); color: #fff; font-size: 11px; line-height: 1; }
+@media (hover: hover) {
+  .proof-style-options button:not(:disabled):hover { transform: translateY(-2px); }
+}
+.proof-style-options button > strong { min-width: 2ch; font-size: 15px; font-weight: 800; letter-spacing: .05em; }
+.proof-style-options button > b { font-size: 12px; font-weight: 700; line-height: 1.5; }
+.proof-style-controls .proof-style-preserve { font-size: 12.5px; }
 .proof-style-card > .proof-button { justify-self: start; }
-.proof-role-select { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 18px; border-block: 1px solid #d8c9c0; color: var(--proof-ink); font-size: 15px; font-weight: 700; }
-.proof-role-select select { width: min(100%, 360px); background: var(--proof-surface); }
-.proof-style-actions .proof-role-select { width: min(100%, 460px); margin-left: auto; padding-block: 0; border: 0; }
+/* ⑬ 展示方向分段控件：连体按钮组 + 硬阴影，选中项浅橙底墨字（style.html .seg） */
+.proof-role-segment [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 0; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); overflow: hidden; box-shadow: 2px 2px 0 var(--proof-line); }
+.proof-role-segment [role="radio"] { flex: 1 1 auto; padding: 9px 6px; border: 0; border-right: 1px solid rgba(38, 38, 38, .2); background: var(--proof-surface); font: inherit; font-size: 12.5px; color: var(--proof-muted); cursor: pointer; }
+.proof-role-segment [role="radio"]:last-child { border-right: 0; }
+.proof-role-segment [role="radio"][aria-checked="true"] { background: var(--proof-accent); color: var(--proof-ink); font-weight: 700; }
+.proof-role-segment [role="radio"]:disabled { opacity: .6; cursor: not-allowed; }
+/* 操作行：「← 返回资料」与生成并排（style.html），桌面右栏底部粘性；粘性时用页面底色遮住下方滚动内容 */
+.proof-style-generate { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 14px 0 0; background: var(--proof-bg); }
+.proof-style-generate .proof-button--primary { flex: 1; justify-content: center; }
 .proof-note, .proof-status { margin: 0; padding: 12px 14px; border-left: 3px solid var(--proof-line); background: var(--proof-accent-soft); color: var(--proof-muted); font-size: 12px; line-height: 1.6; }
 
 .proof-result-layout {
@@ -522,12 +588,18 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-delivery-layout { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 640fr) minmax(0, 632fr); gap: 24px; }
 .proof-delivery-summary, .proof-unlock-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 .proof-style-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-.proof-style-controls { min-width: 0; padding: 24px; display: grid; align-content: start; gap: 20px; }
-.proof-style-preview { position: static; display: grid; align-content: start; gap: 18px; }
-.proof-style-preview h2 { margin: 0; font-size: 18px; }
-.proof-style-preview > p { font-size: 13px; }
-.proof-portfolio-snapshot { min-width: 0; padding: 30px; display: grid; align-content: start; gap: 16px; border-radius: 12px; background: #e6f2e7; color: #17251c; overflow: hidden; }
-.proof-portfolio-snapshot--bold { background: #dce7f7; }
+/* 右栏只做网格容器，不再是卡片；三张卡各自带边框阴影（style.html m-card） */
+.proof-style-controls { min-width: 0; display: grid; align-content: start; gap: 14px; }
+/* 预览卡：顶栏 / 舞台 / 底栏三层贴合，不留内边距 */
+.proof-style-preview { position: static; display: grid; align-content: start; gap: 0; overflow: hidden; }
+.proof-style-preview-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(38, 38, 38, .2); font-size: 12.5px; color: var(--proof-muted); }
+.proof-style-preview-bar h2 { margin: 0; font-size: inherit; font-weight: 500; line-height: 1.5; }
+.proof-style-preview-name { flex: none; color: var(--proof-ink); font-weight: 700; }
+.proof-style-preview-foot { padding: 10px 14px; border-top: 1px solid rgba(38, 38, 38, .2); font-size: 12.5px; }
+.proof-style-preview > :is(.macaron-template-preview, .pixel-template-preview, .proof-portfolio-snapshot) { border-radius: 0; }
+/* 舞台默认米白（style.html pv-min），各模板再各自覆盖；换模板时底色渐变 */
+.proof-portfolio-snapshot { min-width: 0; padding: 30px; display: grid; align-content: start; gap: 16px; border-radius: 12px; background: #f6f4f0; color: #17251c; overflow: hidden; transition: background .3s; }
+.proof-portfolio-snapshot--bold { background: #e4eeff; }
 .proof-portfolio-snapshot--cyber { display: block; position: relative; min-height: 420px; background: radial-gradient(circle at 58% 60%, #3c174c, #0c0c0c 64%); color: #fff; }
 .proof-portfolio-snapshot--cyber > span, .proof-portfolio-snapshot--cyber > small { display: block; position: relative; z-index: 2; }
 .proof-portfolio-snapshot.proof-portfolio-snapshot--cyber > strong { display: block; position: relative; z-index: 1; margin-top: 54px; font-family: Kanit, "Arial Narrow", sans-serif; font-size: clamp(48px, 7vw, 94px); line-height: .85; text-transform: uppercase; background: linear-gradient(180deg, #fff 15%, #bdc4d9 68%, #6b6d82); color: transparent; background-clip: text; }
@@ -618,13 +690,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-demo-page { min-height: 100vh; background: var(--proof-bg, #fff5ef); padding: 16px; }
 .proof-demo-toolbar { width: min(100%, 1600px); margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; color: #66615d; font: 700 11px/1.5 ui-monospace, monospace; letter-spacing: .12em; }
 
+/* 上传页两栏在 860px 以下折成单栏：主列在前、规则卡在后（比例 1.6fr/.9fr 在此宽度下右栏过窄） */
+@media (max-width: 860px) {
+  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 1100px) {
   .proof-page { padding: 24px; gap: 24px; }
   .proof-nav { grid-template-columns: 1fr auto; }
   .proof-nav nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; overflow-x: auto; padding-top: 8px; }
   .proof-nav > .proof-button { grid-column: 2; grid-row: 1; }
   .proof-landing-hero { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
-  .proof-upload-layout { grid-template-columns: minmax(0, 1fr); }
   .proof-confirm-layout { grid-template-columns: 240px minmax(0, 1fr); }
   .proof-confirm-help { position: static; grid-column: 1 / -1; }
   .proof-style-layout { grid-template-columns: minmax(0, 1fr); }
@@ -669,9 +745,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .proof-confirm-editor { min-height: 0; }
   .proof-form-stack { gap: 16px; }
   .proof-entry-top { align-items: flex-start; flex-direction: column; }
-  .proof-style-options { grid-template-columns: minmax(0, 1fr); }
-  .proof-role-select { align-items: stretch; flex-direction: column; }
-  .proof-role-select select { width: 100%; max-width: none; }
+  .proof-style-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .proof-result-layout { margin-top: 20px; }
   .proof-result-next { align-items: stretch; flex-direction: column; }
   .proof-result-next .proof-button { width: 100%; }
@@ -680,6 +754,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .proof-publish-actions { justify-content: stretch; }
   .proof-publish-actions .proof-button, .proof-actions .proof-button { width: 100%; }
   .proof-actions { align-items: stretch; flex-direction: column; }
+  /* 窄屏粘性确认栏纵向变高，主内容区留出底部空间避免盖住最后的模块 */
+  .proof-confirm-actions { gap: 12px; }
+  .proof-main { padding-bottom: 72px; }
   .proof-unlock-actions, .proof-share-actions { align-items: stretch; flex-direction: column; }
   .proof-project-list li { align-items: flex-start; grid-template-columns: 1fr; }
   .proof-project-list .proof-project-delete-confirm { grid-column: 1; }
@@ -700,22 +777,102 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-title { margin: 0; font-size: 20px; font-weight: 700; }
 .proof-upload-trigger { position: relative; display: inline-flex; }
 .proof-upload-trigger input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* 与页内主按钮（.workflow-ui .proof-button）等高，不再单独放大 */
 .proof-upload-button { display: inline-flex; align-items: center; justify-content: center; pointer-events: none;
-  min-height: 55px; padding: 14px 24px; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius);
-  background: var(--proof-accent); font-weight: 700; }
+  min-height: 42px; padding: 7px 14px; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius);
+  background: var(--proof-accent); font-size: 14px; font-weight: 700; }
 .proof-upload-trigger input:focus-visible + .proof-upload-button { outline: 3px solid #262626; outline-offset: 3px; }
 .proof-file-ready strong { display: block; }
 .proof-file-ready span { color: var(--proof-muted); font-size: 14px; }
-.proof-parse-card { display: grid; gap: 14px; padding: 24px; border: 1.5px solid var(--proof-line);
+.proof-parse-card { display: grid; gap: 14px; padding: 20px; border: 1.5px solid var(--proof-line);
   border-radius: var(--proof-radius); background: var(--proof-surface); box-shadow: var(--proof-shadow); }
-.proof-parse-card > p { margin: 0; }
-.proof-parse-steps { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; color: var(--proof-muted); }
-.proof-parse-steps span[data-state="done"], .proof-parse-steps span[data-state="active"] {
-  color: var(--proof-ink); font-weight: 700; }
-.proof-parse-steps span[data-state="active"]::after { content: " ●"; }
-.proof-progress-track { height: 10px; border: 1.5px solid var(--proof-line); border-radius: 999px;
-  background: var(--proof-bg); overflow: hidden; }
-.proof-progress-fill { height: 100%; background: var(--proof-accent); transition: width .3s ease; }
+/* 百分比靠右（upload.html .pct），等宽数字免得每秒跳动时宽度抽动 */
+.proof-parse-card > .proof-parse-pct { margin: 0; text-align: right; font-size: 12.5px; color: var(--proof-muted); font-variant-numeric: tabular-nums; }
+/* 解析四步：每行 = 20px 圆形状态图标 + 文案；已完成行文字回到弱化色，只靠图标绿底标示 */
+.proof-parse-steps { display: grid; gap: 10px; margin: 0; padding: 0; font-size: 13px; color: var(--proof-muted); }
+.proof-parse-steps li { display: flex; align-items: center; gap: 10px; }
+.proof-parse-steps li[data-state="active"] { color: var(--proof-ink); font-weight: 600; }
+.proof-step-dot { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--proof-line); border-radius: 50%; background: var(--proof-surface); font-size: 11px; }
+.proof-parse-steps li[data-state="done"] .proof-step-dot { border-color: var(--workflow-success); background: var(--workflow-success-soft); color: var(--workflow-success); }
+.proof-parse-steps li[data-state="active"] .proof-step-dot { background: var(--proof-accent); }
+.proof-progress-track { height: 8px; border: 1px solid var(--proof-line); border-radius: 999px;
+  background: var(--proof-surface); overflow: hidden; }
+/* 斜纹进度缓慢爬动表达「进行中」（upload.html .progress-fill crawl）；reduced-motion 下在 workflow-ui.css 停住 */
+.proof-parse-card .proof-progress-fill { height: 100%; transition: width .3s ease;
+  background: repeating-linear-gradient(45deg, var(--proof-accent) 0 10px, var(--proof-accent-soft) 10px 20px);
+  animation: proof-crawl 1.2s linear infinite; }
+@keyframes proof-crawl { to { background-position: 28px 0; } }
+/* 解析中右栏骨架：预览即将生成的条目卡轮廓 */
+.proof-parse-skeleton { display: grid; gap: 12px; }
+.proof-skeleton-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--proof-line); background: var(--proof-surface); }
+.proof-skeleton-card span { display: block; height: 12px; background: var(--proof-accent-soft); animation: proof-skeleton 1.2s ease-in-out infinite alternate; }
+@keyframes proof-skeleton { to { opacity: .45; } }
+/* 上传页解析骨架改为线状 shimmer；上面的 .proof-skeleton-card span 闪烁仍供编辑器读取骨架复用，不动 */
+.proof-parse-skeleton .proof-skeleton-card .ln {
+  display: block; height: 11px; border-radius: 4px;
+  background: linear-gradient(90deg, #f2e4d9 25%, #fbf1e8 45%, #f2e4d9 65%);
+  background-size: 200% 100%;
+  animation: proof-shimmer 1.3s infinite;
+}
+@keyframes proof-shimmer { to { background-position: -200% 0; } }
+/* 上传 / 解析失败横幅：与 .proof-inline-error 同色系；左侧感叹号 + 右侧文案两栏，主句加粗、解法句弱化 */
+.proof-error-banner {
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1.5px solid var(--workflow-danger, #7f2d24);
+  background: var(--workflow-danger-soft, #fff0eb);
+}
+.proof-error-banner > div { min-width: 0; }
+.proof-error-banner p { margin: 0; }
+.proof-error-banner p + p { margin-top: 6px; }
+.proof-error-banner strong { font-weight: 700; }
+.proof-error-mark { color: var(--workflow-danger, #7f2d24); font-weight: 800; line-height: 1.6; }
+/* 校验失败：拖拽框转红框（箭头同色），不再显示「点击选择」，光标恢复默认 */
+.proof-upload-card[data-error] { border-color: var(--workflow-danger); background: var(--workflow-danger-soft); cursor: default; }
+.proof-upload-card[data-error] .proof-upload-arrow { color: var(--workflow-danger); }
+/* 「了解如何压缩 PDF」内联折叠：summary 借按钮样式，去掉默认三角标记；顶对齐免得展开时把旁边的按钮挤下去 */
+.proof-hint { align-self: flex-start; }
+.proof-hint summary { list-style: none; cursor: pointer; }
+.proof-hint summary::-webkit-details-marker { display: none; }
+.proof-hint > p { margin-top: 6px; }
+/* 常见校验失败：原因标签橙色加粗 + 说明两列 */
+.proof-upload-rules dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; font-size: 13px; color: var(--proof-muted); }
+.proof-upload-rules dt { color: var(--workflow-orange); font-weight: 700; }
+.proof-upload-rules dd { margin: 0; }
+/* 右栏列表前的装饰性 ✓ / 序号（upload.html .tip-list .k）：橙色加粗，读屏跳过 */
+.proof-rule-key { flex: none; color: var(--workflow-orange); font-weight: 700; }
+/* chip 里的方形图标按钮（upload.html .icon-btn）：26px 方框，名字由 aria-label 提供 */
+.proof-icon-button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+  border: 1px solid var(--proof-line); border-radius: 5px; background: var(--proof-surface); color: var(--proof-muted);
+  font: inherit; font-size: 12px; cursor: pointer; }
+.proof-icon-button:hover:not(:disabled) { background: var(--proof-accent-soft); color: var(--proof-ink); }
+.proof-icon-button:focus-visible { outline: 3px solid var(--workflow-orange); outline-offset: 2px; }
+.proof-icon-button:disabled { opacity: .45; cursor: not-allowed; }
+/* 校验失败红框内的两个出口：并排居中，展开压缩说明时随框向下 */
+.proof-upload-card-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 10px; }
+
+/* ---------- /upload 步骤页按 upload.html 对齐（.home-upload 限定，不影响 BuilderExperience 的兼容上传框） ---------- */
+.home-upload .proof-upload-layout { margin-top: 12px; }
+.home-upload .proof-upload-main { gap: 14px; }
+.home-upload .proof-actions { margin-top: 0; gap: 12px; }
+.home-upload .proof-privacy { font-size: 12.5px; }
+/* 拖拽框：300px 高的虚线框（upload.html .dropzone）。只改线宽与线型、不写颜色：
+   基础规则已给 --proof-line，这里若用 border 简写会同特异性后置压掉悬停实线与校验失败的红边 */
+.home-upload .proof-upload-card { min-height: 300px; padding: 34px 24px; gap: 14px; border-width: 1.5px; border-style: dashed; }
+.home-upload .proof-upload-arrow { font-size: 34px; }
+.home-upload .proof-upload-title { font-size: 15.5px; font-weight: 600; }
+/* 拖拽悬停：边框转 orange 实线（上面的 dashed 后置会压掉基础规则的 solid，这里补回），箭头同色上浮（upload.html .is-hover） */
+.home-upload .proof-upload-card[data-dragging] { border-style: solid; border-color: var(--workflow-orange); }
+.home-upload .proof-upload-card[data-dragging] .proof-upload-arrow { color: var(--workflow-orange); transform: translateY(-6px); }
+.home-upload .proof-upload-card .proof-hint { align-self: center; }
+/* 右栏卡：20px 内边距、13.5px 标题、12.5px 列表，每项前带 .proof-rule-key */
+.home-upload .proof-upload-rules { padding: 20px; }
+.home-upload .proof-upload-rules h3 { margin-bottom: 10px; font-size: 13.5px; }
+.home-upload .proof-upload-rules :is(ul, ol) { font-size: 12.5px; }
+.home-upload .proof-upload-rules :is(ul, ol) li { display: flex; gap: 8px; }
+.home-upload .proof-upload-rules dl { font-size: 12.5px; }
 
 /* 编辑器页 */
 .proof-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 24px; }
@@ -726,7 +883,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-module-head h2 { margin: 0 auto 0 0; font-size: 20px; }
 .proof-module-badge { padding: 4px 12px; border: 1.5px solid var(--proof-line); border-radius: 999px;
   background: var(--proof-bg); font-size: 12px; font-weight: 700; white-space: nowrap; }
-.proof-module-badge[data-pending] { background: var(--proof-accent-soft); }
 .proof-module-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--proof-muted); }
 .proof-hidden-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 12px 16px; border: 1.5px dashed var(--proof-line); border-radius: var(--proof-radius);

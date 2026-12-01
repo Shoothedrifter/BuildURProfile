@@ -6,6 +6,10 @@
   --proof-muted: #6c5e54;
   --proof-radius: 7px;
   --workflow-orange: #ad4517;
+  --workflow-danger: #b3261e;
+  --workflow-danger-soft: #fdf0ee;
+  --workflow-success: #1d6b33;
+  --workflow-success-soft: #dff3e2;
   --workflow-sticky-offset: 110px;
   gap: 24px;
   min-height: 100svh;
@@ -82,6 +86,14 @@
 .workflow-ui .proof-button--quiet {
   min-height: 36px;
   padding: 6px 9px;
+}
+
+/* chip 内的小号实心按钮（upload.html .m-btn--sm） */
+.workflow-ui .proof-button--sm {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  box-shadow: 2px 2px 0 var(--proof-line);
 }
 
 .workflow-ui .proof-button:active:not(:disabled) {
@@ -168,7 +180,7 @@
   padding: clamp(14px, 1.65vw, 24px);
 }
 
-.workflow-ui :is(.proof-field, .proof-role-select) :is(input:not([type="checkbox"]), textarea, select) {
+.workflow-ui .proof-field :is(input:not([type="checkbox"]), textarea, select) {
   min-width: 0;
   padding: 9px 11px;
   border: 1px solid #baada1;
@@ -213,6 +225,57 @@
   font-size: 17px;
 }
 
+/* 清单头：进度环（conic-gradient 按 --proof-progress 填充）+ 副文案 */
+.workflow-ui .proof-checklist-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.workflow-ui .proof-progress-ring {
+  --proof-progress: 0%;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--workflow-success) var(--proof-progress), var(--proof-line) 0);
+}
+
+.workflow-ui .proof-progress-ring i {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--proof-surface);
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 清单项前的状态标记：已完成实心绿 ✓，待确认实心橙显示条数 */
+.workflow-ui .proof-checklist-mark {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.workflow-ui .proof-checklist-mark[data-done] {
+  background: var(--workflow-success);
+  color: #fff;
+}
+
+.workflow-ui .proof-checklist-mark[data-pending] {
+  background: var(--workflow-orange);
+  color: #fff;
+}
+
 .workflow-ui .proof-module-nav nav {
   gap: 4px;
   margin-top: 12px;
@@ -232,8 +295,72 @@
   text-decoration: none;
 }
 
+.workflow-ui .proof-module-nav nav button.is-active {
+  box-shadow: inset 3px 0 0 var(--workflow-orange);
+}
+
 .workflow-ui .proof-module-card {
   scroll-margin-top: var(--workflow-sticky-offset);
+}
+
+/* ⑥ 三态徽标：待确认橙实色 / 已核对绿实色 / 已识别绿描边；待确认模块橙色虚线外框 */
+.workflow-ui .proof-module-card[data-pending] {
+  outline: 2px dashed var(--workflow-orange);
+  outline-offset: 3px;
+}
+
+.workflow-ui :is(.proof-module-badge, .proof-entry-badge)[data-state="wait"] {
+  border-color: transparent;
+  background: var(--workflow-orange);
+  color: #fff;
+}
+
+.workflow-ui :is(.proof-module-badge, .proof-entry-badge)[data-state="ok"] {
+  border-color: transparent;
+  background: var(--workflow-success);
+  color: #fff;
+}
+
+.workflow-ui :is(.proof-module-badge, .proof-entry-badge)[data-state="auto"] {
+  border: 1px solid var(--workflow-success);
+  background: var(--workflow-success-soft);
+  color: var(--workflow-success);
+}
+
+.workflow-ui .proof-entry-badge {
+  align-self: center;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.workflow-ui .proof-confirm-entry[data-state="wait"] {
+  border-left: 3px solid var(--workflow-orange);
+}
+
+/* ⑦ 跳页高亮：当前定位到 PDF 的条目左侧橙线 */
+.workflow-ui .proof-confirm-entry[data-active] {
+  box-shadow: inset 3px 0 0 var(--workflow-orange);
+}
+
+/* 原文对照标题作为跳页按钮：沿用 p 版本的字号与间距，橙色提示可点 */
+.workflow-ui button.proof-entry-source-head {
+  all: unset;
+  display: inline-block;
+  margin: 0 0 6px;
+  cursor: pointer;
+  color: var(--workflow-orange);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* all: unset 会连 UA 的焦点轮廓一起清掉，这里补回 */
+.workflow-ui button.proof-entry-source-head:focus-visible {
+  outline: 2px solid var(--workflow-orange);
+  outline-offset: 2px;
 }
 
 .workflow-ui .proof-confirm-entry {
@@ -259,42 +386,97 @@
   height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
 }
 
-.workflow-ui .proof-style-layout {
-  grid-template-columns: minmax(0, 1.85fr) minmax(360px, 1fr);
-  gap: 24px;
-  margin-top: 12px;
+/* 图片页签下面板解除粘性：图片列表可能比视口高，粘住会让底部的图片滚不到 */
+.workflow-ui .proof-pdf-panel[data-tab="images"] {
+  position: static;
 }
 
-.workflow-ui .proof-style-preview {
-  background: #fffaf5;
+/* 图片区已是面板内容，不再套一层卡边框与阴影 */
+.workflow-ui .proof-pdf-panel #source-panel-images {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.workflow-ui .proof-style-options {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* ⑦ 原文面板页签：PDF 原文 / 图片材料，选中项底部橙线 */
+.workflow-ui .proof-source-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1.5px solid var(--proof-line);
+}
+
+.workflow-ui .proof-source-tabs [role="tab"] {
+  flex: 1;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--proof-muted);
+}
+
+.workflow-ui .proof-source-tabs [role="tab"][aria-selected="true"] {
+  color: var(--proof-ink);
+  box-shadow: inset 0 -3px 0 var(--workflow-orange);
+}
+
+/* 编辑器读取中：三栏骨架（清单线 / 条目卡 / 原文面板），复用上传页的 proof-skeleton 动画 */
+.workflow-ui .proof-confirm-skeleton > [aria-hidden] {
+  display: grid;
+  align-content: start;
   gap: 10px;
 }
 
-.workflow-ui .proof-style-options button {
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 3px;
-  min-height: 76px;
-  padding: 10px;
-  border: 1px solid #473b34;
-  border-radius: 5px;
+.workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
+  animation: proof-skeleton 1.2s ease-in-out infinite alternate;
 }
 
-.workflow-ui .proof-style-options button b {
-  font-size: 14px;
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-line {
+  display: block;
+  height: 14px;
+  margin-block: 4px;
+  background: var(--proof-accent-soft);
 }
 
-.workflow-ui .proof-style-options button.is-selected {
-  box-shadow: 3px 3px 0 var(--proof-line);
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-card {
+  min-height: 120px;
+  border: 1px solid var(--proof-line);
+  background: var(--proof-surface);
 }
 
+.workflow-ui .proof-confirm-skeleton .proof-skeleton-card--pdf {
+  position: sticky;
+  top: var(--workflow-sticky-offset);
+  min-height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
+}
+
+/* style.html .st-layout：预览 1.35fr / 配置 1fr，间距 18px */
+.workflow-ui .proof-style-layout {
+  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  gap: 18px;
+  margin-top: 12px;
+}
+
+/* 顶栏 / 舞台 / 底栏贴合，覆盖 .proof-card 的统一内边距 */
+.workflow-ui .proof-style-layout > .proof-style-preview {
+  padding: 0;
+  overflow: hidden;
+  background: var(--proof-surface);
+}
+
+/* style.html .tpl-grid：三列一排，五张卡占两行 */
+.workflow-ui .proof-style-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ⑩ 选中态 3px 橙 outline 外扩 2px 在 styles.css；键盘焦点换成墨色环——同一位置的 outline 只能有一个，
+   橙环与墨环靠颜色区分，选中的卡获得焦点时对勾角标仍标示选中 */
 .workflow-ui .proof-style-options button:focus-visible {
-  outline: 3px solid var(--workflow-orange);
-  outline-offset: 3px;
+  outline: 3px solid var(--proof-ink);
+  outline-offset: 2px;
 }
 
 @media (max-width: 1100px) {
@@ -306,6 +488,11 @@
 @media (max-width: 800px) {
   .workflow-ui .proof-style-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 单栏下粘在底部会遮挡模板卡，生成按钮回到文档流 */
+  .workflow-ui .proof-style-generate {
+    position: static;
   }
 }
 
@@ -355,17 +542,38 @@
     margin-top: 20px;
   }
 
-  .workflow-ui .proof-pdf-panel iframe {
-    height: 54svh;
+  /* style.html ≤640px 模板卡两列；沿用项目 760 断点 */
+  .workflow-ui .proof-style-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .workflow-ui .proof-style-actions .proof-role-select {
-    margin-left: 0;
+  .workflow-ui .proof-pdf-panel iframe {
+    height: 54svh;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .workflow-ui .proof-button:active:not(:disabled) {
+    transform: none;
+  }
+  .workflow-ui .proof-upload-card[data-dragging],
+  .workflow-ui .proof-upload-arrow,
+  .workflow-ui .proof-upload-card[data-dragging] .proof-upload-arrow {
+    transition: none;
+    transform: none;
+  }
+  .workflow-ui .proof-skeleton-card span,
+  .workflow-ui .proof-parse-skeleton .proof-skeleton-card .ln,
+  .workflow-ui .proof-confirm-skeleton :is(.proof-skeleton-line, .proof-skeleton-card) {
+    animation: none;
+  }
+  .workflow-ui .proof-parse-card .proof-progress-fill {
+    animation: none;
+  }
+  .workflow-ui .proof-style-options button {
+    transition: none;
+  }
+  .workflow-ui .proof-style-options button:not(:disabled):hover {
     transform: none;
   }
 }

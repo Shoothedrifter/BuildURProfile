@@ -279,7 +279,7 @@ describe("showcase builder", () => {
       fireEvent.click(await screen.findByRole("button", { name: /像素世界风/ }));
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       expect(screen.getByRole("button", { name: /赛博科技/ })).toBeDisabled();
-      expect(screen.getByRole("combobox", { name: "展示方向" })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: "UI / UX 设计师" })).toBeDisabled();
       finish({ config: { ...rawConfig, templateId: "pixel-world-v1", content: projectConfirmedResumeV3(draft) } as DesignConfigV4 });
       expect(await screen.findByTestId("pixel-world-page")).toBeInTheDocument();
       expect(screen.queryByLabelText("选择个人像素头像照片")).toBeNull();
@@ -313,7 +313,8 @@ describe("showcase builder", () => {
       fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
       expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
         .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
-      expect(screen.queryAllByRole("radio")).toHaveLength(0);
+      // 展示方向分段控件是页面唯一的 radio；旧偏好问卷不得再出现
+      expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       expect(await screen.findByTestId("cyber-creator-page")).toBeInTheDocument();
       expect(vi.mocked(generationApi.generatePortfolio).mock.calls[0][0]).toEqual({
@@ -394,7 +395,6 @@ describe("showcase builder", () => {
     render(<App />);
     await reachStyle();
     expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
     const generate = screen.getByRole("button", { name: /生成我的 Showcase/ });
     expect(generate).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /暖调马卡龙/ }));
@@ -579,7 +579,8 @@ describe("showcase builder", () => {
     render(<App />);
     await reachStyle();
     fireEvent.click(screen.getByRole("button", { name: /暖调马卡龙/ }));
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    // 展示方向分段控件是页面唯一的 radio；旧偏好问卷不得再出现
+    expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: /理性简约/ }));
     expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toHaveAttribute("aria-pressed", "false");
@@ -690,8 +691,9 @@ describe("showcase builder", () => {
     await reachStyle();
     fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
     expect(screen.getByRole("button", { name: /赛博科技/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("heading", { name: "实时预览 / 赛博科技" })).toBeInTheDocument();
     const sample = screen.getByLabelText("首屏实时预览");
+    expect(within(sample).getByRole("heading", { name: "实时预览 / 首屏样张" })).toBeInTheDocument();
+    expect(within(sample).getByText("赛博科技", { selector: ".proof-style-preview-name" })).toBeInTheDocument();
     expect(within(sample).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
       .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
     expect(within(sample).getByText(/精选项目/)).toBeInTheDocument();
@@ -847,7 +849,8 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /教育经历/ }));
     expect(screen.getByRole("textbox", { name: "教育经历 1" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /确认资料，选择风格/ }));
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    // 展示方向分段控件是页面唯一的 radio；旧偏好问卷不得再出现
+    expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
     answerAll();
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     const first = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;

@@ -1,7 +1,37 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { resumeApi } from "./resumeApi";
 
+// 用最小假 XHR 模拟服务端的上传拒绝响应，验证 reject 是否带上了 errorCode
+// csrfToken 与下方用例统一：resumeApi 把首个会话令牌缓存在模块级 promise 里，同文件用例共享
+function stubUpload(status: number, body: string) {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ csrfToken: "test-csrf" }) }));
+  vi.stubGlobal("XMLHttpRequest", class {
+    upload = { onprogress: null as unknown };
+    status = 0;
+    responseText = "";
+    onload!: () => void;
+    onerror!: () => void;
+    open() { /* noop */ }
+    setRequestHeader() { /* noop */ }
+    send() { this.status = status; this.responseText = body; this.onload(); }
+  });
+}
 afterEach(() => vi.unstubAllGlobals());
+
+it("carries the server errorCode on an upload rejection so the page can explain it", async () => {
+  stubUpload(413, JSON.stringify({ errorCode: "FILE_TOO_LARGE", error: "FILE_TOO_LARGE" }));
+  await expect(resumeApi.upload(new File(["%PDF"], "a.pdf", { type: "application/pdf" })))
+    .rejects.toMatchObject({ message: "FILE_TOO_LARGE", code: "FILE_TOO_LARGE" });
+});
+
+it("keeps the generic message when the rejection body is not JSON", async () => {
+  stubUpload(500, "<html>bad gateway</html>");
+  const rejection = await resumeApi.upload(new File(["%PDF"], "a.pdf", { type: "application/pdf" }))
+    .catch((error: unknown) => error);
+  expect(rejection).toMatchObject({ message: "上传失败，请重试。" });
+  // Object.assign 会留下值为 undefined 的 code 属性；非 JSON 响应不能伪造出 code，否则页面会误查 REJECT_COPY
+  expect((rejection as { code?: string }).code).toBeUndefined();
+});
 
 it("uploads raw PDF with session CSRF and progress, then queues Agent parsing", async () => {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
@@ -83,4 +113,3 @@ it("uploads a supplement image with its declared type and builds private image U
   expect(upload?.headers?.["content-type"]).toBe("image/png");
   expect(resumeApi.imageUrl("resume-1", "img_1")).toBe("/api/resumes/resume-1/images/img_1");
 });
-

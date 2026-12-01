@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DesignConfig, DesignConfigV4, JobRole, TemplateId } from "../../../../packages/contracts/src/config";
 import type { ResumeDraft } from "../lib/resume";
@@ -160,6 +160,91 @@ describe("BuilderExperience preset handover", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1", photoDataUrl: "data:image/png;base64,aGVsbG8=" });
     expect(screen.getByRole("img", { name: "你的名字的个人照片" }))
       .toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+  });
+
+  it("marks the selected template with a tick badge instead of label text", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const card = screen.getByRole("button", { name: "暖调马卡龙" });
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(within(card).getByText("✓")).toHaveClass("proof-tpl-tick");
+    expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "理性简约" })).queryByText("✓")).not.toBeInTheDocument();
+  });
+
+  it("accepts a dropped photo through the same handler as the file input", () => {
+    const { props } = renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;
+    fireEvent.dragOver(zone);
+    expect(zone).toHaveAttribute("data-dragging", "true");
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["x"], "me.png", { type: "image/png" })] } });
+    expect(zone).not.toHaveAttribute("data-dragging");
+    expect(props.onPhoto).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(props.onPhoto).mock.calls[0][0] as File).name).toBe("me.png");
+    fireEvent.change(screen.getByLabelText("选择个人肖像照片"), { target: { files: [new File(["y"], "you.png", { type: "image/png" })] } });
+    expect(props.onPhoto).toHaveBeenCalledTimes(2);
+    expect((vi.mocked(props.onPhoto).mock.calls[1][0] as File).name).toBe("you.png");
+  });
+
+  it("replaces the role select with a segmented radiogroup that wraps with arrow keys", () => {
+    const { props } = renderStyleStep();
+    expect(screen.queryByRole("combobox", { name: /展示方向/ })).not.toBeInTheDocument();
+    const group = screen.getByRole("radiogroup", { name: "展示方向" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    expect(within(group).getByRole("radio", { name: "UI / UX 设计师" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }));
+    expect(props.onRoleChange).toHaveBeenCalledWith("brand-motion-copy");
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowLeft" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("brand-motion-copy");
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowRight" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("frontend-creative-developer");
+    // 末项向右同样回绕到首项
+    fireEvent.keyDown(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }), { key: "ArrowRight" });
+    expect(props.onRoleChange).toHaveBeenLastCalledWith("ui-ux-designer");
+  });
+
+  it("moves generate out of the template card and locks the radiogroup while generating", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1", generatingAvatar: true });
+    expect(within(screen.getByRole("region", { name: "网站模板" })).queryByRole("button", { name: /生成我的 Showcase|正在生成作品/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "正在生成作品…" })).toHaveClass("proof-button--primary");
+    expect(screen.getByRole("radio", { name: "UI / UX 设计师" })).toBeDisabled();
+  });
+
+  // style.html：右栏先选模板再看头像（头像行为随模板变），三张独立卡而不是一张大卡
+  it("orders the right column template, avatar, role and splits it into three standalone cards", () => {
+    renderStyleStep();
+    const column = screen.getByRole("region", { name: "网站模板与头像" });
+    expect(column).not.toHaveClass("proof-card");
+    const text = column.textContent!;
+    expect(text.indexOf("网站模板")).toBeLessThan(text.indexOf("个人头像"));
+    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("展示方向"));
+    const cards = Array.from(column.querySelectorAll(":scope > .proof-card"));
+    expect(cards).toHaveLength(3);
+    expect(screen.getByRole("region", { name: "个人头像 · 可选" })).toHaveClass("proof-card");
+  });
+
+  it("places the back link beside generate at the bottom of the right column", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const bar = screen.getByRole("button", { name: /生成我的 Showcase/ }).closest("section")!;
+    expect(bar).toHaveClass("proof-style-generate");
+    expect(within(bar).getByRole("link", { name: "← 返回资料" })).toHaveAttribute("href", "/editor/resume_synthetic");
+    expect(document.querySelector(".proof-style-actions")).not.toBeInTheDocument();
+  });
+
+  it("names the selected template in the preview caption instead of the heading", () => {
+    renderStyleStep({ selectedTemplate: "cyber-creator-v1" });
+    const sample = screen.getByLabelText("首屏实时预览");
+    expect(within(sample).getByRole("heading", { name: "实时预览 / 首屏样张" })).toBeInTheDocument();
+    expect(within(sample).getByText("赛博科技")).toHaveClass("proof-style-preview-name");
+    expect(within(sample).queryByRole("heading", { name: /赛博科技/ })).not.toBeInTheDocument();
+  });
+
+  it("leads the avatar slot with a decorative plus glyph", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    const zone = screen.getByText("拖放照片到此处，或点击上传").closest("label")!;
+    const plus = within(zone).getByText("＋");
+    expect(plus).toHaveClass("proof-avatar-plus");
+    expect(plus).toHaveAttribute("aria-hidden", "true");
+    expect(within(zone).getByText("上传照片")).toBeInTheDocument();
   });
 });
 

@@ -32,7 +32,8 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 }
 
 export const resumeApi = {
-  async upload(file: File, onProgress?: (percent: number) => void): Promise<{ fileId: string; pageCount: number }> {
+  // emptyPages 是空白页的页码列表（服务端 packages/storage files.mjs），与 OCR 候选的页码一致
+  async upload(file: File, onProgress?: (percent: number) => void): Promise<{ fileId: string; pageCount: number; emptyPages?: number[] }> {
     const token = await csrfToken();
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -48,9 +49,15 @@ export const resumeApi = {
         if (xhr.status === 201) {
           try { resolve(JSON.parse(xhr.responseText)); } catch { reject(new Error("上传响应无效。")); }
         } else {
+          // 服务端把 errorCode 同时放在 message 里；带上 code 让页面能换成可读文案
           let error = "上传失败，请重试。";
-          try { error = JSON.parse(xhr.responseText).error ?? error; } catch { /* retain message */ }
-          reject(new Error(error));
+          let code: string | undefined;
+          try {
+            const body = JSON.parse(xhr.responseText) as { error?: string; errorCode?: string };
+            error = body.error ?? error;
+            code = body.errorCode;
+          } catch { /* 非 JSON 响应体保留默认文案 */ }
+          reject(Object.assign(new Error(error), { code }));
         }
       };
       xhr.onerror = () => reject(new Error("上传失败，请检查网络后重试。"));
