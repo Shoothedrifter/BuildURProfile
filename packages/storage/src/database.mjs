@@ -1,11 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
 import initialSchema from "./migrations/001-initial.mjs";
+import unifiedProjects from "./migrations/003-unified-projects.mjs";
 
 const migrations = [
   [1, initialSchema],
   [2, `DROP INDEX generation_project;
-    CREATE INDEX generation_project ON generations(project_id) WHERE project_id IS NOT NULL;`]
+    CREATE INDEX generation_project ON generations(project_id) WHERE project_id IS NOT NULL;`],
+  [3, unifiedProjects]
 ];
 
 export function databaseOptions(connectionString, schema = "public") {
@@ -69,7 +71,7 @@ export function transaction(db, work) {
   return db.transaction(work);
 }
 
-export async function migrateDatabase(db) {
+export async function migrateDatabase(db, { through = migrations.at(-1)[0], paymentEnvironment } = {}) {
   return transaction(db, async () => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 1)", [db.schema]);
     if (db.schema !== "public") await db.exec(`CREATE SCHEMA IF NOT EXISTS "${db.schema}"`);
@@ -78,12 +80,31 @@ export async function migrateDatabase(db) {
     if ([...applied].some(version => !migrations.some(([known]) => known === version))) {
       throw new Error("Database schema is newer than this application.");
     }
+    if ([...applied].some(version => version > through)) throw new Error("Database is already past the requested migration.");
     for (const [version, sql] of migrations) {
+      if (version > through) break;
       if (applied.has(version)) continue;
+      if (version === 3 && (paymentEnvironment === "production" || paymentEnvironment === "sandbox")) {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 2)", [db.schema]);
+        await checkPaymentEnvironment(db, paymentEnvironment);
+      }
       await db.exec(sql);
       await db.query("INSERT INTO schema_migrations(version,applied_at) VALUES($1,$2)", [version, Date.now()]);
     }
   });
+}
+
+async function checkPaymentEnvironment(db, environment) {
+  const existing = await db.prepare("SELECT value FROM app_meta WHERE key='payment_environment'").get();
+  if (existing) {
+    if (existing.value !== environment) {
+      throw new Error(`Database belongs to ${existing.value}; refusing ${environment} payment mode.`);
+    }
+    return true;
+  }
+  const other = await db.prepare("SELECT 1 FROM orders WHERE payment_env IS NULL OR payment_env<>$1 LIMIT 1").get(environment);
+  if (other) throw new Error(`Database has payment history outside ${environment} mode.`);
+  return false;
 }
 
 export async function bindPaymentEnvironment(db, environment) {
@@ -92,15 +113,7 @@ export async function bindPaymentEnvironment(db, environment) {
   }
   await transaction(db, async () => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 2)", [db.schema]);
-    const existing = await db.prepare("SELECT value FROM app_meta WHERE key='payment_environment'").get();
-    if (existing) {
-      if (existing.value !== environment) {
-        throw new Error(`Database belongs to ${existing.value}; refusing ${environment} payment mode.`);
-      }
-      return;
-    }
-    const other = await db.prepare("SELECT 1 FROM orders WHERE payment_env IS NULL OR payment_env<>$1 LIMIT 1").get(environment);
-    if (other) throw new Error(`Database has payment history outside ${environment} mode.`);
+    if (await checkPaymentEnvironment(db, environment)) return;
     await db.prepare("INSERT INTO app_meta(key,value) VALUES('payment_environment',$1)").run(environment);
   });
 }

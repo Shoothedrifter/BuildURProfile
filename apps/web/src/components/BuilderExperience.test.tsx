@@ -59,7 +59,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     photoDataUrl: null as string | null,
     photoName: "",
     generatingAvatar: false,
-    avatarDemo: false,
+    pixelAvatarAvailability: "disabled" as const,
     onPhaseChange: vi.fn(),
     onSelectFile: vi.fn(),
     onParseFile: vi.fn(),
@@ -95,7 +95,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
 
 describe("BuilderExperience photo gating", () => {
   it("opens the macaron direct photo picker without the vendor gate and keeps generate enabled", () => {
-    const { generate } = renderStyleStep({ selectedTemplate: "warm-macaron-v1", avatarDemo: false,
+    const { generate } = renderStyleStep({ selectedTemplate: "warm-macaron-v1", pixelAvatarAvailability: "disabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
     expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
     expect(screen.getByText(/存储于私有资产区/)).toBeInTheDocument();
@@ -104,25 +104,25 @@ describe("BuilderExperience photo gating", () => {
     expect(generate()).toBeEnabled();
   });
 
-  it("keeps the macaron picker open when the vendor demo flag is also on", () => {
-    renderStyleStep({ selectedTemplate: "warm-macaron-v1", avatarDemo: true,
+  it("keeps the macaron picker open when pixel generation is enabled", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1", pixelAvatarAvailability: "enabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=" });
     expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
     expect(screen.getByText(/不发送给图像生成供应商/)).toBeInTheDocument();
   });
 
   it("still blocks vendor photo generation for non-macaron templates", () => {
-    const { generate } = renderStyleStep({ selectedTemplate: "warm-v1", avatarDemo: true,
+    const { generate } = renderStyleStep({ selectedTemplate: "warm-v1", pixelAvatarAvailability: "enabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
     expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
     expect(screen.getByText(/当前模板暂不支持照片生成/)).toBeInTheDocument();
     expect(generate()).toBeDisabled();
   });
 
-  it("falls back to the deployment notice without the vendor demo flag", () => {
-    renderStyleStep({ selectedTemplate: "warm-v1", avatarDemo: false });
+  it("shows the disabled notice for Pixel World", () => {
+    renderStyleStep({ selectedTemplate: "pixel-world-v1", pixelAvatarAvailability: "disabled" });
     expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
-    expect(screen.getByText(/当前部署未启用头像生成/)).toBeInTheDocument();
+    expect(screen.getByText(/当前部署未启用像素头像生成/)).toBeInTheDocument();
   });
 
   it("invokes the generate handler from the macaron step", () => {

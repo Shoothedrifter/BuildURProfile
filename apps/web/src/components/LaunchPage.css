@@ -54,6 +54,58 @@
 }
 .journey-brand { width: fit-content; }
 .journey-brand img { display: block; object-fit: contain; }
+.journey-header-brand, .journey-engagement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.journey-engagement { position: relative; gap: 4px; }
+.journey-counter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding-inline: 5px;
+  color: #656565;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.journey-counter svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.journey-reaction {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+.journey-reaction:not(:disabled) { cursor: pointer; }
+.journey-reaction:hover:not(:disabled) { background: #f4e7df; }
+.journey-reaction:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.journey-reaction[aria-pressed="true"] { color: #bd3048; }
+.journey-reaction[aria-pressed="true"] svg { fill: currentColor; }
+.journey-reaction-status:not(:empty) {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--journey-rule);
+  border-radius: 5px;
+  background: #fffaf5;
+  color: #8b2034;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .journey-header nav, .journey-header-actions {
   display: flex;
   align-items: center;
@@ -612,6 +664,13 @@
   .journey-sample-project { grid-template-columns: 1fr; gap: 12px; }
   .journey-sample-project p { font-size: 11px; }
   .journey-route-card { min-height: 100px; }
+}
+
+@media (max-width: 520px) {
+  .journey-home { --journey-header-offset: 158px; }
+  .journey-header { grid-template-columns: minmax(0, 1fr); }
+  .journey-header .journey-header-actions { grid-row: 2; grid-column: 1; }
+  .journey-header nav { grid-row: 3; }
 }
 @media (max-width: 760px), (pointer: coarse), (prefers-reduced-motion: reduce) {
   .journey-lens-help, .journey-inspect { display: none; }

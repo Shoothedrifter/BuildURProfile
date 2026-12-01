@@ -18,7 +18,7 @@ test("Next.js App Router route handlers and expired private artwork cleanup", as
   const prevToken = process.env.AGENT_SERVICE_TOKEN;
   const prevAvatarRoot = process.env.AVATAR_ASSET_ROOT;
   const prevResumeRoot = process.env.RESUME_FILE_ROOT;
-  const prevAvatarEnabled = process.env.AVATAR_DEMO_ENABLED;
+  const prevAvatarEnabled = process.env.PIXEL_AVATAR_ENABLED;
   const prevRuntime = globalThis.__buildurprofile_next_runtime__;
   delete globalThis.__buildurprofile_next_runtime__;
   process.env.DATABASE_URL = testDatabaseUrl();
@@ -26,7 +26,7 @@ test("Next.js App Router route handlers and expired private artwork cleanup", as
   process.env.AGENT_SERVICE_TOKEN = "t".repeat(64);
   process.env.AVATAR_ASSET_ROOT = join(dir, "avatars");
   process.env.RESUME_FILE_ROOT = join(dir, "resumes");
-  process.env.AVATAR_DEMO_ENABLED = "0";
+  process.env.PIXEL_AVATAR_ENABLED = "0";
   let clean;
   t.mock.method(globalThis, "setInterval", callback => {
     clean = callback;
@@ -99,7 +99,7 @@ test("Next.js App Router route handlers and expired private artwork cleanup", as
     if (prevToken === undefined) delete process.env.AGENT_SERVICE_TOKEN; else process.env.AGENT_SERVICE_TOKEN = prevToken;
     if (prevAvatarRoot === undefined) delete process.env.AVATAR_ASSET_ROOT; else process.env.AVATAR_ASSET_ROOT = prevAvatarRoot;
     if (prevResumeRoot === undefined) delete process.env.RESUME_FILE_ROOT; else process.env.RESUME_FILE_ROOT = prevResumeRoot;
-    if (prevAvatarEnabled === undefined) delete process.env.AVATAR_DEMO_ENABLED; else process.env.AVATAR_DEMO_ENABLED = prevAvatarEnabled;
+    if (prevAvatarEnabled === undefined) delete process.env.PIXEL_AVATAR_ENABLED; else process.env.PIXEL_AVATAR_ENABLED = prevAvatarEnabled;
     rmSync(dir, { recursive: true, force: true });
   }
 });

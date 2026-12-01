@@ -45,13 +45,13 @@ Cloudflare 适配器使用 `@cf/black-forest-labs/flux-2-klein-4b`，经 `httpx`
 
 抠图使用 `IMAGE_PROVIDER=cloudflare`，从根目录 `.env.agent` 读取 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`。请求发送到 Cloudflare 的 `/client/v4/accounts/{account_id}/ai/run`，API Token 需要该账户的 Workers AI 权限。Bria 属于第三方模型，Cloudflare 默认 AI Gateway 通过 Unified Billing 扣除预付额度，可使用同一 Cloudflare Token。收到 HTTP 402 时记为 `CUTOUT_BILLING_REQUIRED`。补充该账户的额度后重新生成。已有任务若没有 `cutout_asset_id`，原图海报仍会使用原图。 [Cloudflare REST API](https://developers.cloudflare.com/ai-gateway/usage/rest-api/) · [Bria 模型说明](https://developers.cloudflare.com/ai/models/bria/remove-background/)
 
-运行 `npm run setup:avatar` 安装固定提交 `17880b82ea35c1fe1ec4b8f907a053d314df464f` 的 Wibi 资源到私有 `data/wibi-style-pinned/`。赛博科技固定使用「低清晰印刷感动漫」，采用极近景构图。旧版「复古扁平动画头」配方仅供已入队任务兼容读取。Node 校验资源哈希后，通过有效租约把配方交给 Python。
+仅在需要处理旧版已入队肖像任务时，运行 `npm run setup:avatar` 安装固定提交 `17880b82ea35c1fe1ec4b8f907a053d314df464f` 的 Wibi 资源到私有 `data/wibi-style-pinned/`。旧赛博任务使用「低清晰印刷感动漫」，采用极近景构图。旧版「复古扁平动画头」配方仅供已入队任务兼容读取。Node 校验资源哈希后，通过有效租约把配方交给 Python。
 
-像素世界风的基础作品使用 `python-agent-v7`，由 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。新的本机头像任务使用 `python-agent-v10` 和 `avatar.pixel.v4`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。已入队的 v7、v8、v9 任务分别使用 `avatar.pixel.v1`、`avatar.pixel.v2`、`avatar.pixel.v3`。
+像素世界风的基础作品使用 `python-agent-v7`，由 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。新的像素头像任务使用 `python-agent-v10` 和 `avatar.pixel.v4`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。已入队的 v7、v8、v9 任务分别使用 `avatar.pixel.v1`、`avatar.pixel.v2`、`avatar.pixel.v3`。
 
 照片字节、识别分布、响应正文和供应商密钥只用于当前操作。分层任务复用有效候选时省去识别调用。已绑定候选到期或照片到期时提示重新选照片。超时、取消与有限重试规则见[架构与协议](../shared/architecture.md)。
 
-开发期不设置应用内肖像生成次数上限，以便反复验证风格与工作流；Cloudflare Workers AI 自身额度和计费仍然生效。**Follow-up（生产开放肖像前）**：结合供应商实际用量、会话或账号身份，以及失败和重试的计数语义，重新设计成本与滥用控制。
+新像素头像任务在本地和生产共用 `PIXEL_AVATAR_ENABLED` 开关。启用后没有应用内次数上限，Cloudflare Workers AI 的额度和计费仍然生效；生产部署应监控用量与错误率。
 
 ## 验证与上线门槛
 
@@ -64,13 +64,13 @@ npm run test:agent
 
 覆盖 Python Skills、完整图、TS/Python 规则对照、模拟图像响应及 Node 私有接口。真实图像 API 需要单独验收，模拟测试不能证明人物相似度、内容安全或供应商费用。
 
-像素世界风的原创 v10 个人头像可用于本机编辑预览与单文件 HTML 导出。Web 交付端核验资产来源、有效期与会话归属后内嵌图片，公开分享仍使用模板默认角色。
+像素世界风的原创 v10 个人头像可用于会话内编辑预览与单文件 HTML 导出。Web 交付端核验资产来源、有效期与会话归属后内嵌图片，公开分享仍使用模板默认角色。
 
-生产开放肖像还需完成真实供应商评测、身份一致性与内容 QA、成本和地区配置，以及持久资产快照与离线嵌入设计。现有文件格式校验不能替代视觉验收。
+生产启用像素头像后，使用合成肖像验证供应商访问、输出质量和用量。文件格式校验不能替代视觉验收。
 
 ## 确认内容 v4
 
-新 Agent 简历生成使用 `python-agent-v4`、`GenerationBriefV3` 和 `DesignConfigV3`。`resume.compose.v4` 只验证并透传按用户确认顺序排列的 `resume-v3` 条目、事实和补充内容；不再调用模型重写，图片只有稳定 ID。`artifact.qa.v3` 验证新合同，图同时检查最终 content 与确认 brief 完全一致。肖像重生成仍受本机非商业预览限制。
+新 Agent 简历生成使用 `python-agent-v4`、`GenerationBriefV3` 和 `DesignConfigV3`。`resume.compose.v4` 只验证并透传按用户确认顺序排列的 `resume-v3` 条目、事实和补充内容；不再调用模型重写，图片只有稳定 ID。`artifact.qa.v3` 验证新合同，图同时检查最终 content 与确认 brief 完全一致。旧版肖像任务仅保留已入队任务的兼容。
 
 Worker 同时消费旧 `python-agent-v2/v3`，其合同及黄金样例保持原语义。新旧版本混用明确失败。Schema 导出、`agent-golden.v3.json` 和 Node HTTP ↔ Python 图的合成测试覆盖新版合同与免费项目创建，不需要真实模型或支付凭据。
 

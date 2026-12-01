@@ -1,25 +1,21 @@
 import type { DesignConfig, DesignConfigV4, HeroPhoto, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import { toPublishedConfig } from "./publication";
 import { PIXEL_AVATAR_STYLE_ID } from "../../../../packages/skills/src/avatar-catalog";
+import { csrfToken } from "./sessionApi";
 
 export type HeroArtwork = NonNullable<DesignConfig["heroArtwork"]>;
 export type GenerationBrief = { role: JobRole; answers: Record<string, number>; content: Omit<ResumeContent, "sourceRefs"> };
-export type GenerationResult = { projectId?: string; projectPaid?: boolean; resumeId?: string; config: DesignConfig; heroArtwork?: HeroArtwork; heroPhoto?: HeroPhoto };
+export type GenerationResult = { projectId?: string; projectRevision?: number; projectPaid?: boolean; resumeId?: string; config: DesignConfig; heroArtwork?: HeroArtwork; heroPhoto?: HeroPhoto };
 export type GenerationStatus = "QUEUED" | "RUNNING" | "CANCELLING";
 // Retain the old key so a task started before this migration can still be restored.
 const savedTaskKey = "burp-avatar-task";
 
-let csrfPromise: Promise<string> | null = null;
 let generationEpoch = 0;
 function requireCurrent(epoch: number): void {
   if (epoch !== generationEpoch) throw new Error("肖像任务已取消。");
 }
 async function request<T>(path: string, body?: unknown): Promise<T> {
-  csrfPromise ??= fetch("/api/session", { credentials: "same-origin" }).then(async (response) => {
-    if (!response.ok) throw new Error("无法建立安全会话。");
-    return ((await response.json()) as { csrfToken: string }).csrfToken;
-  }).catch((error) => { csrfPromise = null; throw error; });
-  const csrf = await csrfPromise;
+  const csrf = await csrfToken();
   const response = await fetch(path, { method: body === undefined ? "GET" : "POST", credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": "application/json", "x-csrf-token": csrf },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -55,11 +51,11 @@ async function waitForTask(id: string, epoch: number, onStatus?: (status: Genera
       const heroPhoto = (current.config as DesignConfigV4).heroPhoto;
       if (heroPhoto) delete (current.config as { heroPhoto?: HeroPhoto }).heroPhoto;
       if (current.projectId) {
-        const project = await request<{ id: string; resumeId?: string; config: DesignConfig; paid: boolean }>(`/api/projects/${encodeURIComponent(current.projectId)}`);
+        const project = await request<{ id: string; revision: number; resumeId?: string; config: DesignConfig; paid: boolean }>(`/api/projects/${encodeURIComponent(current.projectId)}`);
         assertCurrent();
         if (!signal && sessionStorage.getItem(savedTaskKey) === id) sessionStorage.removeItem(savedTaskKey);
-        return { config: project.config, projectId: project.id, projectPaid: project.paid,
-          ...(project.resumeId ? { resumeId: project.resumeId } : {}), ...(heroPhoto ? { heroPhoto } : {}) };
+        return { config: project.config, projectId: project.id, projectRevision: project.revision, projectPaid: project.paid,
+          ...(project.resumeId ? { resumeId: project.resumeId } : {}) };
       }
       return { config: current.config, ...(current.resumeId ? { resumeId: current.resumeId } : {}),
         ...(current.heroArtwork ? { heroArtwork: current.heroArtwork } : {}), ...(heroPhoto ? { heroPhoto } : {}) };
@@ -107,30 +103,18 @@ export const generationApi = {
   async generatePortfolio(brief: GenerationBrief | {resumeId: string; revision: number; role: JobRole; answers: Record<string,number>} | {resumeId: string; revision: number; role: JobRole; templateId: TemplateId}, portrait?: { dataUrl: string },
     onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult> {
     const epoch = generationEpoch;
-    let portraitAssetId: string | null = null, photoAssetId: string | null = null;
+    let photoAssetId: string | null = null;
     if (portrait) {
+      if (!("templateId" in brief) || brief.templateId !== "warm-macaron-v1") throw new Error("原图直出仅支持暖调马卡龙模板。");
       const uploaded = await request<{ id: string }>("/api/portraits", { dataUrl: portrait.dataUrl });
       requireCurrent(epoch);
-      // 暖调马卡龙走照片直出：上传即入私有资产区，不创建发给图像供应商的肖像任务。
-      if ("templateId" in brief && brief.templateId === "warm-macaron-v1") photoAssetId = uploaded.id;
-      else portraitAssetId = uploaded.id;
+      photoAssetId = uploaded.id;
     }
     const task = await request<{ id: string }>("/api/generations", {
-      ...("resumeId" in brief ? brief : {brief}), portraitAssetId, ...(photoAssetId ? { photoAssetId } : {}), idempotencyKey: crypto.randomUUID()
+      ...("resumeId" in brief ? brief : {brief}), portraitAssetId: null, ...(photoAssetId ? { photoAssetId } : {}), idempotencyKey: crypto.randomUUID()
     });
     await retainTaskOrCancel(task.id, epoch);
     return waitForTask(task.id, epoch, onStatus);
-  },
-  async generateAvatar(dataUrl: string, config: DesignConfig): Promise<HeroArtwork> {
-    const epoch = generationEpoch;
-    const portrait = await request<{ id: string }>("/api/portraits", { dataUrl });
-    requireCurrent(epoch);
-    const task = await request<{ id: string }>("/api/generations", { portraitAssetId: portrait.id,
-      idempotencyKey: crypto.randomUUID(), config: toPublishedConfig(config) });
-    await retainTaskOrCancel(task.id, epoch);
-    const result = await waitForTask(task.id, epoch);
-    if (!result.heroArtwork) throw new Error("生成任务缺少肖像资产，请重新生成。");
-    return result.heroArtwork;
   },
   async resumeGeneration(onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult | null> {
     const id = sessionStorage.getItem(savedTaskKey);

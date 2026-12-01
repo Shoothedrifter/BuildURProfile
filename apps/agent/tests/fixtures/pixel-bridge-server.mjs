@@ -8,9 +8,9 @@ import { createPaymentService } from "../../../web/src/server/service.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "burp-pixel-bridge-"));
 const db = await openDatabase();
-const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
+const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), pixelAvatarEnabled: true });
 const service = createPaymentService(db, { gateway: null, paymentConfig: null });
-const server = createPaymentHttpServer({ db, service, generationService, portraitEnabled: true,
+const server = createPaymentHttpServer({ db, service, generationService,
   agentToken: process.env.AGENT_SERVICE_TOKEN, secret: Buffer.alloc(32, 8) });
 
 server.listen(0, "127.0.0.1", () => process.stdout.write(JSON.stringify({

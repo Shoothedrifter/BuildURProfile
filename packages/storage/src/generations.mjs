@@ -2,19 +2,22 @@ import { createResumeMediaStore } from './generation/resume-media.mjs';
 import { normalizeResumeDraft, projectConfirmedResumeV3 } from '../../contracts/src/resume-draft.ts';
 import { ServiceError } from '../../contracts/src/validation.mjs';
 import { transaction } from './database.mjs';
+import { activeResumeProject } from "./project-matching.mjs";
 import { createAssetStore } from "./generation/assets.mjs";
 import { createGenerationQueue } from "./generation/queue.mjs";
+import { listAvatarStyles, PIXEL_AVATAR_STYLE_ID } from "../../skills/src/avatar-catalog.ts";
 
 export { cleanGenerationBrief } from "./generation/brief.mjs";
 
 /** API/worker storage facade. Payment and graph modules depend on this port, not on each other. */
 export function createGenerationService({ db, assetRoot = "data/avatar-assets", minPixels = 256, now = () => Date.now(),
-  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, allowPortraits = true, requireBrief = false }) {
-  const assets = createAssetStore({ db, assetRoot, minPixels, now, allowPortraits });
+  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, pixelAvatarEnabled = false, requireBrief = false }) {
+  const assets = createAssetStore({ db, assetRoot, minPixels, now });
   const media = createResumeMediaStore({db,now});
   const queue = createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-    allowPortraits, requireBrief });
+    pixelAvatarEnabled, requireBrief });
   return {
+    avatarStyles: pixelAvatarEnabled ? listAvatarStyles().filter(({ id }) => id === PIXEL_AVATAR_STYLE_ID) : [],
     savePortrait: assets.savePortrait,
     readAsset: assets.readAsset,
     readArtworkAsset: assets.readArtworkAsset,
@@ -40,10 +43,10 @@ export function createGenerationService({ db, assetRoot = "data/avatar-assets", 
         ...(input.templateId === undefined ? {answers:input.answers && Object.fromEntries(Object.entries(input.answers).sort(([a],[b])=>a.localeCompare(b)))} : {templateId:input.templateId}),
         portraitAssetId:input.portraitAssetId ?? null,styleId:input.styleId ?? null,...(photoAssetId ? {photoAssetId} : {})});
       return await transaction(db,async ()=>{
-        await db.prepare('SELECT id FROM sessions WHERE id=? FOR UPDATE').get(owner);
+        await db.prepare('SELECT id FROM sessions WHERE id=? FOR NO KEY UPDATE').get(owner);
         const existing=await db.prepare('SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?').get(owner,input.idempotencyKey);
         if(existing){ if(existing.resume_request_json!==request) throw new ServiceError(409,'生成请求标识已用于其他内容。'); return await queue.getTask(owner,existing.id); }
-        const row=await db.prepare('SELECT r.*,f.expires_at FROM resumes r JOIN resume_files f ON f.id=r.file_id WHERE r.id=? AND r.owner_session_id=? FOR SHARE OF r').get(input.resumeId,owner);
+        const row=await db.prepare('SELECT r.*,f.expires_at FROM resumes r JOIN resume_files f ON f.id=r.file_id WHERE r.id=? AND r.owner_session_id=? FOR UPDATE OF r').get(input.resumeId,owner);
         if(!row || row.expires_at<=now()) throw new ServiceError(404,'简历不存在或已过期。');
         if(row.status!=='SUCCEEDED' || row.revision!==input.revision) throw new ServiceError(409,'草稿版本已更新，请重新核对并保存。');
         if (photoAssetId) {
@@ -54,7 +57,10 @@ export function createGenerationService({ db, assetRoot = "data/avatar-assets", 
         const task=await queue.enqueue(owner,{idempotencyKey:input.idempotencyKey,portraitAssetId:input.portraitAssetId,styleId:input.styleId,
           brief:{role:input.role,...(input.templateId === undefined ? {answers:input.answers} : {templateId:input.templateId}),content}});
         await media.materialize(owner,row.id,task.id,{content});
-        await db.prepare('UPDATE generations SET resume_request_json=? WHERE id=?').run(request,task.id);
+        const project = await activeResumeProject(db, owner, row.id);
+        await db.prepare('UPDATE generations SET resume_request_json=?,base_project_id=?,base_project_revision=? WHERE id=?')
+          .run(request, project?.id ?? null, project?.revision ?? null, task.id);
+        await db.prepare('UPDATE resumes SET latest_generation_id=? WHERE id=?').run(task.id,row.id);
         return task;
       });
     }

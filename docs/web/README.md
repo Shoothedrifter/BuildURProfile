@@ -8,6 +8,8 @@ PDF → 首页「开始制作」进入上传步骤页 `/upload` 私有上传（`
 
 首页导航可直达功能区、作品集样例和温馨提示；「开始制作」进入独立的上传步骤页 `/upload`，首页内的样例工作台已下线。正式上传、草稿和交付由当前会话管理。
 
+首页导航的眼睛和爱心分别显示浏览量和点赞数。每个页面文档首次显示首页时上报一次浏览，刷新后重新计数；点击爱心可点赞或取消，同一浏览器保留状态。浏览器直接请求 Waline（`https://waline.marshuni.fun/api/article`）的独立统计键 `/buildurprofile/`，不发送会话凭据、简历或完整页面地址。部署时须验证产品实际来源是否通过 Waline 安全域名检查；若返回 `403`，在 Waline 放行产品主机名，不在前端伪造来源。统计不可用时不影响主页操作。
+
 - 新流程的原 PDF、来源块、私有草稿和最近 10 版历史从上传起在受会话保护的服务端保留 30 天，可提前删除；Agent 仅向当前配置的 OpenAI 或智谱 GLM 文本供应商发送逐条格式化必需的文字。扫描件普通解析失败后可主动选择本机 OCR；混合 PDF 成功解析后可对无文字页创建独立 OCR 候选，核对后补空应用。OCR 所需的系统组件见[部署说明](../shared/deployment.md)。
 - 首页保留明确标注的“浏览器解析（兼容）”入口；该旧路径的 PDF 与候选内容仍只留在浏览器内存。新流程模型失败时不会回退到旧路径并假称 AI 解析成功。
 - 确认页覆盖基本信息、求职意向、自我评价、教育、实习/工作、项目、奖项、校园、技能和其他内容。新版 Agent 流程按模块决定普通内容条目展示；基本信息仅供核对网站姓名与联系字段，不生成独立展示分区；工作与校园经历分别核对。旧浏览器兼容入口产出带来源、页码和展示选择的 `ResumeCandidateV2`，工作与校园经历是两个独立数组。个人细节与期待薪资默认关闭。新流程确认后生成 `resume-v3` 展示内容，旧入口保留 `resume-v1` 兼容；来源页码和原文不会进入生成 brief。
@@ -30,7 +32,7 @@ PDF → 首页「开始制作」进入上传步骤页 `/upload` 私有上传（`
 | `src/components/BuilderExperience.tsx`、`BuilderChrome.tsx` | 制作流程、共用导航和进度、正式预览工作台与交付面板 |
 | `src/styles.css`、`src/components/workflow-ui.css` | 共用样式和工作流样式，包含容器宽度、栅格和响应式断点 |
 | `src/components/CyberCreatorPage.css`、`src/components/WarmMacaronPage.css` | 随模板组件显式加载的独立样式；单文件导出内嵌同一份样式，保证预览与交付一致 |
-| `src/ShowcasePage.tsx`、`src/components/CyberCreatorPage.tsx`、`src/components/PixelWorldPage.tsx`、`src/components/PixelWorldProjects.tsx`、`src/components/PixelAvatarEditor.tsx`、`src/components/WarmMacaronPage.tsx`、`src/components/WarmMacaronSections.tsx`、`src/components/WarmMacaronModals.tsx` | 按显式模板标识分流的作品页、旧骨架、跑马灯、堆叠卡片、像素世界章节与作品档案/详情、本机像素头像候选编辑、暖调马卡龙分幕页面与模态 |
+| `src/ShowcasePage.tsx`、`src/components/CyberCreatorPage.tsx`、`src/components/PixelWorldPage.tsx`、`src/components/PixelWorldProjects.tsx`、`src/components/WarmMacaronPage.tsx`、`src/components/WarmMacaronSections.tsx`、`src/components/WarmMacaronModals.tsx` | 按显式模板标识分流的作品页、旧骨架、跑马灯、堆叠卡片、像素世界章节与作品档案/详情、暖调马卡龙分幕页面与模态 |
 | `src/lib/pdf.ts`、`src/lib/resume.ts` | 本地 PDF 提取与规则解析 |
 | `src/lib/pdfPreflight.ts` | 上传页选中文件后的前端预检：pdf.js worker 读取页数与加密状态（含仅设 owner password、空密码可打开的文档），服务端仍做最终校验 |
 | `src/lib/*Api.ts` | 带会话与 CSRF 的同源服务端请求 |

@@ -14,7 +14,6 @@ const host = process.env.SERVER_HOST || "127.0.0.1";
 const webEnv = sanitizeWebEnv({
   ...process.env,
   AGENT_SERVICE_TOKEN: token,
-  AVATAR_DEMO_ENABLED: "1",
   SERVER_HOST: host,
   SERVER_PORT: webPort
 });

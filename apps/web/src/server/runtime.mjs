@@ -72,7 +72,7 @@ async function createRuntime() {
   const connectionString = process.env.DATABASE_URL;
   const db = openDatabase(connectionString);
   try {
-    await migrateDatabase(db);
+    await migrateDatabase(db, { paymentEnvironment: process.env.PAYMENT_ENV });
     if (process.env.PAYMENT_ENV === "sandbox" || process.env.PAYMENT_ENV === "production") {
       await bindPaymentEnvironment(db, process.env.PAYMENT_ENV);
     }
@@ -81,11 +81,8 @@ async function createRuntime() {
     throw error;
   }
   const gateway = config ? createAlipayGateway(config) : null;
-  const host = process.env.SERVER_HOST ?? "127.0.0.1";
-  const avatarDemoEnabled = process.env.AVATAR_DEMO_ENABLED === "1" &&
-    ["127.0.0.1", "localhost", "::1"].includes(host) && process.env.PAYMENT_ENV !== "production";
   const assetRoot = process.env.AVATAR_ASSET_ROOT || join(repoRoot, "data/avatar-assets");
-  const generationService = createGenerationService({ db, assetRoot, allowPortraits: avatarDemoEnabled });
+  const generationService = createGenerationService({ db, assetRoot, pixelAvatarEnabled: process.env.PIXEL_AVATAR_ENABLED === "1" });
   // 项目保存时把直出照片内嵌为 data URL，需要读到私有资产区里的本人照片。
   const service = createPaymentService(db, { gateway, paymentConfig: config, configurationError,
     readPixelAvatarAsset: (sessionId, id) => generationService.readArtworkAsset(sessionId, id),
@@ -105,7 +102,7 @@ async function createRuntime() {
   cleanupTimer.unref();
   const queueNotifications = createQueueNotifications(connectionString, db.schema);
   const handler = createRequestHandler({
-    db, service, queueNotifications, generationService, resumeRepository, portraitEnabled: avatarDemoEnabled,
+    db, service, queueNotifications, generationService, resumeRepository,
     agentToken: process.env.AGENT_SERVICE_TOKEN, paymentConfig: config, priceFen, configurationError,
     githubConfig: githubPagesConfig(), registerCleanup: (cleanup) => cleanups.push(cleanup)
   });

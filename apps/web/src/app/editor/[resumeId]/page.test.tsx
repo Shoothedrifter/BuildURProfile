@@ -7,7 +7,7 @@ import { resumeApi } from "../../../lib/resumeApi";
 import * as localDraft from "../../../lib/resumeLocalDraft";
 
 vi.mock("../../../lib/resumeApi", () => ({ resumeApi: {
-  read: vi.fn(), save: vi.fn(), remove: vi.fn(), reparse: vi.fn(), blocks: vi.fn(),
+  read: vi.fn(), save: vi.fn(), remove: vi.fn(), blocks: vi.fn(),
   createCandidate:vi.fn(),candidate:vi.fn(),applyCandidate:vi.fn(),cancelCandidate:vi.fn(),
   versions:vi.fn().mockResolvedValue({versions:[]}),version:vi.fn(),restore:vi.fn(),
   pendingImages: vi.fn().mockResolvedValue({images:[]}),
@@ -32,7 +32,6 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(resumeApi.read).mockReset();
   vi.mocked(resumeApi.save).mockReset();
-  vi.mocked(resumeApi.reparse).mockReset();
   vi.mocked(resumeApi.createCandidate).mockReset();
   vi.mocked(resumeApi.candidate).mockReset();
   vi.mocked(resumeApi.applyCandidate).mockReset();
@@ -157,18 +156,18 @@ it("edits the entry source text shown in the showcase detail expansion", async (
   expect(savedItem.editedFields).toContain('sourceText');
 });
 
-it("asks before reparsing into a separate draft and reports failure", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1,
+it("reports candidate reparse failure and keeps the current draft open", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: { ...normalizeResumeDraft(fixture), revision: 1 }, revision: 1,
     expiresAt: "2026-12-09T00:00:00Z" });
-  vi.mocked(resumeApi.reparse).mockRejectedValue(new Error("暂时无法重新解析"));
+  vi.mocked(resumeApi.createCandidate).mockRejectedValue(new Error("暂时无法重新解析"));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const reparseButton = await screen.findByRole("button", { name: "创建新草稿副本" });
+  const reparseButton = await screen.findByRole("button", { name: "重新解析原 PDF" });
   await waitFor(() => expect(reparseButton).toBeEnabled());
   fireEvent.click(reparseButton);
   const dialog = screen.getByRole("dialog");
-  expect(dialog).toHaveTextContent(/当前草稿会保留/);
-  fireEvent.click(within(dialog).getByRole("button", { name: "继续" }));
-  await waitFor(() => expect(resumeApi.reparse).toHaveBeenCalledWith("resume-1"));
+  expect(dialog).toHaveTextContent(/原草稿会保持可用/);
+  fireEvent.click(within(dialog).getByRole("button", { name: "开始解析" }));
+  await waitFor(() => expect(resumeApi.createCandidate).toHaveBeenCalledWith("resume-1", 1, "fillEmpty", false));
   expect(await screen.findByRole("alert")).toHaveTextContent("暂时无法重新解析");
   expect(screen.getByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
 });

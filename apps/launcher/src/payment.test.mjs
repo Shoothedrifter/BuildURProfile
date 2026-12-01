@@ -9,7 +9,7 @@ import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createPaymentService } from "../../web/src/server/service.mjs";
 import { createGenerationService } from "../../web/src/server/generations.mjs";
 import { buildStaticHtml } from "../../web/src/server/export.mjs";
-import { createPaymentHttpServer } from "../../web/src/server/http.mjs";
+import { createPaymentHttpServer, createRequestHandler, dispatchWebRequest } from "../../web/src/server/http.mjs";
 import { createAlipayGateway } from "../../web/src/server/gateway.mjs";
 import { loadSandboxPaymentEnv, paymentConfig, resolveRepoRoot } from "../../web/src/server/config.mjs";
 
@@ -49,7 +49,7 @@ test("an owned v10 pixel IP can be exported while project persistence and hosted
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
   const base = pixelConfig();
   const { id, revision } = await service.createProject("owner", base);
-  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
   const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
   const photo = await generation.savePortrait("owner", `data:image/png;base64,${image}`);
   const task = await generation.enqueue("owner", { config: base, portraitAssetId: photo.id, idempotencyKey: "delivery-preview" });
@@ -123,7 +123,7 @@ test("Pixel World default art is exportable for free and sharing requires entitl
 test("personal pixel HTML routes preserve the avatar selection and enforce CSRF and session ownership", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-http-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
-  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, pixelAvatarEnabled: true, now: () => time });
   const exporter = createPaymentService(db, { gateway, paymentConfig: merchant, now: () => time,
     readPixelAvatarAsset: (sessionId, assetId) => generation.readArtworkAsset(sessionId, assetId) });
   const server = createPaymentHttpServer({db, service: exporter, paymentConfig: merchant,
@@ -280,6 +280,45 @@ test("verified success is idempotent and unlocks sharing", async () => {
   assert.equal(second.alreadyPaid, true);
   assert.ok((await service.publish("owner", id)).token);
   assert.ok((await service.issueDownload("owner", id)).token);
+});
+
+test("the recovery API is private, CSRF-protected and limits failed attempts", async () => {
+  const handler = createRequestHandler({ db, service, secret: Buffer.alloc(32, 9) });
+  const send = (path, options = {}) => dispatchWebRequest(new Request(`http://test/api/${path}`, options), handler);
+  const session = async () => {
+    const response = await send("session");
+    const cookie = response.headers.get("set-cookie").split(";")[0];
+    const { csrfToken } = await response.json();
+    return {
+      id: cookie.split("=")[1].split(".")[0],
+      request: (path, method = "GET", body, csrf = csrfToken) => send(path, {
+        method, headers: { cookie, "x-csrf-token": csrf },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      })
+    };
+  };
+  const oldBrowser = await session();
+  const { id } = await service.createProject(oldBrowser.id, config);
+  const path = `projects/${id}/recovery-id`;
+  assert.equal((await oldBrowser.request(path, "POST")).status, 402);
+  await service.notify(paidNotice(await service.checkout(oldBrowser.id, id, "share")));
+  const issued = await oldBrowser.request(path, "POST");
+  assert.equal(issued.status, 200);
+  assert.equal(issued.headers.get("cache-control"), "no-store");
+  const { recoveryId } = await issued.json();
+  assert.equal(recoveryId.includes(id), false);
+
+  const freshBrowser = await session();
+  assert.equal((await freshBrowser.request(path, "POST")).status, 404);
+  assert.equal((await freshBrowser.request("projects/restore", "POST", { recoveryId }, "wrong")).status, 403);
+  const restored = await freshBrowser.request("projects/restore", "POST", { recoveryId });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(await restored.json(), await service.getProject(freshBrowser.id, id));
+  assert.equal((await oldBrowser.request(`projects/${id}`)).status, 404);
+  for (let attempt = 1; attempt < 12; attempt++) {
+    assert.equal((await freshBrowser.request("projects/restore", "POST", { recoveryId: "invalid" })).status, 404);
+  }
+  assert.equal((await freshBrowser.request("projects/restore", "POST", { recoveryId })).status, 429);
 });
 
 test("verified notification accepts either configured seller identifier, never a mismatched one", async () => {

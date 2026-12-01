@@ -31,7 +31,7 @@ function normalizeEditorLinks(raw:ResumeDraftV2):ResumeDraftV2 {
   return normalized;
 }
 
-type DialogState = null | { kind: "reparse" } | { kind: "removeResume" }
+type DialogState = null | { kind: "removeResume" }
   | { kind:"reparseCandidate" } | { kind:"applyCandidate" }
   | { kind: "leave"; href:string }
   | { kind: "hideSection"; sectionKind: ResumeModuleKind }
@@ -386,21 +386,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     }
   };
 
-  // 重新解析：从原 PDF 创建新副本，当前草稿保留
-  const confirmReparse = async () => {
-    if (!resumeId) return;
-    setBusy(true); setError("");
-    try {
-      const task = await resumeApi.reparse(resumeId);
-      sessionStorage.setItem("burp-agent-resume-id", task.resumeId);
-      if (task.fileId) sessionStorage.setItem("burp-agent-file-id", task.fileId);
-      window.location.assign("/upload");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "重新解析失败。");
-      setBusy(false); setDialog(null);
-    }
-  };
-
   const createCandidate=async(ocrRequested=false)=>{
     if(!resumeId||!draft)return;
     setBusy(true);setError('');
@@ -536,7 +521,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <ProofButton disabled={busy || !draft || !!candidateTaskId} onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
         {ocrAvailable&&<ProofButton disabled={busy || !draft || !!candidateTaskId}
           onClick={()=>void createCandidate(true)}>对无文字页尝试本机 OCR</ProofButton>}
-        <ProofButton disabled={busy || !draft} onClick={() => setDialog({ kind: "reparse" })}>创建新草稿副本</ProofButton>
       </div>
       {error && <p role="alert" className="proof-inline-error">{error}</p>}
       {candidate&&<section className="proof-card" aria-label="重解析候选">
@@ -680,9 +664,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     <ConfirmDialog open={dialog?.kind === "hideSection"} title="隐藏待核对模块"
       description="确认不展示该模块？内容会保留，待核对标记将清除。" confirmLabel="确认隐藏"
       onConfirm={() => { if (dialog?.kind === "hideSection") updateSection(dialog.sectionKind, s=>({visible:false,items:s.items.map(i=>({...i,needsReview:false}))})); setDialog(null); }} onClose={() => setDialog(null)} />
-    <ConfirmDialog open={dialog?.kind === "reparse"} title="重新解析为新草稿"
-      description="将从原 PDF 创建一份新草稿，当前草稿会保留。新副本从现在起保留 30 天。"
-      confirmLabel="继续" busy={busy} onConfirm={() => void confirmReparse()} onClose={() => setDialog(null)} />
     <ConfirmDialog open={dialog?.kind==='reparseCandidate'} title="重新解析原 PDF"
       description={<><p>先保存当前修改，再在同一份简历上创建待审核候选；原草稿会保持可用。</p>
         <label>应用方式<select value={candidateMode} onChange={event=>setCandidateMode(event.target.value as typeof candidateMode)}>

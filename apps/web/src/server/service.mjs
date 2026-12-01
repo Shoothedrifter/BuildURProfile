@@ -1,6 +1,7 @@
-import { matchingResumeProject } from "../../../../packages/storage/src/project-matching.mjs";
+import { activeResumeProject } from "../../../../packages/storage/src/project-matching.mjs";
 import { createResumeMediaStore } from '../../../../packages/storage/src/generation/resume-media.mjs';
 import { randomBytes, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { transaction } from "./database.mjs";
 import { fenToYuan } from "./config.mjs";
 import { assertDeliverableConfig, ServiceError, cleanConfig } from "../../../../packages/contracts/src/validation.mjs";
@@ -21,9 +22,10 @@ async function ownedProject(db, sessionId, projectId, lock = false) {
   if (!project) notFound();
   return project;
 }
-async function editableResume(db, owner, resumeId, time) {
+async function editableResume(db, owner, resumeId, time, lock = false) {
   return (await db.prepare(`SELECT r.id FROM resumes r JOIN resume_files f ON f.id=r.file_id
-    WHERE r.id=? AND r.owner_session_id=? AND f.owner_session_id=? AND r.status='SUCCEEDED' AND f.expires_at>?`)
+    WHERE r.id=? AND r.owner_session_id=? AND f.owner_session_id=? AND r.status='SUCCEEDED' AND f.expires_at>?
+    ${lock ? "FOR UPDATE OF r" : ""}`)
     .get(resumeId, owner, owner, time))?.id;
 }
 async function publicProject(project, db, time) {
@@ -89,28 +91,41 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     if (resumeId !== undefined && (typeof resumeId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(resumeId))) {
       throw new ServiceError(400, "简历标识无效。");
     }
-    const source = resumeId ? await editableResume(db, sessionId, resumeId, time) : undefined;
-    if (source) {
-      await db.prepare("SELECT id FROM sessions WHERE id=? FOR NO KEY UPDATE").get(sessionId);
-      const existing = await matchingResumeProject(db, sessionId, source, json);
+    if (resumeId !== undefined) {
+      if (!await editableResume(db, sessionId, resumeId, time, true)) {
+        throw new ServiceError(404, "简历不存在或已过期。");
+      }
+      const existing = await activeResumeProject(db, sessionId, resumeId);
       if (existing) {
-        // A plain repeat must not remove previously saved artwork or photo.
-        if ((JSON.parse(json).heroArtwork || JSON.parse(json).heroPhoto) && json !== existing.config_json) {
+        const { heroArtwork, heroPhoto, ...base } = JSON.parse(json);
+        const { heroArtwork: previousArtwork, heroPhoto: previousPhoto, ...savedBase } = JSON.parse(existing.config_json);
+        if (!isDeepStrictEqual(base, savedBase) ||
+            (heroArtwork && previousArtwork && !isDeepStrictEqual(heroArtwork, previousArtwork)) ||
+            (heroPhoto && previousPhoto && !isDeepStrictEqual(heroPhoto, previousPhoto))) {
+          throw new ServiceError(409, "这份简历已有作品，请打开当前项目后继续编辑。");
+        }
+        // Compatibility for an older preview saving its first embedded portrait.
+        if ((heroArtwork && !previousArtwork) || (heroPhoto && !previousPhoto)) {
+          const withPortrait = { ...savedBase, ...(heroArtwork || previousArtwork ? { heroArtwork: heroArtwork ?? previousArtwork } : {}),
+            ...(heroPhoto || previousPhoto ? { heroPhoto: heroPhoto ?? previousPhoto } : {}) };
           await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
-            .run(json, time, existing.id);
+            .run(cleanConfig(withPortrait), time, existing.id);
         }
         return getProject(sessionId, existing.id);
       }
     }
     await db.prepare("INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,resume_id) VALUES(?,?,?,?,?,?)")
-      .run(id, sessionId, json, time, time, source ?? null);
+      .run(id, sessionId, json, time, time, resumeId ?? null);
     await media.attachProject(sessionId,id,JSON.parse(json));
     return await getProject(sessionId, id);
     });
   }
-  async function updateProject(sessionId, projectId, config) {
+  async function updateProject(sessionId, projectId, config, expectedRevision) {
     return await transaction(db,async ()=>{
     const existing = await ownedProject(db, sessionId, projectId, true);
+    if (expectedRevision !== undefined && expectedRevision !== existing.revision) {
+      throw new ServiceError(409, "作品已在别处更新，请重新打开项目后再编辑。");
+    }
     const json = cleanConfig(await embedHeroPhoto(sessionId, config));
     if (existing.config_json === json) return await getProject(sessionId, projectId);
     await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
@@ -122,17 +137,8 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   }
   async function listProjects(sessionId) {
     const time = now();
-    const projects = await db.prepare(`SELECT p.* FROM projects p WHERE p.owner_session_id=? AND p.deleted_at IS NULL
-      AND NOT (
-        p.resume_id IS NOT NULL AND p.config_json::jsonb->'heroArtwork' IS NULL AND p.config_json::jsonb->'heroPhoto' IS NULL
-        AND EXISTS (SELECT 1 FROM generations g WHERE g.project_id=p.id)
-        AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.project_id=p.id)
-        AND NOT EXISTS (SELECT 1 FROM entitlements e WHERE e.project_id=p.id)
-        AND EXISTS (SELECT 1 FROM projects other WHERE other.owner_session_id=p.owner_session_id
-          AND other.resume_id=p.resume_id AND other.id<>p.id AND other.deleted_at IS NULL
-          AND (other.config_json::jsonb->'heroArtwork' IS NOT NULL OR other.config_json::jsonb->'heroPhoto' IS NOT NULL)
-          AND (other.config_json::jsonb - 'heroArtwork' - 'heroPhoto')=(p.config_json::jsonb - 'heroArtwork' - 'heroPhoto'))
-      ) ORDER BY p.updated_at DESC`).all(sessionId);
+    const projects = await db.prepare(`SELECT * FROM projects WHERE owner_session_id=? AND deleted_at IS NULL
+      ORDER BY updated_at DESC, id`).all(sessionId);
     return Promise.all(projects.map(project => publicProject(project, db, time)));
   }
   async function deleteProject(sessionId, projectId) {

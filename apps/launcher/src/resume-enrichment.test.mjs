@@ -7,6 +7,8 @@ import { openTestDatabase as openDatabase } from './postgres-test-db.mjs';
 import {createGenerationService} from '../../../packages/storage/src/generations.mjs';
 import {createResumeParseQueue} from '../../../packages/storage/src/resumes/queue.mjs';
 import {normalizeResumeDraft} from '../../../packages/contracts/src/resume-draft.ts';
+import {createPaymentService} from '../../web/src/server/service.mjs';
+import {createProjectRecovery} from '../../web/src/server/project-recovery.mjs';
 const fixture=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/resume-draft.v1.json',import.meta.url)));
 const source=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/resume-source.v1.json',import.meta.url)));
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=','base64');
@@ -98,9 +100,10 @@ test('server projects exact revision, materializes only selected media atomicall
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,1);
  assert.deepEqual((await s.service.readShowcaseMedia('owner',id)).bytes,png);
  await assert.rejects(async ()=>await s.service.readShowcaseMedia('other',id));
+ await s.service.cancel('owner',task.id);
  await s.db.prepare('DELETE FROM resume_files WHERE id=?').run(s.draft.fileId);
- assert.deepEqual((await s.service.readShowcaseMedia('owner',id)).bytes,png);
- await s.service.cancel('owner',task.id);s.advance();await s.service.cleanupResumeMedia();
+ await assert.rejects(() => s.service.readShowcaseMedia('owner',id), { status: 404 });
+ s.advance();await s.service.cleanupResumeMedia();
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,0);
 });
 test('invalid bytes, per-item limits, review and foreign image references fail without copies',async (t)=>{
@@ -132,8 +135,9 @@ test('successful v3 task creates exactly one unpaid project and retains media be
  const {createPaymentService}=await import('../../web/src/server/service.mjs');
  const payments=createPaymentService(s.db,{gateway:null,paymentConfig:null,now:()=>Date.parse(source.uploadedAt)});
  assert.equal((await payments.listProjects('owner'))[0].resumeId,s.draft.resumeId);
- assert.equal((await payments.createProject('owner',base,s.draft.resumeId)).resumeId,s.draft.resumeId);
- assert.equal((await payments.createProject('other',base,s.draft.resumeId)).resumeId,undefined);
+ assert.equal((await payments.createProject('owner',result.config,s.draft.resumeId)).id,result.projectId);
+ await assert.rejects(() => payments.createProject('owner',base,s.draft.resumeId), { status: 409 });
+ await assert.rejects(() => payments.createProject('other',base,s.draft.resumeId), { status: 404 });
  await s.db.prepare('DELETE FROM resume_files WHERE id=?').run(s.draft.fileId);s.advance();await s.service.cleanupResumeMedia();
  assert.equal((await payments.getProject('owner',result.projectId)).resumeId,undefined);
  assert.deepEqual((await s.service.readShowcaseMedia('owner',id)).bytes,png);
@@ -145,6 +149,92 @@ test('successful v3 task creates exactly one unpaid project and retains media be
  assert.match(entries[0].body.toString(),/正文补充/);assert.match(entries[0].body.toString(),/图片说明/);assert.doesNotMatch(entries[0].body.toString(),/\/api\/resumes|sourceBlockIds/);
  await payments.deleteProject('owner',result.projectId);
  await assert.rejects(async ()=>await s.service.readShowcaseMedia('owner',id));
+});
+
+test("the latest generation updates the same paid project and recovery transfers its private draft and media", async t => {
+  const s = await setup(t);
+  let time = Date.parse(source.uploadedAt);
+  const now = () => time;
+  const merchant = { priceFen: 199, mode: "sandbox", appId: "fixture-app", sellerId: "fixture-seller" };
+  const gateway = { pagePay: async () => "fixture form", verifyNotify: () => true };
+  const payments = createPaymentService(s.db, { gateway, paymentConfig: merchant, now });
+  const recovery = createProjectRecovery({ db: s.db, service: payments, secret: Buffer.alloc(32, 7), now });
+  const item = addSyntheticProject(s.draft);
+  const { imageId } = await s.queue.saveImage("owner", s.draft.resumeId, "image/png", png, item.itemId);
+  item.supplements.images.push({ imageId, caption: "作品图片" });
+  const { revision } = await s.queue.patch("owner", s.draft.resumeId, { revision: 1, draft: s.draft });
+  const { answers: _answers, ...input } = s.input;
+  const base = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;
+
+  const start = async (idempotencyKey, templateId) => {
+    const task = await s.service.enqueueResume("owner", { ...input, revision, idempotencyKey, templateId });
+    const lease = await s.service.leaseNext();
+    assert.equal(lease.id, task.id);
+    const config = { ...base, templateId, content: JSON.parse(lease.brief_json).content };
+    return { id: task.id, finish: () => s.service.complete(task.id, { leaseToken: lease.lease_token, config }) };
+  };
+
+  const older = await start("older", "warm-macaron-v1");
+  const latest = await start("latest", "cyber-creator-v1");
+  assert.equal(await older.finish(), true);
+  assert.equal((await s.service.getTask("owner", older.id)).status, "FAILED");
+  assert.deepEqual(await payments.listProjects("owner"), []);
+  assert.equal(await latest.finish(), true);
+  const { projectId } = await s.service.getTask("owner", latest.id);
+  await assert.rejects(() => recovery.issue("owner", projectId), { status: 402 });
+  const order = await payments.checkout("owner", projectId, "share");
+  await payments.notify({ out_trade_no: order.outTradeNo, total_amount: "1.99",
+    app_id: merchant.appId, seller_id: merchant.sellerId, trade_status: "TRADE_SUCCESS", trade_no: "fixture-trade" });
+  const share = await payments.publish("owner", projectId);
+  const regen = await start("new-template", "warm-macaron-v1");
+  assert.equal(await regen.finish(), true);
+  const [current] = await payments.listProjects("owner");
+  assert.equal((await s.service.getTask("owner", regen.id)).projectId, projectId);
+  assert.deepEqual([current.id, current.revision, current.config.templateId, current.paid], [projectId, 2, "warm-macaron-v1", true]);
+  assert.equal((await payments.readShare(share.token)).config.templateId, "cyber-creator-v1");
+  assert.equal((await payments.checkout("owner", projectId, "share")).alreadyPaid, true);
+  assert.equal((await payments.orderHistory("owner", projectId)).length, 1);
+
+  const editingRace = await start("manual-save-race", "cyber-creator-v1");
+  const updated = await payments.updateProject("owner", projectId, { ...current.config,
+    content: { ...current.config.content, profile: { ...current.config.content.profile, name: "保存的名字" } }
+  }, current.revision);
+  await assert.rejects(() => payments.updateProject("owner", projectId, current.config, current.revision), { status: 409 });
+  assert.equal(await editingRace.finish(), true);
+  assert.equal((await s.service.getTask("owner", editingRace.id)).status, "FAILED");
+
+  const running = await start("before-recovery", "cyber-creator-v1");
+  const pendingCandidate = await s.queue.createCandidate("owner", s.draft.resumeId, {
+    expectedRevision: revision, mode: "fillEmpty", idempotencyKey: "recovery-candidate"
+  });
+  const parseLease = await s.queue.lease("fixture-worker");
+  const { recoveryId } = await recovery.issue("owner", projectId);
+  assert.equal((await recovery.issue("owner", projectId)).recoveryId, recoveryId);
+  await assert.rejects(() => recovery.restore("other", projectId), { status: 404 });
+  const unrelated = await payments.createProject("owner", JSON.parse(readFileSync("apps/web/src/demo/config.json", "utf8")));
+  const restored = await recovery.restore("other", recoveryId);
+  assert.deepEqual(restored, updated);
+  assert.equal((await recovery.restore("other", recoveryId)).id, projectId);
+  await assert.rejects(() => recovery.issue("owner", projectId), { status: 404 });
+  await assert.rejects(() => payments.getProject("owner", projectId), { status: 404 });
+  await assert.rejects(() => s.service.getTask("owner", running.id), { status: 404 });
+  await assert.rejects(() => s.queue.versions("owner", s.draft.resumeId), { status: 404 });
+  assert.deepEqual((await s.queue.versions("other", s.draft.resumeId)).versions.map(version => version.revision), [2, 1]);
+  await assert.rejects(() => s.queue.heartbeat(parseLease.id, parseLease.leaseToken), { errorCode: "LEASE_LOST" });
+  assert.equal((await s.queue.candidate("other", s.draft.resumeId, pendingCandidate.taskId)).status, "CANCELLED");
+  await assert.rejects(() => s.service.readShowcaseMedia("owner", imageId), { status: 404 });
+  assert.deepEqual((await s.service.readShowcaseMedia("other", imageId)).bytes, png);
+  assert.deepEqual((await payments.readShareMedia(share.token, imageId)).bytes, png);
+  assert.equal(await running.finish(), true);
+  assert.deepEqual(await payments.getProject("other", projectId), updated);
+  assert.equal((await payments.getProject("owner", unrelated.id)).id, unrelated.id);
+
+  time += 31 * 86400000;
+  const expired = await recovery.restore("owner", recoveryId);
+  assert.deepEqual([expired.id, expired.paid, expired.resumeId], [projectId, true, undefined]);
+  assert.equal(expired.config.content.profile.name, "保存的名字");
+  await payments.deleteProject("owner", projectId);
+  await assert.rejects(() => recovery.restore("other", recoveryId), { status: 404 });
 });
 
 test('history protects saved images until pruning while unsaved uploads can be cancelled',async (t)=>{

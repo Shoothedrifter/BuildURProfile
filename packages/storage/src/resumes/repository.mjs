@@ -81,10 +81,6 @@ export function createResumeRepository({ db, root, now = Date.now }) {
       }
       return { fileId: id, fileName, size: bytes.length, pageCount, emptyPages };
     },
-    async cloneForReparse(owner, resumeId) {
-      const original = await getResume(owner, resumeId);
-      return repository.upload(owner, store.read(original.id), original.file_name, "application/pdf");
-    },
     async readFile(owner, id) {
       await getFile(owner, id);
       return store.read(id);

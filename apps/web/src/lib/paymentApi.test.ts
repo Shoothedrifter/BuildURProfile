@@ -1,9 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { submitAlipayForm } from "./paymentApi";
+import { paymentApi, submitAlipayForm } from "./paymentApi";
+import { generationApi } from "./generationApi";
 
 afterEach(() => {
   document.querySelectorAll("form[data-test-payment]").forEach((form) => form.remove());
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("shares initial session creation across project and generation requests, then refreshes for recovery", async () => {
+  let sessions = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/session") return Response.json({ csrfToken: `token-${++sessions}` });
+    if (path === "/api/projects") return Response.json([]);
+    if (path === "/api/avatar-styles") return Response.json({ styles: [] });
+    if (path === "/api/projects/restore") {
+      expect(init?.headers).toHaveProperty("x-csrf-token", "token-2");
+      return Response.json({ id: "restored" });
+    }
+    throw new Error("Unexpected request");
+  }));
+  await Promise.all([paymentApi.projects(), generationApi.pixelAvatarEnabled()]);
+  expect(sessions).toBe(1);
+  expect(await paymentApi.restoreProject("fixture-credential")).toMatchObject({ id: "restored" });
+  expect(sessions).toBe(2);
 });
 
 describe("Alipay form handoff", () => {

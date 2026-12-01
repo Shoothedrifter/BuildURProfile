@@ -89,7 +89,7 @@ export function validateAgentToken(token) {
 }
 
 /** The Node service remains the sole owner of task, session, asset and payment storage. */
-export async function handleInternalAgentRoutes({ req, res, parts, service, agentToken, portraitEnabled, queueNotifications,
+export async function handleInternalAgentRoutes({ req, res, parts, service, agentToken, queueNotifications,
   bodyJson, sendJson, styleLoader = id => id === PIXEL_AVATAR_STYLE_ID ? loadPixelAvatarRecipe(id) : loadStyleRecipe(id) }) {
   requireAgentToken(req, agentToken);
   if (req.method === "POST" && parts.length === 3 && parts[2] === "lease") {
@@ -148,7 +148,7 @@ export async function handleInternalAgentRoutes({ req, res, parts, service, agen
   }
   if (req.method === "GET" && action === "portrait") {
     const row = await requireLease(service, id, req.headers["x-agent-lease"]);
-    if (!portraitEnabled || !row.portrait_asset_id || await service.isCancelRequested(id, req.headers["x-agent-lease"])) {
+    if (!row.portrait_asset_id || await service.isCancelRequested(id, req.headers["x-agent-lease"])) {
       throw new ServiceError(409, "当前任务没有可读取的肖像。");
     }
     const asset = await service.readAssetForWorker(row.portrait_asset_id);
@@ -156,7 +156,7 @@ export async function handleInternalAgentRoutes({ req, res, parts, service, agen
   }
   if (req.method === "GET" && action === "recipe") {
     const row = await requireLease(service, id, req.headers["x-agent-lease"]);
-    if (!portraitEnabled || !row.style_id || isPixelCandidateWorkflow(row.workflow_version) ||
+    if (!row.style_id || isPixelCandidateWorkflow(row.workflow_version) ||
       await service.isCancelRequested(id, req.headers["x-agent-lease"])) {
       throw new ServiceError(409, "当前任务没有可用的肖像风格。");
     }
@@ -180,7 +180,7 @@ export async function handleInternalAgentRoutes({ req, res, parts, service, agen
   if (req.method === "POST" && action === "output") {
     const leaseToken = req.headers["x-agent-lease"];
     await requireLease(service, id, leaseToken);
-    if (!portraitEnabled || await service.isCancelRequested(id, leaseToken)) throw new ServiceError(409, "任务已取消或肖像功能未启用。");
+    if (await service.isCancelRequested(id, leaseToken)) throw new ServiceError(409, "任务已取消。");
     const contentType = req.headers["content-type"];
     if (!["image/png", "image/jpeg", "image/webp"].includes(contentType)) {
       throw new ServiceError(415, "成图格式无效。");
@@ -192,7 +192,7 @@ export async function handleInternalAgentRoutes({ req, res, parts, service, agen
   if (req.method === "POST" && action === "cutout") {
     const leaseToken = req.headers["x-agent-lease"];
     await requireLease(service, id, leaseToken);
-    if (!portraitEnabled || await service.isCancelRequested(id, leaseToken)) throw new ServiceError(409, "任务已取消或肖像功能未启用。");
+    if (await service.isCancelRequested(id, leaseToken)) throw new ServiceError(409, "任务已取消。");
     const contentType = req.headers["content-type"];
     if (!["image/png", "image/webp"].includes(contentType)) throw new ServiceError(415, "透明肖像格式无效。");
     const bytes = await readBinary(req);

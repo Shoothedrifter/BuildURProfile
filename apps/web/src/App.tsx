@@ -21,7 +21,7 @@ import { toPublishedConfig } from "./lib/publication";
 import { generationApi } from "./lib/generationApi";
 import { preparePortrait, preloadPortraitImage } from "./lib/portrait";
 import { createDefaultSkillRegistry } from "../../../packages/skills/src/registry";
-import { TEMPLATE_PORTRAIT_POLICIES } from "../../../packages/skills/src/avatar-catalog";
+import { pixelAvatarUnavailableMessage, usePixelAvatarAvailability } from "./lib/usePixelAvatarAvailability";
 import { resumeApi } from "./lib/resumeApi";
 
 const workflowSkills = createDefaultSkillRegistry();
@@ -46,14 +46,6 @@ function shareToken(): string | null {
   return match?.[1] ?? null;
 }
 
-function isAvatarDemoEnabled(): boolean {
-  const viteEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
-  if (viteEnv && (viteEnv.DEV === true || viteEnv.MODE === "tunnel")) return true;
-  if (typeof process !== "undefined" && process.env) {
-    if (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_APP_MODE === "tunnel") return true;
-  }
-  return false;
-}
 
 function isRenderableConfig(value: DesignConfig | null | undefined): value is DesignConfig {
   return Boolean(value?.content && value.marquee && value.stackedCards && value.styleVector);
@@ -63,7 +55,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   initialPhase?: WorkflowPhase;
   styleResumeId?: string | null;
 }) {
-  const avatarDemo = isAvatarDemoEnabled();
   const [shareView, setShareView] = useState<{ requested: boolean; config: DesignConfig | null; loading: boolean }>({ requested: false, config: null, loading: false });
   const [restoredDelivery, setRestoredDelivery] = useState(false);
   const [savedConfig, setSavedConfig] = useState<DesignConfig | null>(null);
@@ -85,6 +76,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number }>>([]);
   const [projects, setProjects] = useState<OwnedProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectRevision, setProjectRevision] = useState<number | null>(null);
   const [projectPaid, setProjectPaid] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [quotedAmountYuan, setQuotedAmountYuan] = useState<string | null>(null);
@@ -95,15 +87,11 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [githubDialog, setGitHubDialog] = useState<{ paymentReturn: boolean; deployment: GitHubDeployment | null } | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoName, setPhotoName] = useState("");
-  const [pixelAvatarEnabled, setPixelAvatarEnabled] = useState(false);
+  const pixelAvatarAvailability = usePixelAvatarAvailability();
   const [pixelArtwork, setPixelArtwork] = useState<NonNullable<DesignConfig["heroArtwork"]> | null>(null);
   const pixelAvatarRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    let active = true;
-    void generationApi.pixelAvatarEnabled().then(enabled => {
-      if (active) setPixelAvatarEnabled(enabled);
-    }).catch(() => {});
-    return () => { active = false; pixelAvatarRequest.current?.abort(); };
+    return () => pixelAvatarRequest.current?.abort();
   }, []);
   useEffect(() => {
     if (phase !== "result" && phase !== "delivery") {
@@ -132,7 +120,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         setPhase("quiz");
         return;
       }
-      if (result.projectId) { setProjectId(result.projectId); setProjectPaid(result.projectPaid ?? false); }
+      setProjectId(result.projectId ?? null);
+      setProjectRevision(result.projectRevision ?? null);
+      setProjectPaid(result.projectPaid ?? false);
       setGenerated({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
         ...(result.heroPhoto ? { heroPhoto: result.heroPhoto } : {}) } as DesignConfig);
       setResultResumeId(result.resumeId ?? null);
@@ -202,6 +192,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         return;
       }
       setProjectId(id);
+      setProjectRevision(project.revision);
       setProjectPaid(project.paid);
       setGenerated(project.config);
       setResultResumeId(project.resumeId ?? null);
@@ -250,6 +241,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         if (!active) return;
         if (!isRenderableConfig(project.config)) throw new Error("无法读取部署对应的作品。");
         setProjectId(project.id);
+        setProjectRevision(project.revision);
         setProjectPaid(project.paid);
         setGenerated(project.config);
         setResultResumeId(project.resumeId ?? null);
@@ -304,6 +296,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setGeneratingAvatar(false);
     setProgress("");
     setProjectId(null);
+    setProjectRevision(null);
     setProjectPaid(false);
     setShare(null);
     setSavedShares([]);
@@ -443,36 +436,25 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
-  const runAvatarGeneration = async (sourceConfig: DesignConfig, preserveEdits: boolean) => {
-    if (!photoDataUrl) return;
+  const runAvatarGeneration = async (sourceConfig: DesignConfig) => {
+    if (!photoDataUrl || pixelAvatarAvailability !== "enabled" ||
+      !("templateId" in sourceConfig) || sourceConfig.templateId !== "pixel-world-v1") return;
     const sourcePhoto = photoDataRef.current;
     const version = ++generationVersion.current;
-    const { heroArtwork: _oldArtwork, ...baseConfig } = sourceConfig;
     pixelAvatarRequest.current?.abort();
     const controller = new AbortController();
     pixelAvatarRequest.current = controller;
     setGeneratingAvatar(true);
-    setError("");
-    setProgress("已提交肖像生成任务，正在应用网站模板的头像风格…");
+    setResultError("");
+    setProgress("正在生成你的个性化像素 IP…");
     try {
-      const pixel = "templateId" in baseConfig && baseConfig.templateId === "pixel-world-v1";
-      const heroArtwork = pixel
-        ? await generationApi.generatePixelAvatar(photoDataUrl, baseConfig, controller.signal)
-        : await generationApi.generateAvatar(photoDataUrl, baseConfig);
+      const heroArtwork = await generationApi.generatePixelAvatar(photoDataUrl, sourceConfig, controller.signal);
+      await preloadPortraitImage(heroArtwork.assetUrl, controller.signal);
       if (controller.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
-      if (pixel) {
-        setPixelArtwork(heroArtwork);
-      } else if (preserveEdits) {
-        setGenerated((previous) => ({ ...(previous ?? baseConfig), heroArtwork }));
-        setShare(null);
-        setShareSnapshot("");
-        setResultError("");
-      } else {
-        showResult({ ...baseConfig, heroArtwork });
-      }
+      setPixelArtwork(heroArtwork);
     } catch (cause) {
       if (controller.signal.aborted || version !== generationVersion.current) return;
-      setError(cause instanceof Error ? cause.message : "肖像生成失败，请重试。");
+      setResultError(cause instanceof Error ? cause.message : "像素头像生成失败，请重试。");
     } finally {
       if (pixelAvatarRequest.current === controller) pixelAvatarRequest.current = null;
       if (version === generationVersion.current) {
@@ -486,8 +468,12 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     if ((!draft && !agentDraft) || !selectedTemplate || (!agentDraft && !isAssessmentComplete(answers))) return;
     // 暖调马卡龙支持照片直出：上传即入私有资产区直接展示，不受肖像生成门控限制。
     const macaronDirect = selectedTemplate === "warm-macaron-v1";
-    const portrait = selectedTemplate !== "pixel-world-v1" && photoDataUrl && (macaronDirect || avatarDemo) ? { dataUrl: photoDataUrl } : undefined;
-    if (selectedTemplate !== "pixel-world-v1" && !macaronDirect && photoDataUrl && !TEMPLATE_PORTRAIT_POLICIES[selectedTemplate]) {
+    const portrait = macaronDirect && photoDataUrl ? { dataUrl: photoDataUrl } : undefined;
+    if (photoDataUrl && selectedTemplate === "pixel-world-v1" && pixelAvatarAvailability !== "enabled") {
+      setError(pixelAvatarUnavailableMessage(pixelAvatarAvailability));
+      return;
+    }
+    if (photoDataUrl && selectedTemplate !== "pixel-world-v1" && !macaronDirect) {
       setError("当前模板暂不支持照片生成，请移除照片后重试。");
       return;
     }
@@ -506,7 +492,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     const content = confirmation.content;
-    const pixelPhoto = selectedTemplate === "pixel-world-v1" && pixelAvatarEnabled ? photoDataUrl : null;
+    const pixelPhoto = selectedTemplate === "pixel-world-v1" ? photoDataUrl : null;
     const sourcePhoto = portrait || pixelPhoto ? photoDataRef.current : null;
     const version = ++generationVersion.current;
     void generationApi.cancelSavedGeneration();
@@ -535,7 +521,11 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         await preloadPortraitImage(artwork.assetUrl, avatarController.signal);
         if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
       }
-      if (result.projectId) { setProjectId(result.projectId); setProjectPaid(result.projectPaid ?? false); }
+      if (result.projectId) {
+        setProjectId(result.projectId);
+        setProjectRevision(result.projectRevision ?? null);
+        setProjectPaid(result.projectPaid ?? false);
+      }
       setResultResumeId(result.projectId ? result.resumeId ?? null : result.resumeId ?? agentDraft?.resumeId ?? null);
       void paymentApi.projects().then(setProjects).catch(()=>{});
       showResult({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
@@ -562,12 +552,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     if (!generated) throw new Error("请先生成作品。");
     const version = generationVersion.current;
     const published = toPublishedConfig(await inlineConfigImages(generated));
-    const current = projectId ? await paymentApi.project(projectId) : null;
-    const project = current
-      ? JSON.stringify(current.config) === JSON.stringify(published) ? current : await paymentApi.updateProject(current.id, published)
+    if (projectId && projectRevision == null) throw new Error("请重新打开项目后再保存。");
+    const project = projectId && projectRevision != null
+      ? await paymentApi.updateProject(projectId, published, projectRevision)
       : resultResumeId ? await paymentApi.createProject(published, resultResumeId) : await paymentApi.createProject(published);
     if (version === generationVersion.current) {
       setProjectId(project.id);
+      setProjectRevision(project.revision);
       setProjectPaid(project.paid);
       setResultResumeId(project.resumeId ?? null);
       setSavedConfig(generated);
@@ -734,6 +725,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setError("");
     setResultError("");
     setProjectId(project.id);
+    setProjectRevision(project.revision);
     setProjectPaid(project.paid);
     setGenerated(project.config);
     setSavedConfig(project.config);
@@ -744,6 +736,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setShareSnapshot("");
     setPhase("result");
     void syncShares(project.id).catch(() => {});
+    void paymentApi.projects().then(setProjects).catch(() => {});
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
@@ -767,6 +760,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setGenerated(null);
     setResultResumeId(null);
     setProjectId(null);
+    setProjectRevision(null);
     setProjectPaid(false);
     setShare(null);
     setSavedShares([]);
@@ -871,8 +865,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     photoDataUrl={photoDataUrl}
     photoName={photoName}
     generatingAvatar={generatingAvatar}
-    avatarDemo={avatarDemo}
-    pixelAvatarEnabled={pixelAvatarEnabled}
+    pixelAvatarAvailability={pixelAvatarAvailability}
     pixelArtwork={pixelArtwork ?? null}
     onPhaseChange={setPhase}
     onSelectFile={selectFile}
@@ -887,7 +880,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     onApplyAnswers={setAnswers}
     onSelectTemplate={setSelectedTemplate}
     onGenerate={() => void generate()}
-    onRunAvatarGeneration={() => { if (generated) void runAvatarGeneration(generated, true); }}
+    onRunAvatarGeneration={() => { if (generated) void runAvatarGeneration(generated); }}
     onEditGenerated={editGenerated}
     onSaveDraft={() => void saveDraft()}
     onRequestDelivery={(action) => void requestDelivery(action)}

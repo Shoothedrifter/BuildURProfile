@@ -18,11 +18,12 @@ it("does not enqueue or retain a task after the user removes a pending portrait"
     if (path === "/api/portraits") return new Promise<Response>((resolve) => { finishUpload = resolve; });
     throw new Error(`Unexpected request: ${path}`);
   }));
-  const pending = generationApi.generateAvatar("data:image/png;base64,aGVsbG8=", rawConfig as DesignConfig);
+  const controller = new AbortController();
+  const pending = generationApi.generatePixelAvatar("data:image/png;base64,aGVsbG8=", rawConfig as DesignConfig, controller.signal);
   await vi.waitFor(() => expect(calls).toContain("/api/portraits"));
-  generationApi.clearSavedGeneration();
+  controller.abort();
   finishUpload(new Response(JSON.stringify({ id: "portrait-id" }), { status: 201 }));
-  await expect(pending).rejects.toThrow(/取消/);
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(calls).not.toContain("/api/generations");
   expect(sessionStorage.getItem("burp-avatar-task")).toBeNull();
 });
@@ -52,22 +53,12 @@ it("queues a no-photo portfolio through the generation API and restores its conf
   expect(await generationApi.resumeGeneration()).toEqual({ config });
 });
 
-it("submits a photo without letting the browser choose its portrait style", async () => {
-  let submitted: Record<string, unknown> | undefined;
-  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
-    if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "csrf" }), { status: 200 });
-    if (path === "/api/portraits") return new Response(JSON.stringify({ id: "portrait-id" }), { status: 201 });
-    if (path === "/api/generations") {
-      submitted = JSON.parse(options?.body as string) as Record<string, unknown>;
-      return new Response(JSON.stringify({ id: "task-photo" }), { status: 201 });
-    }
-    if (path === "/api/generations/task-photo") return new Response(JSON.stringify({ status: "SUCCEEDED", config: rawConfig }), { status: 200 });
-    throw new Error(`Unexpected request: ${path}`);
-  }));
-  await generationApi.generatePortfolio({ resumeId: "resume-id", revision: 1, role: "ui-ux-designer",
-    templateId: "cyber-creator-v1" }, { dataUrl: "data:image/png;base64,aGVsbG8=" });
-  expect(submitted).toMatchObject({ templateId: "cyber-creator-v1", portraitAssetId: "portrait-id" });
-  expect(submitted).not.toHaveProperty("styleId");
+it("does not upload a photo for a legacy AI portrait", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(generationApi.generatePortfolio({ resumeId: "resume-id", revision: 1, role: "ui-ux-designer",
+    templateId: "cyber-creator-v1" }, { dataUrl: "data:image/png;base64,aGVsbG8=" })).rejects.toThrow(/原图直出/);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it("sends a macaron photo as a direct delivery field instead of a vendor portrait", async () => {
@@ -89,20 +80,21 @@ it("sends a macaron photo as a direct delivery field instead of a vendor portrai
   expect(result.config).not.toHaveProperty("heroPhoto");
 });
 
-it("carries the macaron hero photo next to both the task config and the server project", async () => {
+it("uses the persisted project config and revision instead of applying a temporary photo from the task", async () => {
   const heroPhoto = { assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" };
   const taskConfig = { ...rawConfig, templateId: "warm-macaron-v1", heroPhoto };
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
     if (path === "/api/session") return Response.json({ csrfToken: "csrf" });
     if (path === "/api/generations") return Response.json({ id: "macaron-task" });
     if (path === "/api/generations/macaron-task") return Response.json({ status: "SUCCEEDED", config: taskConfig, projectId: "server-project" });
-    if (path === "/api/projects/server-project") return Response.json({ id: "server-project", config: rawConfig, paid: false });
+    if (path === "/api/projects/server-project") return Response.json({ id: "server-project", config: rawConfig, paid: false, revision: 2 });
     throw new Error(`Unexpected route: ${path}`);
   }));
   const result = await generationApi.generatePortfolio({ resumeId: "resume-id", revision: 1, role: "ui-ux-designer",
     templateId: "warm-macaron-v1" });
   expect(result.projectId).toBe("server-project");
-  expect(result.heroPhoto).toEqual(heroPhoto);
+  expect(result.projectRevision).toBe(2);
+  expect(result.heroPhoto).toBeUndefined();
   expect(result.config).not.toHaveProperty("heroPhoto");
   expect(await generationApi.resumeGeneration()).toBeNull();
 });

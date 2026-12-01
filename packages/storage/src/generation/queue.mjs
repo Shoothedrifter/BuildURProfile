@@ -1,10 +1,10 @@
-import { matchingResumeProject } from "../project-matching.mjs";
+import { activeResumeProject } from "../project-matching.mjs";
 import { isDeepStrictEqual } from 'node:util';
 import { createResumeMediaStore } from './resume-media.mjs';
 import { randomUUID } from "node:crypto";
 import { ServiceError, cleanConfig } from "../../../contracts/src/validation.mjs";
 import { transaction } from "../database.mjs";
-import { DEFAULT_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID, TEMPLATE_PORTRAIT_POLICIES } from "../../../skills/src/avatar-catalog.ts";
+import { PIXEL_AVATAR_STYLE_ID } from "../../../skills/src/avatar-catalog.ts";
 import { cleanGenerationBrief } from "./brief.mjs";
 import { validateImage } from "./assets.mjs";
 
@@ -19,9 +19,21 @@ export function isPixelCandidateWorkflow(version) {
     version === PIXEL_LAYERED_HAIR_WORKFLOW_VERSION;
 }
 
+function directPhotoAlt(config) {
+  return `${(config.content?.profile?.name ?? "").trim() || "设计师"}的个人照片`;
+}
+
 export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-  allowPortraits, requireBrief }) {
+  pixelAvatarEnabled, requireBrief }) {
   const media=createResumeMediaStore({db,now});
+  const ownsSource = `(g.resume_request_json IS NULL OR EXISTS (
+    SELECT 1 FROM resumes r WHERE r.id=(g.resume_request_json::jsonb->>'resumeId')
+      AND r.owner_session_id=g.owner_session_id
+  ))`;
+  const ownedTask = `SELECT g.* FROM generations g WHERE g.id=? AND g.owner_session_id=?
+    AND (g.project_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM projects p WHERE p.id=g.project_id AND p.owner_session_id=g.owner_session_id
+    ) OR g.project_id IS NULL AND ${ownsSource})`;
   async function publicTask(row) {
     const deleted = row.project_id && (await db.prepare("SELECT deleted_at FROM projects WHERE id=?").get(row.project_id))?.deleted_at != null;
     const expired = deleted || row.status === "SUCCEEDED" && row.output_asset_id && !await assets.outputExists(row.output_asset_id);
@@ -29,29 +41,29 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     const expiredMessage = isPixelCandidateWorkflow(row.workflow_version) ? PIXEL_CANDIDATE_EXPIRED_MESSAGE : "成图已过期，请重新上传照片生成。";
     const request = row.resume_request_json ? JSON.parse(row.resume_request_json) : null;
     const resumeId = request?.resumeId;
-    // 暖调马卡龙直出照片：任务侧以会话内预览 URL 呈现；资产过期即退场（已保存项目读取内嵌 data URL，不受影响）。
-    // alt 的姓名经 trim 且空姓名回退「设计师」，与前端 photoAlt 口径一致，避免裸「的个人照片」前缀。
-    const heroPhoto = request?.photoAssetId && row.status === "SUCCEEDED" && !expired && row.config_json
+    // 任务侧的临时预览链接按照片资产期限失效，作品项目使用内嵌照片。
+    const config = row.status === "SUCCEEDED" && !expired && row.config_json ? JSON.parse(row.config_json) : null;
+    const heroPhoto = request?.photoAssetId && config && !config.heroPhoto
       && await db.prepare("SELECT 1 FROM avatar_assets WHERE id=? AND owner_session_id=? AND kind='portrait' AND expires_at>?")
         .get(request.photoAssetId, row.owner_session_id, now())
       ? { assetUrl: `/api/portraits/${request.photoAssetId}`,
-        alt: `${(JSON.parse(row.config_json).content?.profile?.name ?? "").trim() || "设计师"}的个人照片` }
+        alt: directPhotoAlt(config) }
       : null;
     return { id: row.id, ...(row.project_id ? {projectId:row.project_id} : {}), ...(resumeId ? {resumeId} : {}), status: expired ? "EXPIRED" : cancelling ? "CANCELLING" : row.status, styleId: row.style_id,
       error: deleted ? "作品已删除，请重新生成。" : expired ? expiredMessage : row.error,
-      ...(row.status === "SUCCEEDED" && !expired && row.config_json ? { config: heroPhoto ? { ...JSON.parse(row.config_json), heroPhoto } : JSON.parse(row.config_json) } : {}),
+      ...(config ? { config: heroPhoto ? { ...config, heroPhoto } : config } : {}),
       ...(row.status === "SUCCEEDED" && row.output_asset_id && !expired ? { heroArtwork: { assetUrl: `/api/hero-assets/${row.output_asset_id}`, styleId: row.style_id,
         alt: row.style_id === PIXEL_AVATAR_STYLE_ID ? "个人像素头像" : "根据本人肖像生成的动画风格虚拟形象",
         ...(row.cutout_asset_id && await assets.cutoutExists(row.cutout_asset_id) ? { cutoutAssetUrl: `/api/hero-assets/${row.cutout_asset_id}` } : {}) } } : {}) };
   }
   async function getTask(sessionId, id) {
-    const row = await db.prepare("SELECT * FROM generations WHERE id=? AND owner_session_id=?").get(id, sessionId);
+    const row = await db.prepare(ownedTask).get(id, sessionId);
     if (!row) throw new ServiceError(404, "生成任务不存在或无权访问。");
     return await publicTask(row);
   }
   async function cancel(sessionId, id) {
     return await transaction(db, async () => {
-      const row = await db.prepare("SELECT * FROM generations WHERE id=? AND owner_session_id=? FOR UPDATE").get(id, sessionId);
+      const row = await db.prepare(ownedTask + " FOR UPDATE OF g").get(id, sessionId);
       if (!row) throw new ServiceError(404, "生成任务不存在或无权访问。");
       const time = now();
       if (row.status === "QUEUED") {
@@ -66,23 +78,19 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
   }
   async function enqueue(sessionId, { portraitAssetId = null, styleId = null, idempotencyKey, config = null, brief = null }) {
     if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(idempotencyKey)) throw new ServiceError(400, "生成请求标识无效。");
-    if (portraitAssetId && !allowPortraits) throw new ServiceError(403, "当前环境未启用肖像生成。");
+    if (portraitAssetId && config?.templateId === "pixel-world-v1" && !pixelAvatarEnabled) {
+      throw new ServiceError(403, "当前部署未启用像素头像生成。");
+    }
     if (requireBrief && !brief) throw new ServiceError(400, "请先确认简历内容并完成测评。");
     if (brief && config) throw new ServiceError(400, "生成请求不能同时包含已生成配置和确认内容。");
     const safeConfig = config ? cleanConfig(config) : null;
     const safeBrief = brief ? JSON.stringify(cleanGenerationBrief(brief)) : null;
     const templateId = brief?.templateId ?? config?.templateId;
     if (portraitAssetId) {
-      if (templateId === "pixel-world-v1" && brief) throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
-      if (templateId) {
-        const policy = TEMPLATE_PORTRAIT_POLICIES[templateId];
-        if (!policy) throw new ServiceError(400, "当前模板暂不支持照片生成。");
-        if (styleId && styleId !== policy.styleId) throw new ServiceError(400, "头像风格与网站模板不匹配。");
-        styleId = policy.styleId;
-      } else {
-        styleId ??= DEFAULT_AVATAR_STYLE_ID;
-        if (styleId !== DEFAULT_AVATAR_STYLE_ID) throw new ServiceError(400, "未知肖像风格。");
-      }
+      if (brief?.templateId === "pixel-world-v1") throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
+      if (config?.templateId !== "pixel-world-v1") throw new ServiceError(400, "当前模板暂不支持照片生成。");
+      if (styleId && styleId !== PIXEL_AVATAR_STYLE_ID) throw new ServiceError(400, "头像风格与网站模板不匹配。");
+      styleId = PIXEL_AVATAR_STYLE_ID;
     } else if (styleId) throw new ServiceError(400, "未上传照片时不能选择生图风格。");
     const existing = await db.prepare("SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?").get(sessionId, idempotencyKey);
     const reuse = existing => {
@@ -113,13 +121,17 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     supportsPixelDetailedAvatar = false, supportsPixelLayeredHairAvatar = false } = {}) {
     const canLeaseLayeredHair = supportsPixelWorld === true && supportsPixelLayeredHairAvatar === true;
     return transaction(db, async () => {
+      await db.prepare(`UPDATE generations SET status='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=?
+        WHERE id IN (SELECT g.id FROM generations g WHERE g.status IN ('QUEUED','RUNNING')
+          AND NOT ${ownsSource} LIMIT 20 FOR UPDATE OF g SKIP LOCKED)`).run(now());
       for (let scanned = 0; scanned < 20; scanned++) {
         const time = now();
         await db.prepare("UPDATE generations SET status='CANCELLED',error=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id IN (SELECT id FROM generations WHERE status='RUNNING' AND cancel_requested_at IS NOT NULL AND lease_until<=? ORDER BY lease_until LIMIT 20 FOR UPDATE SKIP LOCKED)")
           .run(time, time);
         // Older Agents cannot decode even an explicit empty array. Leave those tasks queued for a capable worker.
-        const row = await db.prepare(`SELECT * FROM generations
+        const row = await db.prepare(`SELECT g.* FROM generations g
           WHERE ((status='QUEUED' AND next_attempt_at<=?) OR (status='RUNNING' AND cancel_requested_at IS NULL AND lease_until<=?))
+            AND ${ownsSource}
             AND (?::boolean OR workflow_version <> 'python-agent-v7')
             AND (?::boolean OR workflow_version <> '${PIXEL_LAYER_WORKFLOW_VERSION}')
             AND (?::boolean OR workflow_version <> '${PIXEL_DETAILED_WORKFLOW_VERSION}')
@@ -148,7 +160,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
   }
   async function heartbeat(id, leaseToken) {
     const time = now();
-    return (await db.prepare("UPDATE generations SET lease_until=?,updated_at=? WHERE id=? AND status='RUNNING' AND lease_token=? AND lease_until>?")
+    return (await db.prepare(`UPDATE generations g SET lease_until=?,updated_at=?
+      WHERE id=? AND status='RUNNING' AND lease_token=? AND lease_until>? AND ${ownsSource}`)
       .run(time + leaseMs, time, id, leaseToken, time)).changes === 1;
   }
   async function isCancelRequested(id, leaseToken) {
@@ -158,7 +171,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
   }
   async function getLeasedTask(id, leaseToken, lock = false) {
     if (!leaseToken) return null;
-    return await db.prepare(`SELECT * FROM generations WHERE id=? AND status='RUNNING' AND lease_token=? AND lease_until>?${lock ? " FOR UPDATE" : ""}`)
+    return await db.prepare(`SELECT g.* FROM generations g WHERE id=? AND status='RUNNING' AND lease_token=?
+      AND lease_until>? AND ${ownsSource}${lock ? " FOR UPDATE OF g" : ""}`)
       .get(id, leaseToken, now()) ?? null;
   }
   async function acknowledgeCancel(id, leaseToken) {
@@ -230,19 +244,54 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
           || ['python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && published.templateId!==confirmedBrief.templateId)
           throw new ServiceError(400,'生成结果与确认内容不一致。');
       }
+      const request = row.resume_request_json && JSON.parse(row.resume_request_json);
+      let existing = null;
+      if (request?.resumeId) {
+        const resume = await db.prepare(`SELECT r.*,f.expires_at FROM resumes r JOIN resume_files f ON f.id=r.file_id
+          WHERE r.id=? AND r.owner_session_id=? FOR UPDATE OF r`).get(request.resumeId, row.owner_session_id);
+        existing = resume && await activeResumeProject(db, row.owner_session_id, resume.id);
+        if (!resume || resume.expires_at <= time || resume.latest_generation_id !== id ||
+            resume.revision !== request.revision || (existing?.id ?? null) !== row.base_project_id ||
+            (existing?.revision ?? null) !== row.base_project_revision) {
+          await db.prepare(`UPDATE generations SET status='FAILED',error=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?`)
+            .run("简历或作品已更新，请使用当前版本重新生成。", time, id);
+          return true;
+        }
+      }
+      let projectConfig = safeConfig;
+      if (request?.photoAssetId) {
+        let photo;
+        try { photo = await assets.readAsset(row.owner_session_id, request.photoAssetId, "portrait"); }
+        catch (error) {
+          if (!(error instanceof ServiceError) || error.status !== 404) throw error;
+          await db.prepare("UPDATE generations SET status='FAILED',error=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?")
+            .run("照片已过期，请重新上传后生成。",time,id);
+          return true;
+        }
+        const base = JSON.parse(safeConfig);
+        projectConfig = cleanConfig({ ...base, heroPhoto: {
+          assetUrl: `data:${photo.mime};base64,${photo.bytes.toString("base64")}`, alt: directPhotoAlt(base)
+        } });
+      }
       await db.prepare("UPDATE generations SET status='SUCCEEDED',config_json=?,error=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(safeConfig,time,id);
       if(['python-agent-v3','python-agent-v4','python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && !row.portrait_asset_id){
         const owner = row.owner_session_id;
-        const requestedResumeId = row.resume_request_json && JSON.parse(row.resume_request_json).resumeId;
-        const resume = requestedResumeId && await db.prepare("SELECT id FROM resumes WHERE id=? AND owner_session_id=?")
-          .get(requestedResumeId, owner);
-        if (resume) await db.prepare("SELECT id FROM sessions WHERE id=? FOR NO KEY UPDATE").get(owner);
-        const existing = resume && await matchingResumeProject(db, owner, resume.id, safeConfig);
         const projectId = existing ? existing.id : randomUUID();
+        const config = JSON.parse(projectConfig);
+        // Attach input media before linking the task to the project.
         if (!existing) {
           await db.prepare("INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,resume_id) VALUES(?,?,?,?,?,?)")
-            .run(projectId,owner,safeConfig,time,time,resume?.id ?? null);
-          await media.attachProject(owner,projectId,JSON.parse(safeConfig));
+            .run(projectId,owner,projectConfig,time,time,request?.resumeId ?? null);
+          await media.attachProject(owner,projectId,config);
+        } else {
+          const previous = JSON.parse(existing.config_json);
+          const { heroPhoto, heroArtwork, ...previousBase } = previous;
+          if (!isDeepStrictEqual(previous, config) && (config.heroPhoto || !isDeepStrictEqual(previousBase, config))) {
+            await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
+              .run(projectConfig,time,projectId);
+            await media.attachProject(owner,projectId,config);
+            await media.pruneProject(projectId);
+          }
         }
         await db.prepare('UPDATE generations SET project_id=? WHERE id=?').run(projectId,id);
       }

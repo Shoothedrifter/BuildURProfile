@@ -7,7 +7,7 @@ import rawConfig from "../demo/config.json";
 import type { DraftField, ResumeDraft } from "../lib/resume";
 import type { Offer, OwnedProject } from "../lib/paymentApi";
 import type { HeroArtwork } from "../lib/generationApi";
-import { TEMPLATE_PORTRAIT_POLICIES } from "../../../../packages/skills/src/avatar-catalog";
+import { pixelAvatarUnavailableMessage, type PixelAvatarAvailability } from "../lib/usePixelAvatarAvailability";
 import { ShowcasePage } from "../ShowcasePage";
 import { MacaronTemplatePreview } from "./WarmMacaronPage";
 import { EditorPanel, InteractionSettings } from "./EditorPanel";
@@ -18,6 +18,7 @@ import { PixelTemplatePreview } from "./PixelHero";
 import { LaunchPage } from "./LaunchPage";
 import {
   BuilderChrome,
+  ProjectRecoveryId,
   ProjectsDialog,
   ProofButton,
   ProofCard,
@@ -154,10 +155,10 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
     {/* 风格页标题按 style.html 标明「可选」；结果页「更换照片」面板里保持原名 */}
     <h2 id="avatar-heading">{inline ? "个人头像 · 可选" : "个人头像"}</h2>
     <p>{pixel
-      ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
+      ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片在私有服务端保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
       : direct
-        ? "照片可选。上传后存储于私有资产区，并在作品集中直接展示原图；不发送给图像生成供应商，保存作品时嵌入页面。"
-        : "照片可选；此处不展示原图，生成后再查看与模板匹配的头像。"}</p>
+        ? "照片可选。上传后存储于私有资产区并内嵌到作品中，由当前页面直接展示。原图不发送给图像生成供应商。"
+        : "此模板使用默认头像。"}</p>
     {enabled ? <>
       <label className="proof-avatar-upload" data-dragging={dragging || undefined}
         onDragEnter={(event) => { event.preventDefault(); dragDepth.current++; setDragging(true); }}
@@ -184,7 +185,7 @@ function AvatarPicker({ pixel = false, direct = false, enabled, photoDataUrl, ph
       {photoName && <p className="proof-file-name">{photoName}</p>}
       {photoDataUrl && <ProofButton variant="quiet" aria-busy={generating || undefined} onClick={onClear}>移除照片</ProofButton>}
     </> : <>
-      <p className="proof-muted">{disabledReason ?? "当前部署未启用头像生成，可跳过并在生成后继续编辑。"}</p>
+      <p className="proof-muted">{disabledReason ?? "当前模板暂不支持照片生成；移除照片后可继续生成。"}</p>
       {photoDataUrl && <ProofButton variant="quiet" onClick={onClear}>移除照片</ProofButton>}
     </>}
   </>;
@@ -249,8 +250,7 @@ export type BuilderExperienceProps = {
   photoDataUrl: string | null;
   photoName: string;
   generatingAvatar: boolean;
-  avatarDemo: boolean;
-  pixelAvatarEnabled?: boolean;
+  pixelAvatarAvailability: PixelAvatarAvailability;
   pixelArtwork?: HeroArtwork | null;
   onPhaseChange: (phase: WorkflowPhase) => void;
   onSelectFile: (file: File) => void;
@@ -295,7 +295,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const {
     phase, fileName, selectedFile, progress, error, draft, role, generated, isTouch, share, savedShares,
     projects, projectId, projectPaid, offer, quotedAmountYuan, paymentIntent, shareSnapshot, resultError, exporting, photoDataUrl, photoName,
-    generatingAvatar, avatarDemo
+    generatingAvatar, pixelAvatarAvailability
   } = props;
   const selectedPreset = stylePresets.find(preset => preset.templateId === props.selectedTemplate)?.id ?? null;
   const pixelSelected = props.selectedTemplate === "pixel-world-v1";
@@ -305,7 +305,6 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   // 结果页的马卡龙直出作品：照片是作品配置的一部分，设置页提供移除与重传。
   const macaronResult = generated && "templateId" in generated && generated.templateId === "warm-macaron-v1";
   const pixelArtwork = props.pixelArtwork ?? null;
-  const portraitPolicy = props.selectedTemplate ? TEMPLATE_PORTRAIT_POLICIES[props.selectedTemplate] : undefined;
   useEffect(() => { if (phase === "result") setPublishConfirmed(false); }, [phase]);
   useEffect(() => {
     if (phase === "delivery") {
@@ -555,7 +554,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             project={previewProjectTitle} projectDescription={previewProjectDescription} tone={selectedPreset ?? "minimal"}
             photo={selectedPreset === "cyber" ? "/cyber-neutral-print-anime.webp" : pixelSelected ? pixelDefaultPortrait : photoDataUrl}
             draftPreview hidePortrait={selectedPreset !== "cyber"} />
-          <p className="proof-style-preview-foot">{pixelSelected ? "当前样张展示默认像素角色；上传照片后，生成你的个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象；上传照片后的专属头像以生成结果为准。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。头像位置暂时留空，生成后再查看头像效果。"}</p>
+          <p className="proof-style-preview-foot">{pixelSelected ? "当前样张展示默认像素角色；头像功能可用时，可以上传照片生成个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。"}</p>
         </ProofCard>
         {/* style.html：右栏三张独立卡，模板在前——头像行为随模板切换，先选模板再看头像 */}
         <section className="proof-style-controls" aria-label="网站模板与头像">
@@ -575,8 +574,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           {error && <p className="proof-inline-error" role="alert">{error}</p>}
         </ProofCard>
         <AvatarPicker inline pixel={pixelSelected} direct={macaronSelected}
-          enabled={pixelSelected ? Boolean(props.pixelAvatarEnabled) : macaronSelected || avatarDemo && (!props.selectedTemplate || Boolean(portraitPolicy))}
-          disabledReason={avatarDemo ? "当前模板暂不支持照片生成；移除照片后可继续生成。" : undefined}
+          enabled={pixelSelected ? pixelAvatarAvailability === "enabled" : macaronSelected}
+          disabledReason={pixelSelected ? pixelAvatarUnavailableMessage(pixelAvatarAvailability) : undefined}
           photoDataUrl={photoDataUrl} photoName={photoName}
           generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
         {/* ⑬ 展示方向分段控件：原生 select 升级为 radiogroup，方向键在首尾回绕，生成中锁定 */}
@@ -601,7 +600,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
         <section className="proof-style-generate">
           {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
             : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}
-          <ProofButton variant="primary" disabled={!props.selectedTemplate || generatingAvatar || Boolean(!pixelSelected && !macaronSelected && photoDataUrl && !portraitPolicy)} onClick={props.onGenerate}>
+          <ProofButton variant="primary" disabled={!props.selectedTemplate || generatingAvatar || Boolean(photoDataUrl &&
+            !macaronSelected && (!pixelSelected || pixelAvatarAvailability !== "enabled"))} onClick={props.onGenerate}>
             {generatingAvatar ? "正在生成作品…" : "生成我的 Showcase →"}
           </ProofButton>
         </section>
@@ -675,7 +675,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
               {resultTab === "style" && <div className="result-tab-content">
                 <p>当前模板 <strong>{activeTemplate?.label ?? "兼容模板"}</strong></p>
                 {canChangeTemplate ? <ProofButton onClick={props.onRestartQuiz}>更换模板</ProofButton>
-                  : <p className="proof-note">原简历草稿不可用，可以继续编辑当前作品。</p>}
+                  : <p className="proof-note">原简历可能已到期或删除，可以继续编辑当前作品。</p>}
               </div>}
               {resultTab === "settings" && <div className="result-tab-content">
                 <InteractionSettings config={generated} onChange={props.onEditGenerated} isTouch={isTouch} />
@@ -690,15 +690,15 @@ export function BuilderExperience(props: BuilderExperienceProps) {
                   <ProofButton variant="primary" disabled={!photoDataUrl || generatingAvatar} onClick={applyMacaronPhoto}>
                     {generatingAvatar ? "正在应用照片…" : "应用新照片 →"}
                   </ProofButton>
-                </details> : (pixelResult ? props.pixelAvatarEnabled : avatarDemo && (!("templateId" in generated) || (typeof generated.templateId === "string" && Object.hasOwn(TEMPLATE_PORTRAIT_POLICIES, generated.templateId)))) && <details className="proof-regenerate">
+                </details> : pixelResult && (pixelAvatarAvailability === "enabled" ? <details className="proof-regenerate">
                   <summary>更换照片 →</summary>
-                  <AvatarPicker enabled pixel={Boolean(pixelResult)} photoDataUrl={photoDataUrl} photoName={photoName} generating={generatingAvatar}
+                  <AvatarPicker enabled pixel photoDataUrl={photoDataUrl} photoName={photoName} generating={generatingAvatar}
                     onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
                   <ProofButton variant="primary" disabled={!photoDataUrl || generatingAvatar} onClick={props.onRunAvatarGeneration}>
                     {generatingAvatar ? "正在生成头像…" : "应用新照片 →"}
                   </ProofButton>
-                  {!pixelResult && progress && <p className="proof-status" role="status">{progress}</p>}
-                </details>}
+                  {progress && <p className="proof-status" role="status">{progress}</p>}
+                </details> : <p className="proof-note">{pixelAvatarUnavailableMessage(pixelAvatarAvailability)}</p>)}
               </div>}
             </div>
             <div className="result-actions">
@@ -719,6 +719,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             {previewError && <p className="proof-inline-error" role="alert">{previewError}</p>}
           </> : <>
             <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
+            {deliveryUnlocked && projectId && <ProjectRecoveryId key={projectId} projectId={projectId} />}
             {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from "react";
-import type { OwnedProject } from "../lib/paymentApi";
+import { paymentApi, type OwnedProject } from "../lib/paymentApi";
 import "./workflow-ui.css";
 
 export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result" | "delivery" | "mock";
@@ -64,6 +64,47 @@ export function StepHeader({ number, title, description }: { number: number; tit
   </header>;
 }
 
+export function ProjectRecoveryId({ projectId }: { projectId: string }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void paymentApi.showRecoveryId(projectId).then(({ recoveryId }) => {
+      if (active) setValue(recoveryId);
+    }).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : "暂时无法获取恢复 ID。");
+    });
+    return () => { active = false; };
+  }, [projectId, attempt]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      field.current?.focus();
+      field.current?.select();
+    }
+  };
+
+  return <section className="proof-project-recovery">
+    <p>请妥善保存项目恢复 ID。清除网站 Cookie 或更换浏览器后，可用它恢复作品草稿和购买资格。持有该 ID 的人可以接管项目。</p>
+    {value ? <>
+      <label className="proof-field"><span>项目恢复 ID</span>
+        <input ref={field} readOnly value={value} onFocus={(event) => event.currentTarget.select()} />
+      </label>
+      <ProofButton variant="quiet" onClick={() => void copy()}>{copied ? "已复制" : "复制项目恢复 ID"}</ProofButton>
+    </> : error ? <>
+      <p className="proof-inline-error" role="alert">{error}</p>
+      <ProofButton onClick={() => { setError(""); setAttempt(attempt + 1); }}>重新获取</ProofButton>
+    </> : <p role="status">正在获取项目恢复 ID…</p>}
+  </section>;
+}
+
 export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: {
   open: boolean;
   projects: readonly OwnedProject[];
@@ -74,10 +115,17 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  const [visibleRecoveryId, setVisibleRecoveryId] = useState<string | null>(null);
+  const [restoreInput, setRestoreInput] = useState("");
+  const [restoreError, setRestoreError] = useState("");
+  const [restoring, setRestoring] = useState(false);
   const close = () => {
-    if (deletingId) return;
+    if (deletingId || restoring) return;
     setConfirmingId(null);
     setDeleteError("");
+    setVisibleRecoveryId(null);
+    setRestoreInput("");
+    setRestoreError("");
     onClose();
   };
   useEffect(() => {
@@ -87,7 +135,21 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deletingId, onClose, open]);
+  }, [deletingId, restoring, onClose, open]);
+
+  const restore = async () => {
+    setRestoring(true);
+    setRestoreError("");
+    try {
+      const project = await paymentApi.restoreProject(restoreInput.trim());
+      close();
+      onSelect(project);
+    } catch (cause) {
+      setRestoreError(cause instanceof Error ? cause.message : "恢复项目失败，请重试。");
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   const deleteSelected = async (project: OwnedProject) => {
     setDeletingId(project.id);
@@ -123,10 +185,13 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
               <span>{project.paid ? "已解锁发布分享" : "未付款 · 可编辑和免费导出"}</span>
             </div>
             <div className="proof-project-actions">
-              <ProofButton disabled={Boolean(deletingId)} onClick={() => { close(); onSelect(project); }}>继续编辑 →</ProofButton>
-              <ProofButton variant="quiet" disabled={Boolean(deletingId)} aria-label={`删除项目 ${name}`}
+              <ProofButton disabled={Boolean(deletingId) || restoring} onClick={() => { close(); onSelect(project); }}>继续编辑 →</ProofButton>
+              {project.paid && <ProofButton variant="quiet" disabled={restoring} aria-expanded={visibleRecoveryId === project.id}
+                onClick={() => setVisibleRecoveryId(visibleRecoveryId === project.id ? null : project.id)}>项目恢复 ID</ProofButton>}
+              <ProofButton variant="quiet" disabled={Boolean(deletingId) || restoring} aria-label={`删除项目 ${name}`}
                 onClick={() => { setConfirmingId(project.id); setDeleteError(""); }}>删除项目</ProofButton>
             </div>
+            {visibleRecoveryId === project.id && <ProjectRecoveryId projectId={project.id} />}
             {confirmingId === project.id && <div className="proof-project-delete-confirm">
               <p>删除后无法恢复；已支付项目也无法继续分享或导出。分享链接和未使用的下载链接会失效，支付记录仍会保留。</p>
               <div>
@@ -140,6 +205,17 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
           </li>;
         })}
       </ul>}
+      <form className="proof-project-recovery" onSubmit={(event) => { event.preventDefault(); if (!restoring) void restore(); }}>
+        <label className="proof-field"><span>恢复已购项目</span>
+          <input value={restoreInput} onChange={(event) => setRestoreInput(event.target.value)}
+            placeholder="粘贴项目恢复 ID" maxLength={128} autoComplete="off" spellCheck={false} required disabled={restoring} />
+        </label>
+        <p>恢复后，项目将转移到当前浏览器。</p>
+        {restoreError && <p className="proof-inline-error" role="alert">{restoreError}</p>}
+        <ProofButton type="submit" disabled={restoring || Boolean(deletingId) || !restoreInput.trim()}>
+          {restoring ? "正在恢复…" : "恢复项目"}
+        </ProofButton>
+      </form>
     </section>
   </div>;
 }
