@@ -265,3 +265,48 @@ it("shows a focus ring on the supplement upload control when its hidden input is
   const rule = cssSource.match(/\.proof-supplement-upload:focus-within\s*\{[^}]*\}/)?.[0] ?? "";
   expect(rule).toMatch(/outline:\s*3px solid var\(--proof-ink\)/);
 });
+
+it("跑马灯 hover 暂停且沿用像素字体", () => {
+  expect(cssSource).toMatch(/\.pixel-ticker:hover span\s*\{[^}]*animation-play-state:\s*paused/);
+  expect(cssSource).toMatch(/\.pixel-ticker span\s*\{[^}]*font-family:\s*var\(--pixel-font\)/);
+});
+
+it("英文副标题走 12px 像素字体，横线默认可见、仅在非减弱动态下初始折叠", () => {
+  expect(cssSource).toMatch(/\.pixel-en\s*\{[^}]*font-size:\s*12px/);
+  expect(cssSource).toMatch(/\.pixel-rule\s*\{[^}]*scale:\s*1 1/);
+  expect(cssSource).toMatch(/\.pixel-rule\s*\{[^}]*transform-origin:\s*left/);
+  const mediaAt = cssSource.indexOf("@media (prefers-reduced-motion: no-preference)");
+  const foldedAt = cssSource.indexOf(':not([data-revealed]) .pixel-rule');
+  expect(foldedAt).toBeGreaterThan(mediaAt);
+  expect(cssSource).toMatch(/@keyframes pixel-rule-grow[\s\S]*?steps\(/);
+});
+
+it("内容宽度收到 88rem，项目行与导航以像素步进响应 hover 与焦点", () => {
+  expect(cssSource).toMatch(/\.pixel-width\s*\{[^}]*88rem/);
+  expect(cssSource).not.toMatch(/\.pixel-width\s*\{[^}]*100rem/);
+  const row = cssSource.match(/\.pixel-project-row\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(row).toMatch(/position:\s*relative/);
+  expect(row).toMatch(/transition:[^;]*steps\(/);
+  expect(row).not.toMatch(/ease/);
+  expect(cssSource).toMatch(/\.pixel-project-row:focus-within\s*\{[^}]*box-shadow:\s*4px 4px 0 0 var\(--pixel-accent\)/);
+  expect(cssSource).toMatch(/\.pixel-project-row:hover\s*\{[^}]*translate:\s*-3px -3px[^}]*box-shadow:\s*5px 5px 0 0 var\(--pixel-accent\)/);
+  expect(cssSource).toMatch(/\.pixel-project-cover img\s*\{[^}]*transition:[^;]*steps\(/);
+  // 悬停描边放在伪元素上：.pixel-stage 自身的 animation 只承载入场 pixel-drop，
+  // 若 hover 直接改 animation-name，移开时入场动画会从头重播（角色闪断约 240ms）
+  expect(cssSource).toMatch(/\.pixel-stage::after\s*\{[^}]*outline:\s*2px solid transparent/);
+  expect(cssSource).toMatch(/\.pixel-stage::after\s*\{[^}]*pointer-events:\s*none/);
+  expect(cssSource).not.toMatch(/\n\s*\.pixel-stage:hover\s*\{[^}]*animation/);
+  expect(cssSource).toMatch(/\.pixel-stage:hover::after\s*\{[^}]*animation:\s*pixel-stage-border[^;]*steps\(/);
+  expect(cssSource).toMatch(/@keyframes pixel-stage-border/);
+  expect(cssSource).toMatch(/\.pixel-chapters a:active\s*\{[^}]*translate:\s*0 2px/);
+  expect(cssSource).toMatch(/\.pixel-chapters a\[aria-current\]\s*\{[^}]*box-shadow:\s*inset 0 -2px 0 0 var\(--pixel-accent\)/);
+  // 减弱动态块关闭的是伪元素上的描边闪烁
+  const reduceAt = cssSource.indexOf("@media (prefers-reduced-motion: reduce)");
+  expect(cssSource.slice(reduceAt)).toMatch(/\.pixel-stage::after[^{]*\{[^}]*animation:\s*none/);
+});
+
+// 浏览器检查：2em 的数值列容不下「18项」会折成两行，改为按内容定宽且禁止换行
+it("条形图数值列按内容定宽且不折行", () => {
+  expect(cssSource).toMatch(/\.pixel-bar\s*\{[^}]*grid-template-columns:\s*4em minmax\(0, 1fr\) max-content/);
+  expect(cssSource).toMatch(/\.pixel-bar span:last-child\s*\{[^}]*white-space:\s*nowrap/);
+});

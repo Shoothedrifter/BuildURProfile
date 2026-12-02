@@ -5,12 +5,17 @@ import {
   type PixelAddress, type PixelAddressMode, type PixelChapter,
 } from "../lib/pixelWorldPresentation";
 import { pixelFontChapterLabels, pixelFontFaceCss, pixelFontRequestHref } from "../lib/pixelFontLabels.mjs";
+import { usePixelCountUp, usePixelMagnet, usePixelMotionPreference, usePixelRipple } from "../lib/usePixelMotion";
 import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./PixelWorldProjects";
+import { PixelEnglishLabel } from "./PixelEnglishLabel";
+import { PixelDataCard } from "./PixelDataCard";
 import { PixelHero } from "./PixelHero";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 
 export const pixelDefaultPortrait = "/pixel-world-base.svg";
 const chapterLabels: Record<PixelChapter, string> = pixelFontChapterLabels();
+// 跑马灯欢迎语：★ 分隔、尾部空格，重复 8 次填满两段无缝滚动
+const tickerText = "Welcome to my portfolio website! ★ ";
 type VisibleSection = ReturnType<typeof pixelWorldPresentation>["experience"][number];
 type Props = {
   config: DesignConfigV4;
@@ -32,8 +37,7 @@ function PixelEntry({ item, resolveImage, Title = "h4" }: { item: ResumeDisplayI
     {item.title.trim() && <Title>{item.title}</Title>}
     {summary && (long ? <details className="pixel-entry-details"><summary>展开内容</summary>
       <p className="pixel-copy">{summary}</p></details> : <p className="pixel-copy">{summary}</p>)}
-    {highlights.length > 0 && <dl className="pixel-highlights" aria-label="已确认成果">{highlights.map(highlight =>
-      <div key={highlight.id}><dt>{highlight.label}</dt><dd>{highlight.value}{highlight.unit}</dd></div>)}</dl>}
+    {highlights.length > 0 && <PixelDataCard highlights={highlights} />}
     {(item.facts.length > 0 || text.trim() || links.length > 0 || images.length > 0) &&
       <ResumeSupplement item={item} resolveImage={resolveImage} />}
     {source && source !== summary && <details className="pixel-entry-details">
@@ -91,6 +95,12 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
   const activeProject = projects.find(item => item.itemId === projectId);
   const chapter = chapters.includes(currentChapter) ? currentChapter : "top";
   const firstDestination = hasWorks ? "works" : hasExperience ? "experience" : hasAbout ? "about" : undefined;
+  // 动效偏好统一在此读取一次，各微交互只收布尔开关；主按钮磁吸随 firstDestination 重新订阅
+  const motion = usePixelMotionPreference();
+  const primaryButton = useRef<HTMLAnchorElement>(null);
+  usePixelMagnet(primaryButton, motion.fine && !motion.reduced, firstDestination);
+  // 涟漪挂在根节点统一委托，各控件只需打 data-pixel-ripple 标记
+  const onRipple = usePixelRipple(!motion.reduced);
 
   function addressHref(address: PixelAddress) {
     return pixelAddressHref(address, mode, typeof window === "undefined" ? undefined : window.location);
@@ -182,6 +192,13 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     return () => observer.disconnect();
   }, [chapters]);
 
+  // 数据卡片数字滚动：以成果内容签名（而非 experience 引用）作为重新观察的信号——编辑预览里任何 config
+  // 改动都会换引用，但只有成果本身变化才需要重新观察；放在滚动入场之后，让章节 reveal 仍是页面的第一个 IO
+  const highlightSignal = useMemo(() => experience.flatMap(section => section.items)
+    .flatMap(item => (item.presentationHighlights ?? []).map(highlight => `${item.itemId}:${highlight.id}=${highlight.value}${highlight.unit}`))
+    .join("|"), [experience]);
+  usePixelCountUp(root, !motion.reduced, highlightSignal);
+
   useLayoutEffect(() => {
     if (activeProject || !focusProject.current) return;
     const link = document.getElementById(pixelProjectLinkId(focusProject.current));
@@ -243,7 +260,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     setProjectId(undefined);
   }
 
-  return <div ref={root} className="pixel-world" data-testid="pixel-world-page">
+  return <div ref={root} className="pixel-world" data-testid="pixel-world-page" onPointerDown={onRipple}>
     <header className="pixel-header" onKeyDown={event => {
       if (event.key === "Escape" && menuOpen) {
         setMenuOpen(false);
@@ -255,10 +272,10 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
           <span aria-hidden="true" />{name}
         </a>
         {chapters.length > 1 && <>
-          <button ref={menuButton} type="button" className="pixel-menu-toggle pixel-label" aria-controls={navId}
+          <button ref={menuButton} type="button" className="pixel-menu-toggle pixel-label" aria-controls={navId} data-pixel-ripple=""
             aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>章节</button>
           <nav className="pixel-chapters" id={navId} aria-label="作品集导航" data-open={menuOpen || undefined}>
-            {chapters.map(next => <a key={next} className="pixel-label" href={addressHref({ chapter: next })}
+            {chapters.map(next => <a key={next} className="pixel-label" href={addressHref({ chapter: next })} data-pixel-ripple=""
               aria-current={chapter === next ? "location" : undefined} onClick={event => navigate(event, next)}>
               <span className="pixel-chapter-no" aria-hidden="true">{String(chapters.indexOf(next) + 1).padStart(2, "0")}</span>
               <span>{chapterLabels[next]}</span><i aria-hidden="true" />
@@ -269,26 +286,28 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     </header>
 
     <main className="pixel-main">
-      <PixelHero name={name} role={role} intro={intro} artwork={config.heroArtwork} defaultPortraitUrl={defaultPortraitUrl} gazeDisabled={gazeDisabled}>
+      <PixelHero name={name} role={role} intro={intro} artwork={config.heroArtwork} defaultPortraitUrl={defaultPortraitUrl} gazeDisabled={gazeDisabled}
+        parallaxEnabled={motion.fine && !motion.reduced}>
         {(firstDestination || hasContact) && <div className="pixel-actions">
-          {firstDestination && <a className="pixel-button pixel-label" href={addressHref({ chapter: firstDestination })}
+          {firstDestination && <a ref={primaryButton} className="pixel-button pixel-label" href={addressHref({ chapter: firstDestination })} data-pixel-ripple=""
             onClick={event => navigate(event, firstDestination)}>
             {firstDestination === "works" ? "查看作品" : firstDestination === "experience" ? "查看经历" : "了解更多"}
             <span aria-hidden="true">↘</span>
           </a>}
-          {hasContact && <a className="pixel-text-link" href={addressHref({ chapter: "contact" })}
+          {hasContact && <a className="pixel-text-link" href={addressHref({ chapter: "contact" })} data-pixel-ripple=""
             onClick={event => navigate(event, "contact")}>联系我</a>}
         </div>}
       </PixelHero>
 
       <div className="pixel-ticker" aria-hidden="true">
-        <span>{"像素世界 PIXEL WORLD ★ ".repeat(10)}</span><span>{"像素世界 PIXEL WORLD ★ ".repeat(10)}</span>
+        <span>{tickerText.repeat(8)}</span><span>{tickerText.repeat(8)}</span>
       </div>
 
       {hasAbout && <section id="about" data-pixel-chapter="about" className="pixel-about pixel-width" aria-labelledby="pixel-about-title">
         <div className="pixel-about-glyph" aria-hidden="true"><i /><i /><i /></div>
         <div className="pixel-about-copy">
           <h2 id="pixel-about-title" tabIndex={-1}>关于我</h2>
+          <PixelEnglishLabel text="About me" />
           {about.map(item => <PixelEntry key={item.itemId} item={item} resolveImage={resolveResumeImage} Title="h3" />)}
         </div>
       </section>}
@@ -299,6 +318,8 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
 
       {hasExperience && <section id="experience" data-pixel-chapter="experience" className="pixel-section pixel-width" aria-labelledby="pixel-experience-title">
         <h2 id="pixel-experience-title" tabIndex={-1}>经历与能力</h2>
+        <PixelEnglishLabel text="Experience & skills" />
+        <span className="pixel-rule" aria-hidden="true" />
         <div className="pixel-experience">
           {experience.map(section => <ResumeSection key={section.kind} section={section} resolveImage={resolveResumeImage} />)}
         </div>
@@ -308,6 +329,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     {hasContact && <section id="contact" data-pixel-chapter="contact" className="pixel-section pixel-contact pixel-width"
       aria-labelledby="pixel-contact-title">
       <h2 id="pixel-contact-title" tabIndex={-1}>取得联系</h2>
+      <PixelEnglishLabel text="Get in touch" />
       <div>
         {email && <a href={"mailto:" + email}>{email}</a>}
         {phoneNumber && <a href={"tel:" + phoneNumber}>{phone}</a>}

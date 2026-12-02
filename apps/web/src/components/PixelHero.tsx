@@ -1,13 +1,18 @@
 import { useRef, useState, type ReactNode } from "react";
+import { PixelEnglishLabel } from "./PixelEnglishLabel";
 import { PixelGazePortrait } from "./PixelGazePortrait";
+import { usePixelParallax } from "../lib/usePixelMotion";
 import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
 
-export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, children, gazeDisabled = false }: {
+export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, children, gazeDisabled = false, parallaxEnabled = false }: {
   name: string; role: string; intro: string; artwork?: DesignConfigV4["heroArtwork"];
   defaultPortraitUrl: string; children?: ReactNode; gazeDisabled?: boolean;
+  /** 地台视差开关；由页面按动效偏好统一下发，模板样张默认关闭 */
+  parallaxEnabled?: boolean;
 }) {
   const interactionRef = useRef<HTMLElement>(null);
   const [failedPortrait, setFailedPortrait] = useState<string | null>(null);
+  usePixelParallax(interactionRef, parallaxEnabled);
   const portrait = artwork?.assetUrl;
   const showPortrait = portrait && (/^\/api\/hero-assets\/[a-f0-9-]{36}$/i.test(portrait) ||
     /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(portrait)) && failedPortrait !== portrait;
@@ -15,6 +20,7 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
     <div className="pixel-hero-copy">
       {role && <p className="pixel-role">{role}</p>}
       <h1 tabIndex={-1}>{name}</h1>
+      <PixelEnglishLabel text="Personal Portfolio" />
     </div>
     {children}
     <div className="pixel-stage">

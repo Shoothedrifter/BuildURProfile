@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { isPixelProjectMeta, pixelCaseBody, pixelProjectExcerpt } from "../lib/pixelWorldPresentation";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
+import { PixelEnglishLabel } from "./PixelEnglishLabel";
 
 export const pixelProjectTitle = (item: ResumeDisplayItem) => item.title.trim() || "未命名项目";
 export const pixelProjectLinkId = (itemId: string) => `pixel-project-${itemId}`;
@@ -20,6 +21,7 @@ type ArchiveProps = {
 export function PixelProjectArchive({ projects, name, role, homeHref, onHome, caseHref, onProject, resolveImage }: ArchiveProps) {
   return <section id="works" className="pixel-section pixel-width" aria-labelledby="pixel-works-title" data-pixel-chapter="works">
     <h2 id="pixel-works-title" tabIndex={-1}>作品档案</h2>
+    <PixelEnglishLabel text="Project archive" />
     <div className="pixel-archive">
       <div className="pixel-archive-sidebar">
         <div><p className="pixel-archive-name">{name}</p>{role && <p className="pixel-archive-role">{role}</p>}</div>
@@ -39,7 +41,7 @@ export function PixelProjectArchive({ projects, name, role, homeHref, onHome, ca
               {excerpt && <p className="pixel-project-excerpt">{excerpt}</p>}
               {metadata.length > 0 && <dl className="pixel-project-meta">{metadata.map(fact =>
                 <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
-              <a className="pixel-text-link pixel-label" id={pixelProjectLinkId(item.itemId)} aria-haspopup="dialog" aria-label={`进入项目 ${title}`}
+              <a className="pixel-text-link pixel-label" id={pixelProjectLinkId(item.itemId)} data-pixel-ripple="" aria-haspopup="dialog" aria-label={`进入项目 ${title}`}
                 href={caseHref(item.itemId)} onClick={event => onProject(event, item.itemId)}>进入项目 <span aria-hidden="true">▶</span></a>
             </div>
             {cover && <figure className="pixel-project-cover">
@@ -96,7 +98,7 @@ export function PixelProjectDialog({ item, resolveImage, onDismiss }: {
     }}>
     <div className="pixel-case-bar pixel-label">
       <span className="pixel-case-lights" aria-hidden="true"><i /><i /><i /></span>
-      <span>项目详情</span><button ref={close} type="button" onClick={onDismiss}>关闭项目详情 <span aria-hidden="true">×</span></button>
+      <span>项目详情</span><button ref={close} type="button" data-pixel-ripple="" onClick={onDismiss}>关闭项目详情 <span aria-hidden="true">×</span></button>
     </div>
     <div className="pixel-case-content">
       <h2 id={titleId}>{title}</h2>
@@ -106,7 +108,7 @@ export function PixelProjectDialog({ item, resolveImage, onDismiss }: {
         const caption = image.caption || `作品图 ${index + 1}`;
         const zoomed = zoomedImage === index;
         return <figure key={`${image.imageId}-${index}`} data-zoomed={zoomed || undefined}>
-          <button type="button" aria-label={`放大${caption}`} aria-pressed={zoomed}
+          <button type="button" data-pixel-ripple="" aria-label={`放大${caption}`} aria-pressed={zoomed}
             onClick={() => setZoomedImage(zoomed ? null : index)}>
             <img src={resolveImage(image.imageId)} alt={caption} loading={index === 0 ? "eager" : "lazy"} />
           </button>

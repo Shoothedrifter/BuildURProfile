@@ -3,18 +3,22 @@
 
 export const PIXEL_FONT_FAMILY = "FusionPixel";
 
-// 固定 UI 文案层：章节导航、按钮、档案计数、详情栏、展开项、兜底标题与 P1 装饰文案。
+// 固定 UI 文案层：章节导航、按钮、档案计数、详情栏、展开项、兜底标题、P1 装饰文案，
+// 以及动效版的英文副标题（Personal Portfolio / About me / Project archive / Experience & skills / Get in touch）
+// 与跑马灯欢迎语（Welcome to my portfolio website!）——字母由 ASCII 行覆盖，这里只补标点。
 // 新增固定文案时同步补进这里，页面测试会校验章节与按钮字形覆盖。
 const PIXEL_FONT_FIXED_TEXT = [
   "起点关于作品经历联系",
   "查看作品查看经历了解更多联系我回到起点进入项目",
   "章节个项目项目详情关闭项目详情",
   "展开内容查看条目原文查看项目原文",
-  "未命名项目像素世界作品档案经历与能力关于我取得联系",
+  "未命名项目作品档案经历与能力关于我取得联系",
   "你好！向下滚动存档",
   "0123456789",
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
-  " ↘↗↑×★·-—▼▶",
+  " ↘↗↑×★·-—▼▶!&%.",
+  // 已确认成果的单位与小数点（campus-metric / award 单位集合，含 AWARD_UNITS 的 项/个/次）
+  "万人百点分期场篇次",
 ].join("");
 
 export const PIXEL_FONT_LABEL_TEXT = Array.from(new Set(PIXEL_FONT_FIXED_TEXT)).join("");

@@ -26,3 +26,10 @@ it("displays the embedded personal portrait in an offline HTML export", () => {
   expect(screen.getByRole("img", {name:"个人像素头像"})).toHaveAttribute("src", src);
   expect(screen.queryByRole("img", {name:"像素世界风默认角色"})).toBeNull();
 });
+
+it("模板样张的首屏标题带 Personal Portfolio 像素副标题", () => {
+  render(<PixelTemplatePreview name="合成用户" role="开发者" intro="简短介绍" />);
+  const en = screen.getByRole("heading", { level: 1 }).nextElementSibling!;
+  expect(en.textContent).toBe("Personal Portfolio");
+  expect(en.className).toContain("pixel-en");
+});

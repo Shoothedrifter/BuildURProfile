@@ -8,7 +8,7 @@ describe("pixelFontGlyphs 汇总像素字体子集字符", () => {
   it("固定标签层文案的字形全部纳入（章节、按钮、计数、详情栏、展开项、兜底标题、P1 装饰文案）", () => {
     const fixed = ["起点", "关于", "作品", "经历", "联系", "查看作品", "查看经历", "了解更多", "联系我",
       "回到起点", "进入项目", "章节", "个项目", "项目详情", "关闭项目详情", "展开内容", "查看条目原文",
-      "查看项目原文", "未命名项目", "像素世界", "作品档案", "经历与能力", "关于我", "取得联系",
+      "查看项目原文", "未命名项目", "作品档案", "经历与能力", "关于我", "取得联系",
       "你好", "向下滚动", "存档"];
     const glyphs = pixelFontGlyphs("");
     for (const text of fixed) {
@@ -21,6 +21,11 @@ describe("pixelFontGlyphs 汇总像素字体子集字符", () => {
     expect(glyphs).toContain("▼");
     expect(glyphs).toContain("▶");
     expect(glyphs).toContain("0123456789");
+    // 动效版新增：跑马灯欢迎语、英文副标题、成果单位（含合同的 AWARD_UNITS 项/个/次）与小数点
+    for (const char of "!&%.★万人百点分期场篇次") expect(glyphs).toContain(char);
+    expect(glyphs).not.toContain("✦");
+    // 固定字形预算：含姓名前留足余量（GLYPH_LIMIT 192）
+    expect(Array.from(glyphs).length).toBeLessThanOrEqual(150);
   });
 
   it("合并用户姓名字形并去重（与标签重合的字形不重复请求）", () => {

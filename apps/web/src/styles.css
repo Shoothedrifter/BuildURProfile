@@ -1565,7 +1565,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 
 .pixel-world [data-pixel-chapter] { scroll-margin-top: 5rem; }
-.pixel-width { width: min(calc(100% - var(--pixel-gutter) * 2), 100rem); margin-inline: auto; }
+.pixel-width { width: min(calc(100% - var(--pixel-gutter) * 2), 88rem); margin-inline: auto; }
 .pixel-world a { text-underline-offset: 0.27em; }
 .pixel-header {
   position: sticky;
@@ -1617,8 +1617,15 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   color: #dbe4f2;
   font-size: 24px;
   text-decoration: none;
+  transition: translate 90ms steps(2, jump-none), box-shadow 90ms steps(2, jump-none);
 }
 .pixel-chapters a:is(:hover, [aria-current]) { color: var(--pixel-accent); }
+/* 当前章节与悬停都给 2px 内嵌下划线；上浮只在鼠标环境，按下下沉在触屏同样成立 */
+.pixel-chapters a:hover, .pixel-chapters a[aria-current] { box-shadow: inset 0 -2px 0 0 var(--pixel-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .pixel-chapters a:hover { translate: 0 -2px; }
+}
+.pixel-chapters a:active { translate: 0 2px; }
 .pixel-chapters i { background: currentColor; display: block; width: .34rem; height: .34rem; }
 /* P1 关卡编号：章节前的两位序号，字号降一档做层级 */
 .pixel-chapter-no { font-size: 12px; color: #7f8ca3; letter-spacing: .08em; }
@@ -1683,9 +1690,23 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   text-decoration: none;
   font-size: 24px;
   line-height: 1;
-  transition: transform 90ms steps(2, jump-none), box-shadow 90ms steps(2, jump-none), background-color 90ms steps(2, jump-none);
+  /* translate 由磁吸写入的 --pixel-x/--pixel-y 驱动；transform 留给 :active 的按下位移，两者互不覆盖 */
+  translate: var(--pixel-x, 0px) var(--pixel-y, 0px);
+  transition: translate 180ms steps(2, jump-none), transform 90ms steps(2, jump-none), box-shadow 90ms steps(2, jump-none), background-color 90ms steps(2, jump-none);
 }
 .pixel-button:hover { background: var(--pixel-text); }
+/* 点击涟漪：带 data-pixel-ripple 的控件作为定位上下文，按下时由 usePixelRipple 插入一个 12px 空心方块并逐帧放大消隐 */
+.pixel-world [data-pixel-ripple] { position: relative; }
+.pixel-ripple {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--pixel-accent);
+  animation: pixel-ripple .44s steps(6, jump-none) forwards;
+}
+@keyframes pixel-ripple { to { scale: 4; opacity: 0; } }
 .pixel-button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 0 var(--pixel-shadow); }
 .pixel-text-link { width: fit-content; color: var(--pixel-text); text-decoration: none; border-bottom: 1px solid var(--pixel-border); }
 .pixel-text-link:hover { color: var(--pixel-accent); border-color: currentColor; }
@@ -1711,6 +1732,16 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   width: min(100%, 32rem);
   aspect-ratio: 1 / 1;
   isolation: isolate;
+}
+/* 悬停描边放在伪元素上：.pixel-stage 自身的 animation 只承载入场 pixel-drop，
+   若 hover 直接改 animation-name，移开时入场动画会从头重播（角色闪断）。
+   透明 outline 不占布局，hover 时由 pixel-stage-border 闪烁成 accent；inset -3px 对应原 outline-offset */
+.pixel-stage::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  outline: 2px solid transparent;
+  pointer-events: none;
 }
 /* P1 对话气泡问候：头像左上角的像素对话框，闪烁光标制造「正在输入」感 */
 .pixel-speech {
@@ -1754,6 +1785,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   z-index: -1;
   border-inline: 1px solid var(--pixel-border);
   border-bottom: 1px solid var(--pixel-border);
+  /* 视差：由 usePixelParallax 写入的 --pixel-depth 驱动，4px 步进 */
+  translate: 0 var(--pixel-depth, 0px);
 }
 .pixel-stage-grid::before,
 .pixel-stage-grid::after {
@@ -1810,6 +1843,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   letter-spacing: .3em;
   animation: pixel-slide 26s linear infinite;
 }
+/* 鼠标悬停时暂停滚动，让读者能停下来看文字 */
+.pixel-ticker:hover span { animation-play-state: paused; }
 @keyframes pixel-slide { to { transform: translateX(-100%); } }
 
 /* 首屏一次性搭建入场：元素逐帧落位 */
@@ -1820,16 +1855,43 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .pixel-hero-intro { animation-delay: .21s; }
   /* P1 滚动入场：区块进入视口后由 JS 打上 data-revealed 再逐帧落位（首屏除外，避免与元素级入场叠加） */
   .pixel-world [data-pixel-chapter]:not([data-pixel-chapter="top"])[data-revealed] { animation: pixel-drop .36s steps(4, jump-none) both; }
+  /* 经历横线：未入场前折叠，入场后 5 帧长出 */
+  .pixel-world [data-pixel-chapter="experience"]:not([data-revealed]) .pixel-rule { scale: 0 1; }
+  .pixel-world [data-pixel-chapter="experience"][data-revealed] .pixel-rule { animation: pixel-rule-grow .5s steps(5, jump-none) both; }
+  /* 舞台悬停描边：5 帧内亮起 → 中段熄灭 → 再亮起并保持 */
+  .pixel-stage:hover::after { animation: pixel-stage-border .8s steps(5, jump-none) forwards; }
 }
+@keyframes pixel-rule-grow { from { scale: 0 1; } to { scale: 1 1; } }
+@keyframes pixel-stage-border { 30%, 100% { outline-color: var(--pixel-accent); } 65% { outline-color: transparent; } }
 @keyframes pixel-drop { from { opacity: 0; transform: translateY(-.6rem); } }
 
 .pixel-section { padding-block: clamp(3.25rem, 8cqi, 8rem); border-top: 1px solid var(--pixel-border); }
+/* 标题的下间距交给紧随其后的英文副标题（.pixel-en），无副标题的 h2（项目详情）保持零下距 */
 .pixel-section > h2, .pixel-about h2 {
-  margin: 0 0 clamp(1.5rem, 4cqi, 3.5rem);
+  margin: 0;
   font-size: clamp(2.1rem, 5cqi, 4.6rem);
   font-weight: 780;
   letter-spacing: -.04em;
   line-height: 1.1;
+}
+.pixel-en {
+  display: block;
+  margin: .65rem 0 clamp(1.5rem, 4cqi, 3.5rem);
+  color: var(--pixel-accent);
+  font-size: 12px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.pixel-hero .pixel-en { margin-bottom: 0; }
+/* 经历章节标题下的 accent 横线：默认可见，仅在允许动效且尚未入场时折叠，由 pixel-rule-grow 逐帧长出 */
+.pixel-rule {
+  display: block;
+  width: min(100%, 18rem);
+  height: 3px;
+  margin-top: 1rem;
+  background: var(--pixel-accent);
+  transform-origin: left;
+  scale: 1 1;
 }
 .pixel-about {
   display: grid;
@@ -1839,7 +1901,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   padding-block: clamp(4rem, 12cqi, 13rem);
   max-width: 70rem;
 }
-.pixel-about h2 { margin-bottom: 1.3rem; }
+.pixel-about .pixel-en { margin-bottom: 1.3rem; }
 .pixel-about-glyph { display: grid; place-content: center; grid-template-columns: repeat(3, max-content); align-items: end; gap: .3rem; }
 .pixel-about-glyph i { background: var(--pixel-accent); width: clamp(.7rem, 2cqi, 2rem); aspect-ratio: 1; }
 .pixel-about-glyph i:first-child { opacity: .44; }
@@ -1870,18 +1932,25 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .pixel-count { color: var(--pixel-accent); font: 12px/1.5 var(--pixel-font); margin: 0; }
 .pixel-archive-sidebar > a { margin-top: .3rem; font-size: 12px; }
 .pixel-project-row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: clamp(1.3rem, 3.25cqi, 3.3rem);
   padding: clamp(1.3rem, 3.4cqi, 3rem);
   min-width: 0;
+  transition: translate 160ms steps(3, jump-none), box-shadow 160ms steps(3, jump-none), background-color 90ms steps(2, jump-none);
 }
 .pixel-project-row:has(.pixel-project-cover) { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
 .pixel-project-row + .pixel-project-row { border-top: 1px solid var(--pixel-border); }
-.pixel-project-row { transition: background-color 90ms steps(2, jump-none); }
+.pixel-project-row:focus-within { box-shadow: 4px 4px 0 0 var(--pixel-accent); }
 .pixel-project-row:hover { background: #1d2534; }
 .pixel-project-row:hover h3 { color: var(--pixel-accent); }
+/* 鼠标环境整行上浮 3px 并投出硬边方块阴影；触屏不做（hover 粘滞） */
+@media (hover: hover) and (pointer: fine) {
+  .pixel-project-row:hover { translate: -3px -3px; box-shadow: 5px 5px 0 0 var(--pixel-accent); z-index: 1; }
+  .pixel-project-row:hover .pixel-project-cover img { scale: 1.035; }
+}
 .pixel-project-summary h3 { margin: 0 0 .65rem; font-size: clamp(1.35rem, 3cqi, 2.6rem); line-height: 1.22; font-weight: 750; }
 /* P1 存档槽编号：项目标题上方的游戏存档语汇 */
 .pixel-slot { margin: 0 0 .7rem; color: var(--pixel-accent); font-size: 12px; letter-spacing: .18em; }
@@ -1899,10 +1968,26 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   scroll-margin-top: 5rem;
 }
 .pixel-project-summary > a:hover { border-color: var(--pixel-accent); }
-.pixel-project-meta, .pixel-highlights { display: flex; flex-wrap: wrap; gap: .7rem 1.25rem; margin: .9rem 0 0; }
-.pixel-project-meta dt, .pixel-highlights dt { font-size: .75rem; color: var(--pixel-muted); }
-.pixel-project-meta dd, .pixel-highlights dd { margin: 0; color: var(--pixel-text); font-size: .9rem; }
+.pixel-project-meta { display: flex; flex-wrap: wrap; gap: .7rem 1.25rem; margin: .9rem 0 0; }
+.pixel-project-meta dt { font-size: .75rem; color: var(--pixel-muted); }
+.pixel-project-meta dd { margin: 0; color: var(--pixel-text); font-size: .9rem; }
+/* 已确认成果数据卡片：指标网格（24px 像素字）+ 奖项分层条形图，硬边面板 */
+.pixel-data { display: grid; gap: .8rem; margin: 1rem 0 0; padding: 1rem; background: var(--pixel-panel); border: 2px solid var(--pixel-border); box-shadow: 4px 4px 0 0 var(--pixel-shadow); }
+.pixel-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .5rem; margin: 0; }
+.pixel-metrics > div { padding: .6rem; border: 1px solid var(--pixel-border); }
+.pixel-metrics dt { font-size: .75rem; color: var(--pixel-muted); }
+.pixel-metrics dd { margin: 0; font-size: 24px; line-height: 1.2; color: var(--pixel-accent); }
+.pixel-bars { display: grid; gap: .5rem; }
+.pixel-bar { display: grid; grid-template-columns: 4em minmax(0, 1fr) max-content; align-items: center; gap: .6rem; font-size: .85rem; }
+.pixel-bar b { display: block; height: 8px; margin: 0; background: var(--pixel-page); border: 1px solid var(--pixel-border); }
+.pixel-bar i { display: block; height: 100%; width: var(--share); background: var(--pixel-accent); transform-origin: left; }
+.pixel-bar span:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 进入视口后由 usePixelCountUp 打 data-playing，条形从左逐帧长出 */
+.pixel-data[data-playing] .pixel-bar i { animation: pixel-bar-grow .85s steps(6, jump-none) both; }
+@keyframes pixel-bar-grow { from { scale: 0 1; } }
 .pixel-project-cover, .pixel-case-gallery figure { margin: 0; min-width: 0; }
+/* 封面框裁切悬停时的轻微放大，不让图片溢出边框 */
+.pixel-project-cover { overflow: hidden; }
 .pixel-project-cover img {
   display: block;
   width: 100%;
@@ -1910,6 +1995,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   object-fit: contain;
   background: var(--pixel-page);
   border: 1px solid var(--pixel-border);
+  transition: scale 260ms steps(3, jump-none);
 }
 .pixel-world figcaption { margin-top: .45rem; color: var(--pixel-muted); font-size: .8rem; }
 
@@ -2046,7 +2132,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (prefers-reduced-motion: reduce) {
   .pixel-world, .pixel-world * { scroll-behavior: auto; transition: none; }
   .pixel-world :is(.pixel-ticker span, .pixel-chapters [aria-current] i, .pixel-hero-copy, .pixel-actions, .pixel-stage, .pixel-hero-intro,
-    .pixel-speech i, .pixel-press, [data-pixel-chapter][data-revealed]) { animation: none; }
+    .pixel-speech i, .pixel-press, .pixel-rule, .pixel-stage::after, .pixel-ripple, .pixel-bar i, [data-pixel-chapter][data-revealed]) { animation: none; }
 }
 
 .proof-pixel-avatar {
