@@ -10,16 +10,23 @@ export type MacaronAddress = { sectionId: string; caseId?: string };
 export type MacaronDetailKind = "project" | "showcase";
 export type MacaronDetail = { kind: MacaronDetailKind; card: WarmMacaronCard };
 
-const MACARON_SECTION_IDS = new Set(["about", "education", "workExperience", "projects", "showcase", "skills"]);
+const MACARON_SECTION_IDS = new Set(["about", "education", "workExperience", "projects", "showcase", "skills", "awards", "campusExperience", "other"]);
 
-function macaronSectionFromValue(value: string | null): string {
+function macaronSectionFromValue(value: string | null, model: WarmMacaronModel): string {
+  // 旧版本把三类模块合为 showcase；旧锚点仍能落到首个有内容的展示模块。
+  if (value === "showcase") return model.sections.find(section =>
+    ["showcase", "campusExperience", "awards", "other"].includes(section.id))?.id ?? "about";
   return value && MACARON_SECTION_IDS.has(value) ? value : "about";
+}
+
+export function macaronCardSection(model: WarmMacaronModel, card: WarmMacaronCard): string {
+  return model.sections.find(section => section.cards.some(entry => entry.itemId === card.itemId))?.id ?? "projects";
 }
 
 /** 条目直达的目标：项目卡可开详情、多图展示卡可开轮播；单图展示卡与其余条目（教育/工作/技能）视为未知。 */
 export function findMacaronDetail(model: WarmMacaronModel, caseId: string): MacaronDetail | undefined {
   for (const section of model.sections) {
-    if (section.id !== "projects" && section.id !== "showcase") continue;
+    if (!["projects", "showcase", "campusExperience", "awards", "other"].includes(section.id)) continue;
     const card = section.cards.find(entry => entry.itemId === caseId
       && (section.id === "projects" || entry.images.length > 1));
     if (card) return { kind: section.id === "projects" ? "project" : "showcase", card };
@@ -35,19 +42,19 @@ export function macaronAddressFromLocation(model: WarmMacaronModel, mode: Macaro
     if (caseId) {
       const owner = findMacaronDetail(model, caseId);
       // 已知条目以属主区块为准；未知条目回到 section 参数指定的所在区块。
-      return owner ? { sectionId: owner.kind === "project" ? "projects" : "showcase", caseId }
-        : { sectionId: macaronSectionFromValue(params.get("section")) };
+      return owner ? { sectionId: macaronCardSection(model, owner.card), caseId }
+        : { sectionId: macaronSectionFromValue(params.get("section"), model) };
     }
-    return { sectionId: macaronSectionFromValue(params.get("section")) };
+    return { sectionId: macaronSectionFromValue(params.get("section"), model) };
   }
   const hash = location.hash.slice(1);
   if (hash.startsWith("case=")) {
     const caseId = new URLSearchParams(hash).get("case") ?? "";
     const owner = findMacaronDetail(model, caseId);
     // 导出片段未携带区块信息：未知条目与像素世界风一致回落项目区。
-    return owner ? { sectionId: owner.kind === "project" ? "projects" : "showcase", caseId } : { sectionId: "projects" };
+    return owner ? { sectionId: macaronCardSection(model, owner.card), caseId } : { sectionId: "projects" };
   }
-  return { sectionId: macaronSectionFromValue(hash) };
+  return { sectionId: macaronSectionFromValue(hash, model) };
 }
 
 /** 生成定位地址：分享模式改写查询参数并保留 hash（含 #share=<token>），导出模式生成片段锚点。 */
@@ -125,7 +132,7 @@ export function MacaronLightbox({ src, caption, onClose }: Readonly<{
       <img src={src} alt={alt} />
       {caption.trim() && <figcaption>{caption}</figcaption>}
     </figure>
-    <button ref={closeRef} type="button" className="macaron-lightbox-close">关闭图片预览 <span aria-hidden="true">×</span></button>
+    <button ref={closeRef} type="button" className="macaron-lightbox-close" onClick={onClose}>关闭图片预览 <span aria-hidden="true">×</span></button>
   </dialog>;
 }
 

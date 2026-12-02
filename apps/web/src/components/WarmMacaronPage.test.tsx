@@ -50,7 +50,7 @@ it("loads the macaron layout and portrait styles without the app-wide stylesheet
   const root = container.querySelector<HTMLElement>(".warm-macaron")!;
   const hero = container.querySelector<HTMLElement>(".macaron-hero-inner")!;
   const portrait = container.querySelector<HTMLImageElement>(".macaron-photo-frame img")!;
-  expect(getComputedStyle(root).backgroundAttachment).toBe("fixed");
+  expect(getComputedStyle(root).getPropertyValue("--macaron-ink").trim()).toBe("#3a332f");
   expect(getComputedStyle(hero).display).toBe("grid");
   expect(getComputedStyle(portrait).objectFit).toBe("cover");
 });
@@ -158,9 +158,9 @@ it("steps to the next act and stops at the last", () => {
   expect(screen.getByRole("link", { name: "个人技能" })).toHaveAttribute("aria-current", "location");
 });
 
-it("leaves bubble animation to the stylesheet in preview mode", () => {
+it("keeps motion enabled in preview mode", () => {
   const { container } = render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} />);
-  expect(container.querySelector<HTMLElement>(".macaron-bubbles i")!.style.animation).toBe("");
+  expect(container.querySelector(".warm-macaron")).not.toHaveAttribute("data-static");
   const scrollIntoView = vi.fn();
   Object.defineProperty(container.querySelector('[data-macaron-section="skills"]'), "scrollIntoView",
     { configurable: true, value: scrollIntoView });
@@ -175,14 +175,12 @@ it("keeps decorations and instant scrolling still under reduced motion", () => {
   })));
   try {
     const { container } = render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} />);
-    const bubbles = Array.from(container.querySelectorAll<HTMLElement>(".macaron-bubbles i"));
-    expect(bubbles.length).toBeGreaterThan(0);
-    for (const bubble of bubbles) expect(bubble).toHaveStyle({ animation: "none" });
+    expect(container.querySelector(".warm-macaron")).toHaveAttribute("data-static", "true");
     const scrollIntoView = vi.fn();
     Object.defineProperty(container.querySelector('[data-macaron-section="skills"]'), "scrollIntoView",
       { configurable: true, value: scrollIntoView });
     fireEvent.click(screen.getAllByRole("link", { name: "继续下滑，探索更多" })[0]);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "auto" });
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
   } finally {
     vi.unstubAllGlobals();
   }
@@ -191,9 +189,7 @@ it("keeps decorations and instant scrolling still under reduced motion", () => {
 it("freezes decorations for static decorations without touching the media query", () => {
   const { container } = render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} staticDecorations />);
   expect(container.querySelector(".warm-macaron")).toHaveAttribute("data-static", "true");
-  const bubbles = Array.from(container.querySelectorAll<HTMLElement>(".macaron-bubbles i"));
-  expect(bubbles.length).toBeGreaterThan(0);
-  for (const bubble of bubbles) expect(bubble).toHaveStyle({ animation: "none" });
+
 });
 
 it("prefers the hero photo and falls back to the built-in default portrait", () => {
@@ -229,4 +225,23 @@ it("falls back to 设计师 when both the photo alt and the name are blank", () 
   const photo: HeroPhoto = { assetUrl: "data:image/png;base64,eA=", alt: "" };
   render(<WarmMacaronPage config={makeConfig(sections, photo)} resolveResumeImage={resolveImage} />);
   expect(screen.getByRole("img")).toHaveAttribute("alt", "设计师的默认形象");
+});
+
+it("shows confirmed job intent facts without publishing additional basic information", () => {
+  render(<WarmMacaronPage config={makeConfig([
+    section("basicInfo", 0, [item("identity", "", "", [
+      { key: "name", label: "姓名", value: "林予安" },
+      { key: "age", label: "年龄", value: "22" },
+      { key: "location", label: "所在地", value: "私有所在地" }
+    ])]),
+    section("jobIntent", 1, [item("intent", "", "", [
+      { key: "targetRole", label: "目标岗位", value: "产品体验设计师" },
+      { key: "targetLocation", label: "意向城市", value: "上海 / 杭州" },
+      { key: "availability", label: "到岗时间", value: "随时到岗" }
+    ])])
+  ])} resolveResumeImage={resolveImage} />);
+  expect(screen.getByText("上海 / 杭州")).toBeVisible();
+  expect(screen.getByText("随时到岗")).toBeVisible();
+  expect(screen.queryByText("私有所在地")).toBeNull();
+  expect(screen.queryByText("22")).toBeNull();
 });

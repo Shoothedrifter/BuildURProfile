@@ -38,7 +38,7 @@ it("embeds the shared macaron stylesheet so offline layout matches live preview"
   try {
     await new Promise(resolve => setTimeout(resolve, 150));
     const doc = page.window.document;
-    expect(page.window.getComputedStyle(doc.querySelector(".warm-macaron")!).backgroundAttachment).toBe("fixed");
+    expect(page.window.getComputedStyle(doc.querySelector(".warm-macaron")!).getPropertyValue("--macaron-ink").trim()).toBe("#3a332f");
     expect(page.window.getComputedStyle(doc.querySelector(".macaron-hero-inner")!).display).toBe("grid");
     expect(page.window.getComputedStyle(doc.querySelector(".macaron-photo-frame img")!).objectFit).toBe("cover");
     expect(doc.querySelector('link[rel="stylesheet"]')).toBeNull();

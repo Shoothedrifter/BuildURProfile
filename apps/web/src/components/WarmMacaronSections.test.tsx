@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { DesignConfigV4, PresentationHighlight, ResumeContent, ResumeFact, ResumeModuleKindV2, StructuredResumeV3 } from "../../../../packages/contracts/src/config";
@@ -99,191 +97,94 @@ function cardOf(headingName: string | RegExp): HTMLElement {
   return screen.getByRole("heading", { level: 3, name: headingName }).closest("article")!;
 }
 
-it("renders education cards with school, degree line, time and highlighted metric facts", () => {
+it("keeps entries and their dates, facts and highlights in the resume panel", () => {
   render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
-  const eduPane = document.getElementById("education")!;
-  const eduCard = within(eduPane).getByRole("heading", { level: 3, name: "视觉传达设计" }).closest("article")!;
-
-  // 学校为标题，学历并入信息行（副标题），时间为独立信息行。
-  expect(within(eduCard).getByText("艺术学本科").className).toContain("macaron-card-sub");
-  expect(within(eduCard).getByText("2023.09 - 2027.06").className).toContain("macaron-card-time");
-  // 其余 facts 构成高亮数字行：label 与 value 同现，学历不再重复出现。
-  const metrics = within(eduCard).getByText("GPA").closest("dl")!;
-  expect(metrics.className).toContain("macaron-facts");
-  expect(within(metrics).getByText("3.8/4.0")).toBeVisible();
-  expect(within(metrics).getByText("排名")).toBeVisible();
-  expect(within(metrics).getByText("专业前 5%")).toBeVisible();
-  expect(within(metrics).queryByText("学历")).toBeNull();
+  const education = document.getElementById("education")!;
+  const main = education.querySelector<HTMLElement>(".macaron-resume-panel")!;
+  expect(main).not.toBeNull();
+  expect(within(main).getByRole("heading", { name: "视觉传达设计" })).toBeVisible();
+  expect(within(main).getByText("2023.09 - 2027.06")).toBeVisible();
+  expect(within(main).getByText("3.8/4.0")).toBeVisible();
+  expect(within(main).getByText("艺术学本科")).toBeVisible();
+  expect(within(document.getElementById("awards")!).getByText("国家级")).toBeVisible();
 });
 
-it("caps horizontal work cards at the first two supplement images without mutating the model", () => {
-  const model = makeModel();
-  const workImages = model.sections.find(section => section.id === "workExperience")!.cards[0].images;
-  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} />);
-
-  const workCard = cardOf("内容平台设计组");
-  // 横向卡：图列与文案列并列。
-  expect(workCard.className).toContain("macaron-work-card");
-  const media = workCard.querySelector<HTMLElement>(".macaron-work-media")!;
-  expect(media).not.toBeNull();
-  expect(workCard.querySelector(".macaron-card-copy")).not.toBeNull();
-  // 最多前两张补充图；第三张不上卡。
-  const sources = Array.from(media.querySelectorAll("img")).map(img => img.getAttribute("src"));
-  expect(sources).toEqual(["/media/img-work-1", "/media/img-work-2"]);
-  expect(screen.queryByText("第三张不应上卡")).toBeNull();
-  // 粉点列表按段展示 details。
-  const dots = workCard.querySelectorAll(".macaron-dot-list li");
-  expect(Array.from(dots).map(li => li.textContent)).toEqual(["负责组件库建设。", "推动设计令牌落地。"]);
-  // 渲染层不得变异共享 images 引用：仍为三张且保持原序。
-  expect(model.sections.find(section => section.id === "workExperience")!.cards[0].images).toBe(workImages);
-  expect(workImages.map(image => image.imageId)).toEqual(["img-work-1", "img-work-2", "img-work-3"]);
-});
-
-it("lays project cards in a two-column grid and opens the detail modal via callback", () => {
-  const onOpenProject = vi.fn();
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} onOpenProject={onOpenProject} />);
-
-  const projectPane = document.getElementById("projects")!;
-  expect(projectPane.querySelector(".macaron-project-grid")).not.toBeNull();
-  const projectCard = cardOf("城市通勤服务");
-  expect(within(projectCard).getByText("路线比较原型。")).toBeVisible();
-  // 「了解详情 →」把整张卡交给详情模态接管点。
-  fireEvent.click(within(projectCard).getByRole("button", { name: "了解详情 →" }));
-  expect(onOpenProject).toHaveBeenCalledTimes(1);
-  expect(onOpenProject.mock.calls[0][0]).toMatchObject({ itemId: "proj-1", title: "城市通勤服务" });
-});
-
-it("renders showcase highlights, fact chips and the carousel entry for multi-image cards", () => {
-  const onOpenShowcase = vi.fn();
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} onOpenShowcase={onOpenShowcase} />);
-
-  const showcasePane = document.getElementById("showcase")!;
-  // 已确认亮点（presentationHighlights）按 label/value 呈现。
-  const awardCard = within(showcasePane).getByRole("heading", { level: 3, name: "校园设计奖" }).closest("article")!;
-  const highlights = within(awardCard).getByText("奖项级别").closest("dl")!;
-  expect(highlights.className).toContain("macaron-highlights");
-  expect(within(highlights).getByText("国家级")).toBeVisible();
-  // facts 渲染为 chip。
-  const chips = within(awardCard).getAllByText("合成教育厅").map(node => node.closest(".macaron-chip")!);
-  expect(chips).toHaveLength(1);
-  // 多图展示卡提供「查看作品 →」轮播入口；单图/无图卡不提供。
-  fireEvent.click(screen.getByRole("button", { name: "查看作品 →" }));
-  expect(onOpenShowcase).toHaveBeenCalledTimes(1);
-  expect(onOpenShowcase.mock.calls[0][0]).toMatchObject({ itemId: "campus-1", title: "设计协会" });
-  expect(within(awardCard).queryByRole("button", { name: "查看作品 →" })).toBeNull();
-});
-
-it("groups skills into cards with alternating rose and sky chips, then a named copyright line", () => {
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
-  const skillsPane = document.getElementById("skills")!;
-
-  // 每个技能条目即一个分组卡，title 为分组名。
-  expect(within(skillsPane).getByRole("heading", { level: 3, name: "产品体验设计" })).toBeVisible();
-  expect(within(skillsPane).getByRole("heading", { level: 3, name: "视觉设计" })).toBeVisible();
-  // facts 逐项成 chip，蓝粉双色交替。
-  const chips = Array.from(skillsPane.querySelectorAll(".macaron-chip"));
-  expect(chips.map(chip => chip.textContent)).toEqual(["Figma", "卡片分类", "Procreate"]);
-  expect(new Set(chips.map(chip => chip.getAttribute("data-tone")))).toEqual(new Set(["rose", "sky"]));
-  // 区尾版权行含姓名。
-  const footer = skillsPane.querySelector(".macaron-footer-line")!;
-  expect(footer).not.toBeNull();
-  expect(footer.textContent).toContain("©");
-  expect(footer.textContent).toContain("林予安");
-});
-
-it("omits figure boxes entirely for image-less cards", () => {
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
-  for (const name of ["视觉传达设计", "校园设计奖", longTitle]) {
-    const card = cardOf(name);
-    expect(card.querySelector("img")).toBeNull();
-    expect(card.querySelector(".macaron-card-cover")).toBeNull();
-    expect(card.querySelector(".macaron-work-media")).toBeNull();
-  }
-});
-
-it("keeps a work card copy-only without a media column when the entry ships no images", () => {
-  const model = makeModel([section("workExperience", 0, [
-    item("work-plain", "独立设计工作室", "负责品牌视觉与物料延展。")
-  ])]);
-  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} />);
-  const card = cardOf("独立设计工作室");
-  expect(card.className).toContain("macaron-work-card");
-  // 无图工作卡直接以纯文案呈现：不渲染图列，也不残留任何 figure/图片。
-  expect(card.querySelector(".macaron-work-media")).toBeNull();
-  expect(card.querySelector("figure")).toBeNull();
-  expect(card.querySelector("img")).toBeNull();
-  expect(within(card).getByText("负责品牌视觉与物料延展。")).toBeVisible();
-  expect(within(card).getAllByRole("listitem")[0].textContent).toBe("负责品牌视觉与物料延展。");
-});
-
-it("falls back to a stable accessible name when caption and title are both empty", () => {
-  const model = makeModel([section("campusExperience", 0, [
-    item("campus-plain", "", "组织校园工作坊。", [], {
-      supplement: { text: "", links: [], images: [{ imageId: "img-plain", caption: "" }] }
-    })
-  ])]);
-  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} />);
-  // 图注与卡标题同时为空：alt 回退到固定文案，图片仍拥有可访问名称。
-  const img = document.querySelector<HTMLImageElement>(".macaron-showcase-grid img")!;
-  expect(img).not.toBeNull();
-  expect(img.alt).toBe("作品图片");
-});
-
-it("keeps oversized Chinese titles wrapped in break-safe card copy containers", () => {
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
-  const heading = screen.getByRole("heading", { level: 3, name: longTitle });
-  // 标题与文案容器均带防溢出类（样式规则由样式合同用例锁定）。
-  expect(heading.className).toContain("macaron-card-title");
-  expect(heading.parentElement!.className).toContain("macaron-card-copy");
-});
-
-it("locks the layout guardrails of the macaron stylesheet", () => {
-  // vitest 把 import.meta.url 映射为 vite root 下的 http 地址，样式文件按运行目录双候选定位。
-  const cssPath = ["apps/web/src/components/WarmMacaronPage.css", "src/components/WarmMacaronPage.css"]
-    .map(candidate => resolve(process.cwd(), candidate))
-    .find(candidate => existsSync(candidate))!;
-  const css = readFileSync(cssPath, "utf8");
-  // 超长中文在卡片标题处强制折行。
-  expect(css).toMatch(/\.macaron-card-title[^{]*\{[^}]*overflow-wrap\s*:\s*anywhere/s);
-  // 项目卡双列。
-  expect(css).toMatch(/\.macaron-project-grid[^{]*\{[^}]*grid-template-columns[^}]*repeat\(2/s);
-  // 蓝系 chip 消费预留令牌 --macaron-sky-soft。
-  expect(css).toMatch(/\.macaron-chip\[data-tone="sky"\][^{]*\{[^}]*--macaron-sky-soft/s);
-});
-
-it("wires every content image to the lightbox callback with resolved sources", () => {
+it("shows every supplement image in order with captions and resolved lightbox sources", () => {
   const onOpenImage = vi.fn();
-  const wired = render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} onOpenImage={onOpenImage} />);
-
-  const open = (alt: string) => fireEvent.click(screen.getByRole("button", { name: alt }));
-  // 教育卡面与其余缩略图、工作图列、项目卡面、展示卡面均可点开灯箱，src 一律经解析器。
-  open("交换校园");
-  open("课堂");
-  open("工位白板");
-  open("通勤原型");
-  open("工作坊现场");
-  expect(onOpenImage.mock.calls).toEqual([
-    ["/media/img-edu-2a", "交换校园"],
-    ["/media/img-edu-2b", "课堂"],
-    ["/media/img-work-1", "工位白板"],
-    ["/media/img-proj-1", "通勤原型"],
-    ["/media/img-campus-1", "工作坊现场"]
+  const model = makeModel();
+  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} onOpenImage={onOpenImage} />);
+  const work = document.getElementById("workExperience")!;
+  expect(Array.from(work.querySelectorAll("img")).map(img => img.getAttribute("src"))).toEqual([
+    "/media/img-work-1", "/media/img-work-2", "/media/img-work-3"
   ]);
-  wired.unmount();
-
-  // 未提供灯箱接管点时，图片退化为静态 figure，不渲染可点击外壳。
-  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
-  const cover = cardOf("城市通勤服务").querySelector(".macaron-card-cover")!;
-  expect(cover.tagName).toBe("FIGURE");
-  expect(cover.querySelector("button")).toBeNull();
+  fireEvent.click(within(work).getByRole("button", { name: "第三张不应上卡" }));
+  expect(onOpenImage).toHaveBeenCalledWith("/media/img-work-3", "第三张不应上卡");
+  expect(within(work).getByText("组件库界面", { selector: "figcaption" })).toBeVisible();
+  expect(model.sections.find(section => section.id === "workExperience")!.cards[0].images).toHaveLength(3);
 });
 
-it("mounts the sections inside the page skeleton with acts and footers intact", () => {
-  render(<WarmMacaronPage config={makeConfig([...fullResume])} resolveResumeImage={resolveImage} />);
-  // 骨架内的分幕容器拿到了内容卡。
-  expect(document.querySelector("#education .macaron-act-body .macaron-card")).not.toBeNull();
-  expect(screen.getByRole("heading", { level: 3, name: "视觉传达设计" })).toBeVisible();
-  expect(document.querySelector("#skills .macaron-footer-line")).not.toBeNull();
-  // 分幕节奏不受影响：首屏与每个非末区都有「继续下滑，探索更多」。
-  expect(screen.getAllByRole("link", { name: "继续下滑，探索更多" })).toHaveLength(5);
+it("shows supplementary text and safe links for all modules with their entry context", () => {
+  const model = makeModel([section("education", 0, [item("edu", "合成大学", "设计专业", [], {
+    supplement: { text: "参与跨学科实验课程。", links: [
+      { label: "课程作品", url: "https://example.test/course" },
+      { label: "恶意链接", url: "javascript:alert(1)" }
+    ], images: [] }
+  })])]);
+  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} />);
+  const note = screen.getByText("参与跨学科实验课程。").closest("aside")!;
+  expect(within(note).getByText("合成大学")).toBeVisible();
+  expect(screen.getByRole("link", { name: /课程作品/ })).toHaveAttribute("href", "https://example.test/course");
+  expect(screen.queryByRole("link", { name: /恶意链接/ })).toBeNull();
+});
+
+it("omits empty supplement panels and gives text-only modules the full content area", () => {
+  render(<WarmMacaronSections model={makeModel([section("workExperience", 0, [
+    item("work", "独立设计工作室", "负责品牌视觉。")
+  ])])} resolveResumeImage={resolveImage} />);
+  expect(screen.getByText("负责品牌视觉。")).toBeVisible();
+  expect(document.querySelector(".macaron-side")).toBeNull();
+  expect(document.querySelector("img")).toBeNull();
+  expect(screen.queryByText("选填")).toBeNull();
+});
+
+it("preserves project details and multi-image carousel actions", () => {
+  const onOpenProject = vi.fn();
+  const onOpenShowcase = vi.fn();
+  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage}
+    onOpenProject={onOpenProject} onOpenShowcase={onOpenShowcase} />);
+  fireEvent.click(within(cardOf("城市通勤服务")).getByRole("button", { name: "了解详情 →" }));
+  expect(onOpenProject.mock.calls[0][0]).toMatchObject({ itemId: "proj-1" });
+  fireEvent.click(screen.getByRole("button", { name: "查看作品 →" }));
+  expect(onOpenShowcase.mock.calls[0][0]).toMatchObject({ itemId: "campus-1" });
+});
+
+it("numbers only visible sections and puts copyright after the last module", () => {
+  render(<WarmMacaronSections model={makeModel()} resolveResumeImage={resolveImage} />);
+  expect(document.querySelector("#skills .macaron-page-index")).toHaveTextContent("02 / 07");
+  expect(document.querySelector("#awards .macaron-page-index")).toHaveTextContent("07 / 07");
+  expect(document.querySelector("#awards .macaron-footer-line")).toHaveTextContent("林予安");
+  expect(document.querySelector("#skills .macaron-footer-line")).toBeNull();
+});
+
+it("keeps stable image names and renders passive figures without a lightbox callback", () => {
+  render(<WarmMacaronSections model={makeModel([section("other", 0, [item("image", "", "展示图片", [], {
+    supplement: { text: "", links: [], images: [{ imageId: "plain", caption: "" }] }
+  })])])} resolveResumeImage={resolveImage} />);
+  expect(screen.getByRole("img", { name: "作品图片" })).toHaveAttribute("src", "/media/plain");
+  expect(screen.getByRole("img").closest("button")).toBeNull();
+});
+
+it("renders long titles and every section inside the shared page", () => {
+  render(<WarmMacaronPage config={makeConfig(fullResume)} resolveResumeImage={resolveImage} />);
+  expect(screen.getByRole("heading", { name: longTitle })).toBeVisible();
+  expect(screen.getByRole("link", { name: "校园经历" })).toHaveAttribute("href", "#campusExperience");
+  expect(screen.getByRole("link", { name: "荣誉奖项" })).toHaveAttribute("href", "#awards");
+  expect(screen.getAllByRole("link", { name: "继续下滑，探索更多" })).toHaveLength(6);
+});
+
+it("falls back to the URL when an author leaves a supplementary link unnamed", () => {
+  render(<WarmMacaronSections model={makeModel([section("other", 0, [item("link", "相关阅读", "", [], {
+    supplement: { text: "", links: [{ label: "", url: "https://example.test/notes" }], images: [] }
+  })])])} resolveResumeImage={resolveImage} />);
+  expect(screen.getByRole("link", { name: "https://example.test/notes" })).toHaveAttribute("href", "https://example.test/notes");
 });

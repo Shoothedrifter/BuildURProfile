@@ -28,7 +28,7 @@ const awardHighlights: readonly PresentationHighlight[] = [
 ];
 
 describe("buildWarmMacaronModel", () => {
-  it("projects the hero plus five sections in resume order and merges showcase modules", () => {
+  it("keeps every resume module separate and in resume order", () => {
     const resume: StructuredResumeV3 = {
       version: "resume-v3",
       sections: [
@@ -69,11 +69,11 @@ describe("buildWarmMacaronModel", () => {
     expect(model.hero.contact).toEqual({ email: "lin@example.test", phone: "+86 138 0000 0000" });
     expect(model.hero.photo).toBeNull();
 
-    expect(model.sections.map(entry => entry.id)).toEqual(["skills", "workExperience", "education", "projects", "showcase"]);
-    expect(model.sections.map(entry => entry.eyebrow)).toEqual(["SKILLS", "EXPERIENCE", "EDUCATION", "PROJECTS", "SHOWCASE"]);
-    expect(model.sections.map(entry => entry.title)).toEqual(["个人技能", "工作/实习", "教育背景", "项目经历", "展示区"]);
+    expect(model.sections.map(entry => entry.id)).toEqual(["skills", "workExperience", "education", "projects", "campusExperience", "awards", "other"]);
+    expect(model.sections.map(entry => entry.eyebrow)).toEqual(["SKILLS", "EXPERIENCE", "EDUCATION", "PROJECTS", "CAMPUS", "AWARDS", "OTHER"]);
+    expect(model.sections.map(entry => entry.title)).toEqual(["个人技能", "工作/实习", "教育背景", "项目经历", "校园经历", "荣誉奖项", "其他内容"]);
 
-    const [, experience, education, projects, showcase] = model.sections;
+    const [, experience, education, projects, campus, awards, other] = model.sections;
     // 条目按自身 order 排序，itemId 稳定透传。
     expect(experience.cards.map(card => card.itemId)).toEqual(["work-a", "work-b"]);
     expect(education.cards.map(card => card.itemId)).toEqual(["edu-0", "edu-1"]);
@@ -92,10 +92,11 @@ describe("buildWarmMacaronModel", () => {
     // 无补充说明的条目投影为空串，详情模态据此省略该段。
     expect(experience.cards[0].supplementText).toBe("");
 
-    // campusExperience/awards/other 合并进 showcase 区，模块与条目均按 order 排列。
-    expect(showcase.cards.map(card => card.itemId)).toEqual(["campus-1", "award-1", "other-1"]);
-    expect(showcase.cards.find(card => card.itemId === "award-1")!.highlights).toEqual(awardHighlights);
-    expect(showcase.cards.find(card => card.itemId === "campus-1")!.highlights).toEqual([]);
+    expect(campus.cards.map(card => card.itemId)).toEqual(["campus-1"]);
+    expect(awards.cards.map(card => card.itemId)).toEqual(["award-1"]);
+    expect(other.cards.map(card => card.itemId)).toEqual(["other-1"]);
+    expect(awards.cards[0].highlights).toEqual(awardHighlights);
+    expect(campus.cards[0].highlights).toEqual([]);
   });
 
   it("omits sections whose modules hold no display content", () => {

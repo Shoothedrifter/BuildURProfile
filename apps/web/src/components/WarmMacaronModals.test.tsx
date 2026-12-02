@@ -238,7 +238,7 @@ it("loads share deep links to the matching section and detail, then clears the c
     window.history.replaceState(null, "", `/?section=showcase&case=campus-1#share=${token}`);
     render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} preserveShareHash />);
     expect(screen.getByRole("dialog", { name: "设计协会" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "展示区" })).toHaveAttribute("aria-current", "location");
+    expect(screen.getByRole("link", { name: "校园经历" })).toHaveAttribute("aria-current", "location");
   } finally {
     window.history.replaceState(null, "", history);
   }
@@ -251,7 +251,7 @@ it("falls back to the section when a deep-linked case is unknown", () => {
     window.history.replaceState(null, "", `/?section=showcase&case=missing#share=${token}`);
     render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} preserveShareHash />);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("link", { name: "展示区" })).toHaveAttribute("aria-current", "location");
+    expect(screen.getByRole("link", { name: "校园经历" })).toHaveAttribute("aria-current", "location");
   } finally {
     window.history.replaceState(null, "", history);
   }
@@ -321,9 +321,9 @@ it("generates offline and share addresses as pure functions", () => {
   expect(macaronAddressFromLocation(model, "share", asLocation({ search: "?section=projects&case=proj-1", hash: "" })))
     .toEqual({ sectionId: "projects", caseId: "proj-1" });
   expect(macaronAddressFromLocation(model, "share", asLocation({ search: "?section=skills&case=campus-1", hash: "" })))
-    .toEqual({ sectionId: "showcase", caseId: "campus-1" });
+    .toEqual({ sectionId: "campusExperience", caseId: "campus-1" });
   expect(macaronAddressFromLocation(model, "share", asLocation({ search: "?section=showcase&case=missing", hash: "" })))
-    .toEqual({ sectionId: "showcase" });
+    .toEqual({ sectionId: "campusExperience" });
   // 单图展示卡不构成轮播直达目标：视为未知条目回到所在区块。
   const singleImage = makeConfig([
     identity,
@@ -333,14 +333,14 @@ it("generates offline and share addresses as pure functions", () => {
   ]);
   const singleModel = buildWarmMacaronModel(singleImage);
   expect(macaronAddressFromLocation(singleModel, "share", asLocation({ search: "?section=showcase&case=campus-single", hash: "" })))
-    .toEqual({ sectionId: "showcase" });
+    .toEqual({ sectionId: "campusExperience" });
   expect(macaronAddressFromLocation(singleModel, "export", asLocation({ search: "", hash: "#case=campus-single" })))
     .toEqual({ sectionId: "projects" });
   expect(macaronAddressFromLocation(model, "share", asLocation({ search: "", hash: "" }))).toEqual({ sectionId: "about" });
   expect(macaronAddressFromLocation(model, "share", asLocation({ search: "?section=bogus", hash: "" }))).toEqual({ sectionId: "about" });
   // 离线片段读取：#case= 直达条目，#<section> 直达区块。
   expect(macaronAddressFromLocation(model, "export", asLocation({ search: "", hash: "#case=campus-1" })))
-    .toEqual({ sectionId: "showcase", caseId: "campus-1" });
+    .toEqual({ sectionId: "campusExperience", caseId: "campus-1" });
   expect(macaronAddressFromLocation(model, "export", asLocation({ search: "", hash: "#education" })))
     .toEqual({ sectionId: "education" });
   expect(macaronAddressFromLocation(model, "export", asLocation({ search: "", hash: "" }))).toEqual({ sectionId: "about" });
@@ -357,4 +357,15 @@ it("locks the modal layout guardrails of the macaron stylesheet", () => {
   expect(css).toMatch(/\.warm-macaron \.macaron-lightbox[^{]*\{[^}]*place-items/s);
   // 轮播主图保留原比例。
   expect(css).toMatch(/\.warm-macaron \.macaron-carousel-figure img[^{]*\{[^}]*object-fit\s*:\s*contain/s);
+});
+
+it("closes the image lightbox with its close button and restores the trigger focus", () => {
+  render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} />);
+  const trigger = screen.getByRole("button", { name: "课堂" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: "关闭图片预览" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(document.body.style.overflow).toBe("");
 });

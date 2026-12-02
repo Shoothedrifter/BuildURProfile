@@ -5,7 +5,7 @@ import { resumeItemHasContent, validHttpUrl } from "../../../../packages/contrac
 const timeField = /^(?:dateRange|dates?|period|timeRange|employmentPeriod|year|年份|时间|项目时间|起止时间|在校时间|工作时间|任职时间)$/iu;
 
 type OrderedItem = StructuredResumeV3["sections"][number]["items"][number];
-type SectionId = "education" | "workExperience" | "projects" | "showcase" | "skills";
+type SectionId = "education" | "workExperience" | "projects" | "showcase" | "skills" | "awards" | "campusExperience" | "other";
 
 export type WarmMacaronCard = Readonly<{
   itemId: string;
@@ -21,7 +21,7 @@ export type WarmMacaronCard = Readonly<{
 }>;
 export type WarmMacaronSection = Readonly<{
   id: SectionId;
-  eyebrow: "EDUCATION" | "EXPERIENCE" | "PROJECTS" | "SHOWCASE" | "SKILLS";
+  eyebrow: "EDUCATION" | "EXPERIENCE" | "PROJECTS" | "SHOWCASE" | "SKILLS" | "AWARDS" | "CAMPUS" | "OTHER";
   title: string;
   cards: readonly WarmMacaronCard[];
 }>;
@@ -30,6 +30,7 @@ export type WarmMacaronHero = Readonly<{
   name: string;
   role: string;
   intro: string;
+  intentFacts?: readonly ResumeFact[];
   contact: Readonly<{ email?: string; phone?: string }>;
   photo: HeroPhoto | null;
 }>;
@@ -43,6 +44,9 @@ const SECTION_TITLES: Readonly<Record<SectionId, { eyebrow: WarmMacaronSection["
   workExperience: { eyebrow: "EXPERIENCE", title: "工作/实习" },
   projects: { eyebrow: "PROJECTS", title: "项目经历" },
   showcase: { eyebrow: "SHOWCASE", title: "展示区" },
+  awards: { eyebrow: "AWARDS", title: "荣誉奖项" },
+  campusExperience: { eyebrow: "CAMPUS", title: "校园经历" },
+  other: { eyebrow: "OTHER", title: "其他内容" },
   skills: { eyebrow: "SKILLS", title: "个人技能" }
 };
 
@@ -51,9 +55,9 @@ const SECTION_BY_KIND: Readonly<Partial<Record<ResumeModuleKindV2, SectionId>>> 
   education: "education",
   workExperience: "workExperience",
   projects: "projects",
-  campusExperience: "showcase",
-  awards: "showcase",
-  other: "showcase",
+  campusExperience: "campusExperience",
+  awards: "awards",
+  other: "other",
   skills: "skills"
 };
 
@@ -99,6 +103,9 @@ function heroOf(config: DesignConfigV4, resume: StructuredResumeV3): WarmMacaron
     name: profile.name.trim(),
     role: profile.role.trim(),
     intro,
+    intentFacts: resume.sections.filter(section => section.kind === "jobIntent")
+      .flatMap(section => [...section.items].sort((a, b) => a.order - b.order))
+      .flatMap(entry => entry.facts).filter(fact => fact.key !== "targetRole" && fact.value.trim()),
     contact: { ...(email ? { email } : {}), ...(phone ? { phone } : {}) },
     // 经 Agent 序列化的配置可能带 null，与缺失同样归为无照片。
     photo: config.heroPhoto ? { assetUrl: config.heroPhoto.assetUrl, alt: config.heroPhoto.alt } : null

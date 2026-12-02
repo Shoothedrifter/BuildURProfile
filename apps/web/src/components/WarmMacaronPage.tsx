@@ -6,7 +6,7 @@ import type { ResumeImageResolver } from "./ResumeDisplay";
 import { MACARON_NEXT_LABEL, WarmMacaronSections } from "./WarmMacaronSections";
 import {
   MacaronContactDialog, MacaronDetailDialog, MacaronLightbox, MacaronShowcaseDialog,
-  findMacaronDetail, macaronAddressFromLocation, macaronAddressHref,
+  findMacaronDetail, macaronCardSection, macaronAddressFromLocation, macaronAddressHref,
   type MacaronAddress, type MacaronAddressMode, type MacaronDetail, type MacaronDetailKind,
 } from "./WarmMacaronModals";
 
@@ -47,17 +47,36 @@ function MacaronHero({ model, defaultPhotoUrl = "/warm-macaron-default.svg", onO
     <div className="macaron-hero-inner">
       <div className="macaron-hero-copy">
         {hero.greeting && <p className="macaron-greeting">{hero.greeting}</p>}
-        <h1 id="macaron-hero-title">{hero.name}</h1>
-        {hero.role && <p className="macaron-role">{hero.role}</p>}
-        {introLines.length > 0 && <div className="macaron-intro">
-          {introLines.map((line, index) => <p key={index}>{line}</p>)}
+        <h1 id="macaron-hero-title" tabIndex={-1}>{hero.name}</h1>
+        {(hero.role || hero.intentFacts?.length || introLines.length > 0 || hero.contact.email || hero.contact.phone) && <div className="macaron-hero-info">
+          {(hero.contact.email || hero.contact.phone) && <div className="macaron-hero-block">
+            <p className="macaron-info-label">联系信息</p>
+            <dl className="macaron-hero-facts">
+              {hero.contact.email && <div><dt>邮箱</dt><dd><a href={`mailto:${hero.contact.email}`}>{hero.contact.email}</a></dd></div>}
+              {hero.contact.phone && <div><dt>电话</dt><dd><a href={`tel:${hero.contact.phone}`}>{hero.contact.phone}</a></dd></div>}
+            </dl>
+          </div>}
+          {(hero.role || Boolean(hero.intentFacts?.length)) && <div className="macaron-hero-block">
+            <p className="macaron-info-label">求职意向</p>
+            {hero.role && <p className="macaron-role">{hero.role}</p>}
+            {Boolean(hero.intentFacts?.length) && <dl className="macaron-intent-facts">
+              {hero.intentFacts?.map((fact, index) => <div key={`${fact.key}:${index}`}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+            </dl>}
+          </div>}
+          {introLines.length > 0 && <div className="macaron-hero-block">
+            <p className="macaron-info-label">自我评价</p>
+            <div className="macaron-intro">{introLines.map((line, index) => <p key={index}>{line}</p>)}</div>
+          </div>}
         </div>}
         {onOpenContact && <div className="macaron-hero-actions">
           <button type="button" className="macaron-contact" onClick={onOpenContact}>联系我</button>
         </div>}
       </div>
-      <div className="macaron-photo-frame">
-        {photoSrc && <img src={photoSrc} alt={photoAlt} />}
+      <div className="macaron-hero-visual">
+        <div className="macaron-hero-ring" aria-hidden="true" />
+        <div className="macaron-photo-frame">
+          {photoSrc && <img src={photoSrc} alt={photoAlt} decoding="async" />}
+        </div>
       </div>
     </div>
     {nextHref && nextId && <a className="macaron-next macaron-next--hero" href={nextHref}
@@ -142,7 +161,7 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
     setActiveId(next);
     const pane = root.current?.querySelector<HTMLElement>(`[data-macaron-section="${next}"]`);
     if (focus) pane?.querySelector<HTMLElement>("h1, h2")?.focus({ preventScroll: true });
-    pane?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+    pane?.scrollIntoView?.({ block: "start", behavior: still ? "instant" : "smooth" });
   }, [still]);
 
   function addressHref(address: MacaronAddress) {
@@ -188,7 +207,7 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
   }, [mode, model, goToSection]);
 
   function openDetail(kind: MacaronDetailKind, card: WarmMacaronCard) {
-    const sectionId = kind === "project" ? "projects" : "showcase";
+    const sectionId = macaronCardSection(model, card);
     detailSection.current = sectionId;
     setActiveId(sectionId);
     if (mode !== "preview") {
@@ -202,7 +221,7 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
 
   function dismissDetail() {
     if (!detail || backPending.current) return;
-    const sectionId = detail.kind === "project" ? "projects" : "showcase";
+    const sectionId = macaronCardSection(model, detail.card);
     if (openedFromList.current) {
       backPending.current = true;
       window.history.back();
@@ -251,11 +270,6 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
         </>}
       </div>
     </header>
-
-    <div className="macaron-bubbles" aria-hidden="true">
-      {[1, 2, 3, 4, 5, 6].map(index => <i key={index} className={`macaron-bubble macaron-bubble--${index}`}
-        style={still ? { animation: "none" } : undefined} />)}
-    </div>
 
     <main>
       <MacaronHero model={model} defaultPhotoUrl={defaultPhotoUrl}
