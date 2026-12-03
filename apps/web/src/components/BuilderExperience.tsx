@@ -358,7 +358,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
 
   if (phase === "landing") {
     return <div className="launch-shell">
-      <LaunchPage projectCount={projects.length}
+      <LaunchPage projectCount={projects.length} offer={offer}
         onProjects={() => setProjectsOpen(true)}
         onSample={() => go("mock")}
         onLegacyParse={() => go("upload")} />

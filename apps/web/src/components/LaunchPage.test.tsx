@@ -13,12 +13,13 @@ describe("LaunchPage", () => {
   it("links each homepage control to its section and routes uploads to the standalone page", () => {
     const { container, actions } = renderLaunchPage();
     expect(screen.getByRole("heading", { name: /你的经历.*值得被看见/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "返回 BuildURProfile 首页顶部" }).nextElementSibling)
-      .toHaveAttribute("aria-label", "首页统计");
+    expect(container.querySelector(".journey-header [aria-label='首页统计']")).toBeNull();
+    expect(container.querySelector("#tips [aria-label='首页统计']")).not.toBeNull();
 
     const destinations = [
       ["了解功能", "features"],
       ["作品集样例", "design"],
+      ["制作流程", "check"],
       ["温馨提示", "tips"],
       ["返回 BuildURProfile 首页顶部", "intro"]
     ];
@@ -26,8 +27,8 @@ describe("LaunchPage", () => {
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", '#' + anchor);
       expect(container.querySelector('#' + anchor)).toBeInTheDocument();
     }
-    // 舞台底栏只在 sticky 模式显示，jsdom 不评估媒体查询，按 DOM 断言去向
-    expect(container.querySelector(".journey-intro-footer a")).toHaveAttribute("href", "#features");
+    expect(Array.from(container.querySelectorAll("[data-journey-next]")).map(link => link.getAttribute("href")))
+      .toEqual(["#features", "#design", "#check", "#tips", "#intro"]);
     // 写作演示区已被功能区取代
     expect(screen.queryByRole("region", { name: /把经历.*讲清楚/ })).not.toBeInTheDocument();
     // 样例工作台已下线
@@ -196,12 +197,87 @@ describe("LaunchPage", () => {
     expect(screen.queryByRole("heading", { name: "从简历到作品集" })).not.toBeInTheDocument();
   });
 
-  it("spells out the three tips with the design copy", () => {
+  it("explains project pricing and the actual private retention policy", () => {
     renderLaunchPage();
     const region = within(screen.getByRole("region", { name: "温馨提示" }));
-    expect(region.getAllByRole("heading", { level: 3 }).map(node => node.textContent)).toEqual(["免费试用", "按次购买", "数据安全"]);
-    expect(region.getByText("了解免费试用、发布计费与简历保存方式。")).toBeInTheDocument();
-    // 设计稿原文；与当前服务端保存 30 天的策略不符，产品确认前照抄
-    expect(region.getByText("用户的简历只保存在用户的浏览器中，我们的服务器不进行保存，平台在使用过程中不会泄露个人信息。")).toBeInTheDocument();
+    expect(region.getAllByRole("heading", { level: 3 }).map(node => node.textContent)).toEqual(["按次购买", "信息安全"]);
+    expect(region.getByText("了解网站收费与简历保存方式。")).toBeInTheDocument();
+    expect(region.getByText(/30 天/)).toBeInTheDocument();
+    expect(region.queryByText(/服务器不进行保存/)).toBeNull();
+    expect(region.getByText(/以发布页面为准/)).toBeInTheDocument();
   });
+});
+
+it("reveals a next-screen link only after the scrollable screen content reaches its end", () => {
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 0; });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  try {
+    const { container } = renderLaunchPage();
+    const scroller = container.querySelector<HTMLElement>("#features [data-journey-scroll]")!;
+    const link = container.querySelector<HTMLElement>("#features [data-journey-next]")!;
+    expect(scroller).not.toBeNull();
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 900 }
+    });
+    fireEvent.scroll(scroller);
+    expect(link).toHaveAttribute("aria-hidden", "true");
+    expect(link).toHaveAttribute("tabindex", "-1");
+    scroller.scrollTop = 400;
+    fireEvent.scroll(scroller);
+    expect(link).not.toHaveAttribute("aria-hidden", "true");
+    expect(link).toHaveAttribute("tabindex", "0");
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(link).toHaveAttribute("aria-hidden", "true");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("uses the confirmed production offer and avoids displaying a sandbox price as the public price", () => {
+  const actions = { onProjects: vi.fn(), onSample: vi.fn(), onLegacyParse: vi.fn() };
+  const offer = { configured: true, mode: "production" as const, priceFen: 299, priceYuan: "2.99", service: "", shareDays: 7 };
+  const { rerender } = render(<LaunchPage projectCount={0} {...actions} offer={offer} />);
+  expect(screen.getByText(/每个项目 ¥2.99/)).toBeInTheDocument();
+  rerender(<LaunchPage projectCount={0} {...actions} offer={{ ...offer, mode: "sandbox", priceFen: 199, priceYuan: "1.99" }} />);
+  expect(screen.queryByText(/¥1.99/)).toBeNull();
+  expect(screen.getByText(/以发布页面为准/)).toBeInTheDocument();
+});
+
+it("navigates to a screen with reduced motion, resets its reader and focuses its heading", () => {
+  const previousUrl = window.location.href;
+  const scrollTo = vi.fn();
+  vi.stubGlobal("scrollTo", scrollTo);
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: query.includes(": reduce"), addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  try {
+    const { container } = renderLaunchPage();
+    const scroller = container.querySelector<HTMLElement>("#check [data-journey-scroll]")!;
+    const reset = vi.fn();
+    Object.defineProperty(scroller, "scrollTo", { configurable: true, value: reset });
+    fireEvent.click(within(screen.getByRole("navigation", { name: "首页导航" })).getByRole("link", { name: "制作流程" }));
+    expect(window.location.hash).toBe("#check");
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: expect.any(Number), behavior: "instant" });
+    expect(reset).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+    expect(screen.getByRole("heading", { name: /四步开启.*创作之旅/ })).toHaveFocus();
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+    vi.unstubAllGlobals();
+  }
+});
+
+it("returns keyboard focus to the intro even while its animated title is hidden", () => {
+  const previousUrl = window.location.href;
+  vi.stubGlobal("scrollTo", vi.fn());
+  try {
+    const { container } = renderLaunchPage();
+    const intro = container.querySelector<HTMLElement>("#intro")!;
+    intro.setAttribute("data-journey-done", "");
+    const back = container.querySelector<HTMLAnchorElement>("#tips [data-journey-next]")!;
+    back.focus();
+    fireEvent.click(back);
+    expect(intro).toHaveFocus();
+    expect(window.location.hash).toBe("#intro");
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+    vi.unstubAllGlobals();
+  }
 });

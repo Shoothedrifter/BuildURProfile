@@ -116,18 +116,22 @@ export function HomeEngagement() {
     }
   }
 
-  return <div className="journey-engagement">
-    <span className="journey-counter" role="group" aria-label={`浏览量：${views ?? "暂不可用"}`} title={`浏览量：${views ?? "暂不可用"}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="2.5" /></svg>
-      <span aria-hidden="true">{views === null ? "—" : numberFormat.format(views)}</span>
-    </span>
-    <button className="journey-counter journey-reaction" type="button" disabled={likes === null || busy}
-      aria-label={`点赞，${likes === null ? "数量暂不可用" : `${likes} 个赞`}`} aria-pressed={liked}
-      title={likes === null ? "点赞暂不可用" : liked ? `取消点赞（${likes}）` : `点赞（${likes}）`}
-      onClick={toggleReaction}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.1 12.7a4.8 4.8 0 0 1 6.8-6.8L12 7l1.1-1.1a4.8 4.8 0 0 1 6.8 6.8L12 20.5Z" /></svg>
-      <span aria-hidden="true">{likes === null ? "—" : numberFormat.format(likes)}</span>
-    </button>
-    <span role="status" className="journey-reaction-status">{error}</span>
-  </div>;
+  return <section className="journey-support" aria-labelledby="journey-support-title">
+    <div className="journey-support-row">
+      <div className="journey-support-copy"><h2 id="journey-support-title">喜欢这个创作方式？</h2><p>点个赞，给我们一点鼓励。</p></div>
+      <div className="journey-support-actions">
+        <span className="journey-support-visits" role="group" aria-label={`浏览量：${views ?? "暂不可用"}`}>
+          {views === null ? "访问量暂不可用" : `${numberFormat.format(views)} 次访问`}
+        </span>
+        <button className="journey-support-like" type="button" disabled={likes === null || busy}
+          aria-label={`${liked ? "取消点赞支持" : "点赞支持"}，${likes === null ? "数量暂不可用" : `${likes} 个赞`}`}
+          aria-pressed={liked} aria-busy={busy} onClick={toggleReaction}>
+          <span className="journey-support-heart" aria-hidden="true">{liked ? "♥" : "♡"}</span>
+          <span>{busy ? "确认中…" : liked ? "已点赞" : "点赞支持"}</span>
+          <span aria-hidden="true"> · {likes === null ? "—" : numberFormat.format(likes)}</span>
+        </button>
+      </div>
+    </div>
+    <p role="status" className="journey-support-status">{error}</p>
+  </section>;
 }
