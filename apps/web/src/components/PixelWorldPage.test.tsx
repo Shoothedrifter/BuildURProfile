@@ -604,3 +604,10 @@ it("播放中途成果值变化时，数字先回到新的终值而不是卡在�
     expect(dd).toHaveAttribute("aria-label", "40%");
   } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
 });
+
+it('loads actual pixel heading glyphs for sample previews as well as generated portfolios',()=>{
+  render(<ShowcasePage config={config([])} samplePreview/>);
+  const fonts=Array.from(document.head.querySelectorAll('style')).filter(node=>node.textContent?.includes('/api/pixel-font?text='));
+  expect(fonts).toHaveLength(1);
+  expect(decodeURIComponent(fonts[0].textContent!)).toContain('合');
+});

@@ -33,3 +33,14 @@ it("模板样张的首屏标题带 Personal Portfolio 像素副标题", () => {
   expect(en.textContent).toBe("Personal Portfolio");
   expect(en.className).toContain("pixel-en");
 });
+
+it('loads the same live pixel font in the picker and updates glyphs with the displayed name',()=>{
+  const {rerender,unmount}=render(<PixelTemplatePreview name="林予安" role="开发者" intro="简短介绍"/>);
+  const fontStyles=()=>Array.from(document.head.querySelectorAll('style')).filter(style=>style.textContent?.includes('/api/pixel-font?text='));
+  expect(fontStyles()).toHaveLength(1);
+  expect(decodeURIComponent(fontStyles()[0].textContent!)).toContain('林');
+  rerender(<PixelTemplatePreview name="苏靖棠" role="开发者" intro="简短介绍"/>);
+  expect(fontStyles()).toHaveLength(1);
+  expect(decodeURIComponent(fontStyles()[0].textContent!)).toContain('靖');
+  unmount();expect(fontStyles()).toHaveLength(0);
+});

@@ -95,3 +95,5 @@ HR 从作品集的文件夹图标直接下载原简历，无需作者再次选�
 ### 标题字形与离线字体
 
 标题节奏参考 [8-Bit Orbit](https://github.com/zarazhangrui/beautiful-html-templates/tree/main/templates/8-bit-orbit/)。为覆盖中文，使用已随仓库分发的 Fusion Pixel。pixelFontHeadingText 收集固定文案、公开姓名与所有条目标题，排除正文与来源材料；线上按不超过 192 字形的块生成互不重叠 unicode-range，保持字体接口限制，避免长项目标题被截去字形。HTTP 导出为整个标题集合生成一个内嵌 woff2，离线不请求字体服务。浏览器通过实际渲染字体检查验证 Fusion Pixel 字形。
+
+实时预览字体入口统一由 `usePixelFont` 管理：风格选择页 `PixelTemplatePreview`、样例预览与生成后的 `PixelWorldPage` 均加载实际姓名及标题字形，名称变化会替换对应子集，卸载时清理样式。`samplePreview` 不再禁用字体；离线导出仍只使用内嵌字体，不发起运行时字体请求。

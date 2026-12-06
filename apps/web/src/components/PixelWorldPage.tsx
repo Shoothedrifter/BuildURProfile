@@ -1,3 +1,4 @@
+import {usePixelFont} from "../lib/usePixelFont";
 import {PixelSkillToolbox} from "./PixelSkillToolbox";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { DesignConfigV4, ResumeDisplayItem } from "../../../../packages/contracts/src/config";
@@ -5,7 +6,7 @@ import {
   dateField, pixelAddressFromLocation, pixelAddressHref, pixelWorldPresentation,
   type PixelAddress, type PixelAddressMode, type PixelChapter,
 } from "../lib/pixelWorldPresentation";
-import { pixelFontChapterLabels, pixelFontHeadingText, pixelFontHeadingCss } from "../lib/pixelFontLabels.mjs";
+import { pixelFontChapterLabels, pixelFontHeadingText } from "../lib/pixelFontLabels.mjs";
 import { usePixelCountUp, usePixelMagnet, usePixelMotionPreference, usePixelRipple } from "../lib/usePixelMotion";
 import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./PixelWorldProjects";
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
@@ -121,14 +122,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     section?.scrollIntoView?.({ block: "start", behavior: "instant" });
   }, []);
 
-  useEffect(() => {
-    if (mode === "export" || !loadFont) return;
-    // 预览与分享模式按需加载像素字体子集；离线导出由导出器内嵌 data URI。
-    const style = document.createElement("style");
-    style.textContent = pixelFontHeadingCss(fontText);
-    document.head.appendChild(style);
-    return () => { style.remove(); };
-  }, [mode, fontText, loadFont]);
+  usePixelFont(fontText, mode !== "export" && loadFont);
 
   useEffect(() => {
     if (mode === "preview") return;
