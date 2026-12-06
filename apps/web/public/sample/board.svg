@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>组件与设计规范示意</title>
+  <rect width="1200" height="800" fill="#eef6f2"/>
+  <rect x="60" y="52" width="132" height="10" rx="5" fill="#262626"/>
+  <rect x="60" y="76" width="280" height="26" rx="13" fill="#262626" opacity=".14"/>
+  <g>
+    <circle cx="114" cy="160" r="34" fill="#262626"/><circle cx="114" cy="256" r="34" fill="#b74918"/><circle cx="114" cy="352" r="34" fill="#f29a6b"/>
+    <circle cx="114" cy="448" r="34" fill="#7cc4ad"/><circle cx="114" cy="544" r="34" fill="#8e86e8"/><circle cx="114" cy="640" r="34" fill="#eadbcf"/>
+  </g>
+  <g font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="20" font-weight="600">
+    <rect x="200" y="128" width="200" height="64" rx="12" fill="#262626"/>
+    <text x="300" y="168" text-anchor="middle" fill="#fffdfa">Primary</text>
+    <rect x="200" y="212" width="200" height="64" rx="12" fill="#fffdfa" stroke="#262626" stroke-width="3"/>
+    <text x="300" y="252" text-anchor="middle" fill="#262626">Secondary</text>
+    <rect x="200" y="296" width="200" height="64" rx="12" fill="#d9e6e0"/>
+    <text x="300" y="336" text-anchor="middle" fill="#706157">Disabled</text>
+    <rect x="200" y="410" width="620" height="96" rx="16" fill="#fffdfa" stroke="#262626" stroke-width="3"/>
+    <rect x="232" y="440" width="160" height="12" rx="6" fill="#262626" opacity=".16"/>
+    <rect x="232" y="466" width="260" height="14" rx="7" fill="#262626" opacity=".36"/>
+    <rect x="232" y="562" width="120" height="64" rx="32" fill="#7cc4ad"/>
+    <circle cx="320" cy="594" r="24" fill="#fffdfa"/>
+    <rect x="380" y="562" width="120" height="64" rx="32" fill="#d9e6e0"/>
+    <circle cx="404" cy="594" r="24" fill="#fffdfa"/>
+    <rect x="540" y="578" width="180" height="14" rx="7" fill="#262626" opacity=".36"/>
+    <rect x="540" y="606" width="120" height="12" rx="6" fill="#262626" opacity=".16"/>
+  </g>
+  <g fill="#fffdfa" stroke="#cfe3da" stroke-width="2">
+    <rect x="860" y="128" width="280" height="330" rx="22"/>
+    <rect x="860" y="486" width="280" height="220" rx="22"/>
+  </g>
+  <rect x="886" y="154" width="228" height="150" rx="14" fill="#dcefe7"/>
+  <rect x="886" y="326" width="180" height="16" rx="8" fill="#262626" opacity=".7"/>
+  <rect x="886" y="356" width="228" height="11" rx="6" fill="#262626" opacity=".18"/>
+  <rect x="886" y="378" width="200" height="11" rx="6" fill="#262626" opacity=".18"/>
+  <rect x="886" y="414" width="104" height="24" rx="12" fill="#262626"/>
+  <rect x="886" y="512" width="228" height="110" rx="14" fill="#ffe3d1"/>
+  <rect x="886" y="640" width="150" height="14" rx="7" fill="#262626" opacity=".36"/>
+  <rect x="1046" y="640" width="68" height="24" rx="12" fill="#fff4ea" stroke="#f29a6b" stroke-width="2"/>
+</svg>

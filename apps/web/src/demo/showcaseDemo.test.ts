@@ -1,0 +1,51 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { RESUME_KINDS } from "../../../../packages/contracts/src/resume-v2.mjs";
+import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "./showcaseDemo";
+
+describe("sample showcase", () => {
+  // 样例是虚构人物林予安的完整简历：三个模板共用同一份内容，模块齐全才能看出各模板的版式差异
+  it("builds the fictional 林予安 portfolio with every resume module for each template", () => {
+    for (const { id } of demoTemplates) {
+      const config = createDemoShowcaseConfig(id);
+      expect(config.templateId).toBe(id);
+      expect(config.content.profile.name).toBe("林予安");
+      expect(config.content.resume.sections.map(section => section.kind)).toEqual([...RESUME_KINDS]);
+      expect(config.content.projects.map(project => project.title)).toEqual(["城市通勤服务", "无障碍阅读组件库"]);
+    }
+  });
+
+  // 条目配图走仓库内置的静态插图，解析器指到的文件必须真实存在
+  it("illustrates the entries with bundled sample images", () => {
+    // 仓库根的判断与服务端导出模块一致：从仓库根或 apps/web 运行都能定位到静态资源目录
+    const repoRoot = existsSync(join(process.cwd(), "packages/contracts/package.json")) ? process.cwd() : resolve(process.cwd(), "../..");
+    const publicDir = join(repoRoot, "apps/web/public");
+    const ids = new Set<string>();
+    for (const { id } of demoTemplates) {
+      for (const section of createDemoShowcaseConfig(id).content.resume.sections)
+        for (const item of section.items) for (const image of item.supplement.images) ids.add(image.imageId);
+    }
+    expect(ids.size).toBeGreaterThan(0);
+    for (const id of ids) {
+      const src = resolveSampleImage(id);
+      expect(src).toMatch(/^\/sample\/[a-z-]+\.svg$/);
+      expect(existsSync(join(publicDir, src)), src).toBe(true);
+    }
+    // 非样例图片沿用真实作品的会话资产地址
+    expect(resolveSampleImage("user-upload")).toBe("/api/showcase-media/user-upload");
+  });
+
+  // 像素模板的技能工具箱一条技能占一个格子：只有一格时没有可切换的内容，每格都要带说明与材料
+  it("fills the skill toolbox with several named skills", () => {
+    const skills = createDemoShowcaseConfig("pixel-world-v1").content.resume.sections.find(section => section.kind === "skills");
+    expect(skills?.items.length).toBeGreaterThanOrEqual(4);
+    const titles = skills?.items.map(item => item.title) ?? [];
+    expect(new Set(titles).size).toBe(titles.length);
+    for (const item of skills?.items ?? []) {
+      expect(item.title).not.toBe("");
+      expect(item.details).not.toBe("");
+      expect(item.facts.length).toBeGreaterThan(0);
+    }
+  });
+});

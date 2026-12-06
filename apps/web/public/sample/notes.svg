@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>工作坊便签墙示意</title>
+  <rect width="1200" height="800" fill="#fff1ec"/>
+  <rect x="60" y="52" width="132" height="10" rx="5" fill="#262626"/>
+  <rect x="60" y="76" width="244" height="26" rx="13" fill="#262626" opacity=".14"/>
+  <g fill="#262626" opacity=".36">
+    <rect x="100" y="128" width="96" height="12" rx="6"/><rect x="380" y="128" width="96" height="12" rx="6"/><rect x="660" y="128" width="96" height="12" rx="6"/><rect x="940" y="128" width="96" height="12" rx="6"/>
+  </g>
+  <g stroke="#262626" stroke-opacity=".08" stroke-width="2">
+    <line x1="90" y1="152" x2="1110" y2="152"/><line x1="370" y1="120" x2="370" y2="740"/><line x1="650" y1="120" x2="650" y2="740"/><line x1="930" y1="120" x2="930" y2="740"/>
+  </g>
+  <g stroke="#e6c9bd" stroke-width="1">
+    <g transform="rotate(-2 190 270)"><rect x="100" y="176" width="180" height="188" rx="8" fill="#ffe58a"/><rect x="124" y="204" width="132" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="124" y="232" width="110" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="124" y="254" width="120" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="124" y="276" width="84" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(1.5 470 270)"><rect x="380" y="176" width="180" height="188" rx="8" fill="#c9f0df"/><rect x="404" y="204" width="120" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="404" y="232" width="128" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="404" y="254" width="96" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(-1 750 270)"><rect x="660" y="176" width="180" height="188" rx="8" fill="#cfc7ff"/><rect x="684" y="204" width="104" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="684" y="232" width="128" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="684" y="254" width="120" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="684" y="276" width="100" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(2 1030 270)"><rect x="940" y="176" width="180" height="188" rx="8" fill="#ffd0b8"/><rect x="964" y="204" width="128" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="964" y="232" width="92" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="964" y="254" width="120" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(1 190 540)"><rect x="100" y="446" width="180" height="188" rx="8" fill="#ffd0b8"/><rect x="124" y="474" width="116" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="124" y="502" width="124" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="124" y="524" width="96" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(-1.5 470 540)"><rect x="380" y="446" width="180" height="188" rx="8" fill="#ffe58a"/><rect x="404" y="474" width="100" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="404" y="502" width="128" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="404" y="524" width="108" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="404" y="546" width="80" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(2 750 540)"><rect x="660" y="446" width="180" height="188" rx="8" fill="#c9f0df"/><rect x="684" y="474" width="124" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="684" y="502" width="96" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="684" y="524" width="120" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+    <g transform="rotate(-2 1030 540)"><rect x="940" y="446" width="180" height="188" rx="8" fill="#cfc7ff"/><rect x="964" y="474" width="108" height="12" rx="6" fill="#262626" opacity=".4"/><rect x="964" y="502" width="120" height="10" rx="5" fill="#262626" opacity=".2"/><rect x="964" y="524" width="88" height="10" rx="5" fill="#262626" opacity=".2"/></g>
+  </g>
+  <rect x="100" y="690" width="1000" height="2" fill="#e6bfae"/>
+  <g fill="#b74918"><circle cx="160" cy="691" r="10"/><circle cx="460" cy="691" r="10"/><circle cx="760" cy="691" r="10"/><circle cx="1020" cy="691" r="10"/></g>
+</svg>

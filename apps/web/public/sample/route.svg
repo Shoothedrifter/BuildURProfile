@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>路线比较交互原型示意</title>
+  <rect width="1200" height="800" fill="#fff4ea"/>
+  <rect x="60" y="52" width="132" height="10" rx="5" fill="#262626"/>
+  <rect x="60" y="76" width="372" height="26" rx="13" fill="#262626" opacity=".14"/>
+  <g>
+    <rect x="60" y="136" width="516" height="604" rx="28" fill="#fffdfa" stroke="#eadbcf" stroke-width="2"/>
+    <rect x="100" y="172" width="124" height="36" rx="18" fill="#ffe3d1"/>
+    <text x="162" y="197" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="20" font-weight="600" fill="#b74918">路线 A</text>
+    <text x="100" y="270" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="52" font-weight="700" fill="#262626">28 min</text>
+    <text x="330" y="270" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="20" font-weight="500" fill="#706157">1 次换乘</text>
+    <polyline points="124,616 232,504 334,566 476,348" fill="none" stroke="#f29a6b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="124" cy="616" r="20" fill="#fffdfa" stroke="#e8743b" stroke-width="8"/>
+    <circle cx="232" cy="504" r="14" fill="#fffdfa" stroke="#e8743b" stroke-width="8"/>
+    <circle cx="334" cy="566" r="14" fill="#fffdfa" stroke="#e8743b" stroke-width="8"/>
+    <circle cx="476" cy="348" r="22" fill="#262626"/>
+    <rect x="100" y="672" width="300" height="12" rx="6" fill="#262626" opacity=".14"/>
+    <rect x="100" y="696" width="200" height="12" rx="6" fill="#262626" opacity=".1"/>
+  </g>
+  <g>
+    <rect x="624" y="136" width="516" height="604" rx="28" fill="#fffdfa" stroke="#eadbcf" stroke-width="2"/>
+    <rect x="664" y="172" width="124" height="36" rx="18" fill="#e6e2ff"/>
+    <text x="726" y="197" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="20" font-weight="600" fill="#5a50c8">路线 B</text>
+    <text x="664" y="270" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="52" font-weight="700" fill="#262626">42 min</text>
+    <text x="894" y="270" font-family="-apple-system, 'PingFang SC', 'Segoe UI', sans-serif" font-size="20" font-weight="500" fill="#706157">直达</text>
+    <polyline points="688,616 820,520 930,470 1080,360" fill="none" stroke="#8e86e8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="688" cy="616" r="20" fill="#fffdfa" stroke="#6f66d6" stroke-width="8"/>
+    <circle cx="820" cy="520" r="14" fill="#fffdfa" stroke="#6f66d6" stroke-width="8"/>
+    <circle cx="930" cy="470" r="14" fill="#fffdfa" stroke="#6f66d6" stroke-width="8"/>
+    <circle cx="1080" cy="360" r="22" fill="#262626"/>
+    <rect x="664" y="672" width="300" height="12" rx="6" fill="#262626" opacity=".14"/>
+    <rect x="664" y="696" width="200" height="12" rx="6" fill="#262626" opacity=".1"/>
+  </g>
+</svg>

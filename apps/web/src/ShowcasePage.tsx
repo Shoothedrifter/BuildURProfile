@@ -2,7 +2,7 @@ import { ResumeDisplay, ResumeSupplement, type ResumeImageResolver } from './com
 import { resumeV1View, resumeDisplayContent } from '../../../packages/contracts/src/resume-v2.mjs';
 import { Fragment, useEffect, useState } from "react";
 import type { MouseEvent } from "react";
-import type { DesignConfig, DesignConfigV4, ResumeEntry, SkinId, StructuredResumeV1 } from "../../../packages/contracts/src/config";
+import type { DesignConfig, DesignConfigV4, ResumeEntry, StructuredResumeV1 } from "../../../packages/contracts/src/config";
 import { CyberCreatorPage } from "./components/CyberCreatorPage";
 import { PixelWorldPage } from "./components/PixelWorldPage";
 import { WarmMacaronPage } from "./components/WarmMacaronPage";
@@ -10,12 +10,6 @@ import { Marquee } from "./components/Marquee";
 import { StackedCards } from "./components/StackedCards";
 import { shouldAnimateMarquee } from "./lib/presentation";
 import { resumeEntryPresentation } from "./lib/resumePresentation";
-
-const skinOptions: { id: SkinId; label: string; short: string }[] = [
-  { id: "dark-tech", label: "赛博科技", short: "01" },
-  { id: "light-minimal", label: "Light minimal", short: "02" },
-  { id: "high-saturation", label: "High saturation", short: "03" }
-];
 
 const sectionIds = new Set(["top", "about", "work", "contact", "self-evaluation", "awards", "other"]);
 
@@ -48,7 +42,7 @@ function AdditionalModule({ title, entries, id }: { title: string; entries: read
   </section>;
 }
 
-export function ShowcasePage({ config, allowSkinSwitch = false, preserveShareHash = false, touchDowngraded = false, staticDecorations = false, resolveResumeImage = id => `/api/showcase-media/${encodeURIComponent(id)}`, defaultPortraitUrl, samplePreview = false }: { config: DesignConfig; allowSkinSwitch?: boolean; preserveShareHash?: boolean; touchDowngraded?: boolean; staticDecorations?: boolean; resolveResumeImage?: ResumeImageResolver; defaultPortraitUrl?: string; samplePreview?: boolean }) {
+export function ShowcasePage({ config, preserveShareHash = false, touchDowngraded = false, staticDecorations = false, resolveResumeImage = id => `/api/showcase-media/${encodeURIComponent(id)}`, defaultPortraitUrl, samplePreview = false }: { config: DesignConfig; preserveShareHash?: boolean; touchDowngraded?: boolean; staticDecorations?: boolean; resolveResumeImage?: ResumeImageResolver; defaultPortraitUrl?: string; samplePreview?: boolean }) {
   if ((config as DesignConfigV4).templateId === "pixel-world-v1" && config.content.resume?.version === "resume-v3") {
     return <PixelWorldPage config={config as DesignConfigV4} preserveShareHash={preserveShareHash}
       staticDecorations={staticDecorations} resolveResumeImage={resolveResumeImage} defaultPortraitUrl={defaultPortraitUrl} gazeDisabled={touchDowngraded} />;
@@ -59,11 +53,10 @@ export function ShowcasePage({ config, allowSkinSwitch = false, preserveShareHas
   if ((config as DesignConfigV4).templateId === "warm-macaron-v1" && config.content.resume?.version === "resume-v3") {
     return <WarmMacaronPage config={config as DesignConfigV4} preserveShareHash={preserveShareHash} staticDecorations={staticDecorations} resolveResumeImage={resolveResumeImage} defaultPhotoUrl={defaultPortraitUrl} samplePreview={samplePreview} />;
   }
-  return <LegacyShowcasePage config={config} allowSkinSwitch={allowSkinSwitch} preserveShareHash={preserveShareHash} touchDowngraded={touchDowngraded} resolveResumeImage={resolveResumeImage} previewHeadline={samplePreview ? config.content.profile.intro : undefined} />;
+  return <LegacyShowcasePage config={config} preserveShareHash={preserveShareHash} touchDowngraded={touchDowngraded} resolveResumeImage={resolveResumeImage} previewHeadline={samplePreview ? config.content.profile.intro : undefined} />;
 }
 
-function LegacyShowcasePage({ config, allowSkinSwitch = false, preserveShareHash = false, touchDowngraded = false, resolveResumeImage = id => `/api/showcase-media/${encodeURIComponent(id)}`, previewHeadline }: { config: DesignConfig; allowSkinSwitch?: boolean; preserveShareHash?: boolean; touchDowngraded?: boolean; resolveResumeImage?: ResumeImageResolver; previewHeadline?: string }) {
-  const [skin, setSkin] = useState<SkinId>(config.skin);
+function LegacyShowcasePage({ config, preserveShareHash = false, touchDowngraded = false, resolveResumeImage = id => `/api/showcase-media/${encodeURIComponent(id)}`, previewHeadline }: { config: DesignConfig; preserveShareHash?: boolean; touchDowngraded?: boolean; resolveResumeImage?: ResumeImageResolver; previewHeadline?: string }) {
   const [touchDetected, setTouchDetected] = useState(touchInput);
   const touchMode = touchDowngraded || touchDetected;
   const enriched = config.content.resume?.version === "resume-v2" || config.content.resume?.version === "resume-v3" ? config.content.resume : undefined;
@@ -104,11 +97,10 @@ function LegacyShowcasePage({ config, allowSkinSwitch = false, preserveShareHash
   const nameParts = profile.name.trim().split(/\s+/);
   const firstName = nameParts[0] ?? "";
   const restOfName = nameParts.slice(1).join(" ");
-  const isCyber = skin === "dark-tech";
+  const isCyber = config.skin === "dark-tech";
   const artwork = config.heroArtwork && /^(?:\/api\/hero-assets\/[0-9a-f-]{36}|data:image\/(?:png|jpeg|webp|gif);base64,)/i.test(config.heroArtwork.assetUrl)
     ? config.heroArtwork : undefined;
 
-  useEffect(() => setSkin(config.skin), [config.skin]);
   useEffect(() => {
     const onTouch = () => setTouchDetected(true);
     window.addEventListener("touchstart", onTouch, { passive: true, once: true });
@@ -131,7 +123,7 @@ function LegacyShowcasePage({ config, allowSkinSwitch = false, preserveShareHash
   </section>;
 
   return (
-    <div className="showcase-page" data-testid="showcase-page" data-skin={skin} data-palette={config.styleVector.PChoice} onClickCapture={preserveShareHash ? handleSectionClick : undefined}>
+    <div className="showcase-page" data-testid="showcase-page" data-skin={config.skin} data-palette={config.styleVector.PChoice} onClickCapture={preserveShareHash ? handleSectionClick : undefined}>
       <header className="site-header page-container">
         <a className="brand" href="#top" aria-label="BuildURProfile home"><span className="brand-symbol">b<span>u</span>.</span><span className="brand-word">BUILD YOUR<br />PROFILE</span></a>
         <nav className="main-nav" aria-label="Main navigation">{hasAbout && <a href="#about">Skills</a>}{visibleProjects.length > 0 && <a href="#work">Projects</a>}{hasContact && <a href="#contact">Contact</a>}</nav>
@@ -221,8 +213,6 @@ function LegacyShowcasePage({ config, allowSkinSwitch = false, preserveShareHash
       </main>
 
       <footer className="site-footer page-container"><span>{profile.name}</span><span>BUILD YOUR PROFILE</span><a href="#top">BACK TO TOP ↑</a></footer>
-
-      {allowSkinSwitch && <aside className="skin-panel" aria-label="Preview skin selector"><div className="skin-panel-heading"><span className="skin-panel-dot" /> LIVE PREVIEW <span className="skin-panel-counter">3 SKINS</span></div><div className="skin-choices">{skinOptions.map((option) => <button key={option.id} type="button" aria-label={option.label} aria-pressed={skin === option.id} className={skin === option.id ? "skin-choice is-active" : "skin-choice"} onClick={() => setSkin(option.id)}><span className={`skin-swatch skin-swatch--${option.id}`} /><span>{option.label}</span><small>{option.short}</small></button>)}</div><p>Config-driven showcase demo</p></aside>}
     </div>
   );
 }

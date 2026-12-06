@@ -520,15 +520,27 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /荣誉奖项/ }));
     expect(screen.getByRole("textbox", { name: /荣誉奖项 2/ })).toHaveValue("运营技术专栏");
   });
-  it("starts on the scrolling launch page and keeps real samples and projects available", async () => {
+  it("starts on the scrolling launch page and keeps the sample portfolio and projects available", async () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: /你的经历.*值得被看见/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "开始制作 →" })).toHaveAttribute("href", "/upload");
-    fireEvent.click(screen.getByRole("button", { name: /查看完整作品集样例/ }));
-    expect(await screen.findByRole("heading", { name: /Alex Morgan/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /返回生成器/ }));
-    fireEvent.click(screen.getByRole("button", { name: "我的项目，共 0 个" }));
-    expect(screen.getByRole("dialog", { name: "我的项目" })).toBeInTheDocument();
+    try {
+      // 完整样例是林予安的三模板作品集：首页对比场景选中的模板决定打开哪一版
+      fireEvent.click(screen.getByRole("button", { name: "赛博科技" }));
+      fireEvent.click(screen.getByRole("button", { name: /查看完整作品集样例/ }));
+      expect(await screen.findByTestId("cyber-creator-page")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "你好，我是予安" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "暖调马卡龙" }));
+      expect(await screen.findByTestId("warm-macaron-page")).toBeInTheDocument();
+      // 返回落在首页的样例幕，而不是长卷顶部
+      fireEvent.click(screen.getByRole("button", { name: /返回生成器/ }));
+      expect(window.location.hash).toBe("#design");
+      expect(await screen.findByRole("heading", { name: /同一份经历.*你的表达/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "我的项目，共 0 个" }));
+      expect(screen.getByRole("dialog", { name: "我的项目" })).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it.each([
@@ -1105,19 +1117,6 @@ describe("showcase builder", () => {
       expect.objectContaining({ content: expect.objectContaining({
         profile: expect.objectContaining({ name: "支付前改名" })
       }) }), expect.any(Number)));
-  });
-
-  it("switches CSS-variable skins in the mock showcase", async () => {
-    render(<ShowcasePage config={rawConfig as DesignConfig} allowSkinSwitch />);
-    const page = screen.getByTestId("showcase-page");
-    expect(page).toHaveAttribute("data-skin", "dark-tech");
-    expect(screen.getByRole("heading", { name: /Alex Morgan/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /light minimal/i }));
-    await waitFor(() => expect(page).toHaveAttribute("data-skin", "light-minimal"));
-    fireEvent.click(screen.getByRole("button", { name: /high saturation/i }));
-    expect(page).toHaveAttribute("data-skin", "high-saturation");
-    fireEvent.click(screen.getByRole("button", { name: "赛博科技" }));
-    expect(page).toHaveAttribute("data-skin", "dark-tech");
   });
 
   it("shows campus activities under their own heading in the showcase", () => {

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
-import rawConfig from "../demo/config.json";
+import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "../demo/showcaseDemo";
 import type { DraftField, ResumeDraft } from "../lib/resume";
 import type { Offer, OwnedProject } from "../lib/paymentApi";
 import type { HeroArtwork } from "../lib/generationApi";
@@ -262,6 +262,9 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const [resultTab, setResultTab] = useState<ResultTab>("content");
   const [zoom, setZoom] = useState(100);
   const [previewError, setPreviewError] = useState("");
+  // 完整样例按首页对比场景选中的模板打开；默认与首页一致（暖调马卡龙）
+  const [sampleTemplate, setSampleTemplate] = useState<TemplateId>("warm-macaron-v1");
+  const sampleConfig = useMemo(() => createDemoShowcaseConfig(sampleTemplate), [sampleTemplate]);
   const deliveryHeading = useRef<HTMLHeadingElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
   const focusPublish = useRef(false);
@@ -301,14 +304,14 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     props.onPhaseChange(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
-  const goLanding = (section?: "about" | "process" | "upload") => {
+  const goLanding = (section?: "about" | "process" | "design" | "upload") => {
     // 上传已是独立步骤页，不再回到首页锚点
     if (section === "upload") {
       window.location.assign("/upload");
       return;
     }
-    // 独立流程区已并入四步区，制作流程入口落到 #check
-    const id = section === "about" ? "features" : section === "process" ? "check" : undefined;
+    // 独立流程区已并入四步区，制作流程入口落到 #check；样例页返回时落回样例幕
+    const id = section === "about" ? "features" : section === "process" ? "check" : section === "design" ? "design" : undefined;
     const url = id ? `/#${id}` : "/";
     if (window.location.pathname !== "/") {
       window.location.assign(url);
@@ -357,11 +360,17 @@ export function BuilderExperience(props: BuilderExperienceProps) {
 
   if (phase === "mock") {
     return <div className="proof-demo-page">
+      {/* 工具条的按钮沿用首页的描边样式：三个模板与首页对比场景是同一组 */}
       <div className="proof-demo-toolbar">
-        <ProofButton onClick={() => go("landing")}>← 返回生成器</ProofButton>
-        <span>作品集样例 / LIVE PREVIEW</span>
+        <button type="button" className="journey-button" onClick={() => goLanding("design")}>← 返回生成器</button>
+        <span className="proof-demo-title">作品集样例 · 林予安（虚构示例）</span>
+        <div className="journey-template-options" role="group" aria-label="样例模板">
+          {demoTemplates.map(option => <button type="button" key={option.id} className="journey-button"
+            aria-pressed={option.id === sampleTemplate}
+            onClick={() => { setSampleTemplate(option.id); window.scrollTo({ top: 0, behavior: "instant" }); }}>{option.name}</button>)}
+        </div>
       </div>
-      <ShowcasePage config={rawConfig as DesignConfig} allowSkinSwitch />
+      <ShowcasePage config={sampleConfig} resolveResumeImage={resolveSampleImage} />
     </div>;
   }
 
@@ -369,7 +378,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     return <div className="launch-shell">
       <LaunchPage projectCount={projects.length} offer={offer}
         onProjects={() => setProjectsOpen(true)}
-        onSample={() => go("mock")}
+        onSample={(templateId) => { setSampleTemplate(templateId); go("mock"); }}
         onLegacyParse={() => go("upload")} />
       <ProjectsDialog open={projectsOpen} projects={projects} onClose={() => setProjectsOpen(false)}
         onSelect={props.onResumeProject} onDelete={props.onDeleteProject} />

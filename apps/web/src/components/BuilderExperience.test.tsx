@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignConfig, DesignConfigV4, JobRole, TemplateId } from "../../../../packages/contracts/src/config";
 import type { ResumeDraft } from "../lib/resume";
 import type { OwnedProject } from "../lib/paymentApi";
@@ -87,10 +87,69 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     onRestartQuiz: vi.fn(),
     ...overrides
   };
-  render(<BuilderExperience {...props} />);
+  const view = render(<BuilderExperience {...props} />);
   const generate = () => screen.getByRole("button", { name: /生成我的 Showcase/ });
-  return { props, generate };
+  // 阶段由父组件通过 props 切换：模拟父组件响应 onPhaseChange 后的重渲染
+  const rerender = (next: Partial<typeof props>) => view.rerender(<BuilderExperience {...props} {...next} />);
+  return { props, generate, rerender };
 }
+
+describe("BuilderExperience sample page", () => {
+  // 打开样例、切换模板和返回首页都会滚动；jsdom 没有实现 scrollTo，桩掉以免打印未实现提示
+  beforeEach(() => vi.stubGlobal("scrollTo", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  // 「查看完整作品集样例」不再是旧皮肤的英文样例：同一份林予安内容，按首页选中的模板打开
+  it("opens the fictional portfolio on the template picked in the homepage comparison", () => {
+    const { props, rerender } = renderStyleStep({ phase: "landing" });
+    fireEvent.click(screen.getByRole("button", { name: "赛博科技" }));
+    fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
+    expect(props.onPhaseChange).toHaveBeenCalledWith("mock");
+    rerender({ phase: "mock" });
+    expect(screen.getByTestId("cyber-creator-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "你好，我是予安" })).toBeInTheDocument();
+  });
+
+  it("switches the sample between the three templates", () => {
+    renderStyleStep({ phase: "mock" });
+    const templates = within(screen.getByRole("group", { name: "样例模板" }));
+    expect(templates.getByRole("button", { name: "暖调马卡龙" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("warm-macaron-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "林予安" })).toBeInTheDocument();
+
+    fireEvent.click(templates.getByRole("button", { name: "赛博科技" }));
+    expect(screen.getByTestId("cyber-creator-page")).toBeInTheDocument();
+    expect(screen.queryByTestId("warm-macaron-page")).not.toBeInTheDocument();
+    // 样例配图来自仓库内置的插图
+    expect(document.querySelector('img[src="/sample/route.svg"]')).toBeInTheDocument();
+
+    fireEvent.click(templates.getByRole("button", { name: "像素世界风" }));
+    expect(screen.getByTestId("pixel-world-page")).toBeInTheDocument();
+    expect(screen.queryByTestId("cyber-creator-page")).not.toBeInTheDocument();
+  });
+
+  // 从样例幕点进来，返回时落回样例幕，而不是长卷顶部
+  it("returns to the homepage sample scene", async () => {
+    const { props } = renderStyleStep({ phase: "mock" });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /返回生成器/ }));
+      expect(props.onPhaseChange).toHaveBeenCalledWith("landing");
+      expect(window.location.hash).toBe("#design");
+      // 落点滚动推迟到下一帧：等它执行完再恢复桩
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // 旧样例的皮肤切换面板随旧样例一起下线
+  it("drops the legacy skin switch panel", () => {
+    renderStyleStep({ phase: "mock" });
+    expect(screen.queryByText(/LIVE PREVIEW|Config-driven showcase demo/)).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Preview skin selector" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Alex Morgan/i })).toBeNull();
+  });
+});
 
 describe("BuilderExperience photo gating", () => {
   it("opens the macaron direct photo picker without the vendor gate and keeps generate enabled", () => {

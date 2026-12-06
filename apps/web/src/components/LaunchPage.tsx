@@ -13,7 +13,8 @@ type LaunchPageProps = {
   projectCount: number;
   offer?: Offer | null;
   onProjects: () => void;
-  onSample: () => void;
+  // 带上对比场景当前选中的模板：完整样例按同一模板打开
+  onSample: (templateId: TemplateId) => void;
   onLegacyParse: () => void;
 };
 
@@ -164,7 +165,7 @@ function PortfolioSheet({ template }: { template?: (typeof demoTemplates)[number
   </div>;
 }
 
-function ComparisonScene({ onSample }: { onSample: () => void }) {
+function ComparisonScene({ onSample }: { onSample: (templateId: TemplateId) => void }) {
   // 首页对比场景默认选中暖调马卡龙，与 demo 默认草稿同步。
   const [templateId, setTemplateId] = useState<TemplateId>("warm-macaron-v1");
   const [reveal, setReveal] = useState(65);
@@ -198,7 +199,7 @@ function ComparisonScene({ onSample }: { onSample: () => void }) {
     </div>
     <p className="journey-comparison-caption">切换风格，内容保留。<br />拖动滑杆，比较前后效果。</p>
     <div className="journey-comparison-actions">
-      <button type="button" className="journey-link" onClick={onSample}>查看完整作品集样例</button>
+      <button type="button" className="journey-link" onClick={() => onSample(templateId)}>查看完整作品集样例</button>
     </div>
     </div>
     <ExploreNext target="check" />

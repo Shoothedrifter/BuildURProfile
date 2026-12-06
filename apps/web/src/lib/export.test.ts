@@ -48,7 +48,9 @@ it("embeds the cyber drum stylesheet with its 3D geometry in offline HTML", asyn
     ? { ...section, items: [...section.items, { ...section.items[0], itemId: "skill-2", title: "前端开发" }] }
     : section);
   const config = { ...base, content: { ...base.content, resume: { ...base.content.resume, sections } } };
-  const page = new JSDOM(buildStaticHtml(config), { runScripts: "dangerously", pretendToBeVisual: true });
+  // 样例条目带配图：导出时图片字节由媒体读取器提供
+  const mediaReader = () => ({ mime: "image/png", bytes: Buffer.from([1, 2, 3]) });
+  const page = new JSDOM(buildStaticHtml(config, undefined, undefined, mediaReader), { runScripts: "dangerously", pretendToBeVisual: true });
   try {
     await new Promise(resolve => setTimeout(resolve, 150));
     const style = (selector: string) => page.window.getComputedStyle(page.window.document.querySelector(selector)!);
@@ -65,7 +67,8 @@ it("embeds the cyber drum stylesheet with its 3D geometry in offline HTML", asyn
 it("embeds the shared macaron stylesheet so offline layout matches live preview", async () => {
   const { buildStaticHtml } = await import("../server/export.mjs");
   const { createDemoShowcaseConfig } = await import("../demo/showcaseDemo");
-  const html = buildStaticHtml(createDemoShowcaseConfig("warm-macaron-v1"));
+  const mediaReader = () => ({ mime: "image/png", bytes: Buffer.from([1, 2, 3]) });
+  const html = buildStaticHtml(createDemoShowcaseConfig("warm-macaron-v1"), undefined, undefined, mediaReader);
   const page = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true });
   try {
     await new Promise(resolve => setTimeout(resolve, 150));

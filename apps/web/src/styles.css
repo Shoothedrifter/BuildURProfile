@@ -690,7 +690,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-project-delete-confirm p[role="alert"] { margin-top: 10px; color: #a33524; }
 .proof-share-unavailable { background: var(--proof-bg); font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .proof-demo-page { min-height: 100vh; background: var(--proof-bg, #fff5ef); padding: 16px; }
-.proof-demo-toolbar { width: min(100%, 1600px); margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; color: #66615d; font: 700 11px/1.5 ui-monospace, monospace; letter-spacing: .12em; }
+/* 样例页工具条：返回、标题与模板切换一行排开，窄屏自动折行；按钮沿用首页的描边样式，变量取 .journey-home 的同名令牌 */
+.proof-demo-toolbar { --journey-ink: #262626; --journey-peach: #ffbe98; --journey-soft: #ffe3d1; width: min(100%, 1600px); margin: 0 auto 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; color: #66615d; }
+.proof-demo-title { font-size: 13px; font-weight: 600; }
 
 /* 上传页两栏在 860px 以下折成单栏：主列在前、规则卡在后（比例 1.6fr/.9fr 在此宽度下右栏过窄） */
 @media (max-width: 860px) {
@@ -1183,21 +1185,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .site-footer { border-top: 1px solid var(--line); min-height: 100px; color: var(--muted); }
 .site-footer a:hover { color: var(--accent); }
 
-.skin-panel { position: fixed; right: 28px; bottom: 26px; z-index: 20; width: 290px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: 0 18px 60px #0005; backdrop-filter: blur(22px); }
-.skin-panel-heading { display: flex; align-items: center; gap: 7px; color: var(--accent); font: 700 10px var(--font-mono, ui-monospace, monospace); letter-spacing: .08em; margin-bottom: 13px; }
-.skin-panel-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; }
-.skin-panel-counter { margin-left: auto; color: var(--muted); font-weight: 400; }
-.skin-choices { display: grid; gap: 5px; }
-.skin-choice { border: 1px solid transparent; background: transparent; display: flex; align-items: center; gap: 11px; color: var(--muted); padding: 8px 9px; border-radius: 7px; cursor: pointer; text-align: left; font-size: 12px; }
-.skin-choice:hover, .skin-choice.is-active { color: var(--text); background: var(--surface-raised); border-color: var(--line); }
-.skin-choice small { margin-left: auto; font: 10px var(--font-mono, ui-monospace, monospace); }
-.skin-swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #ffffff50; }
-.skin-swatch--dark-tech { background: linear-gradient(135deg, #0c0b10 50%, #bc81ee 50%); }
-
-.skin-swatch--light-minimal { background: linear-gradient(135deg, #f8f8f5 50%, #2457ff 50%); }
-.skin-swatch--high-saturation { background: linear-gradient(135deg, #171024 50%, #ff5c35 50%); }
-.skin-panel > p { font: 10px var(--font-mono, ui-monospace, monospace); color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; margin: 12px 0 0; }
-
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .marquee-track { animation: none !important; transform: none !important; }
@@ -1489,7 +1476,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .contact-section h2 { font-size: clamp(56px, 13vw, 86px); margin-bottom: 45px; }
   .contact-link { font-size: 17px; }
   .site-footer { padding-block: 25px; min-height: 0; flex-wrap: wrap; gap: 12px 20px; }
-  .skin-panel { position: static; width: calc(100% - 32px); margin: 12px auto 28px; }
   .back-to-builder { position: static; display: block; width: max-content; max-width: calc(100% - 32px); margin: 12px 16px; }
   .builder-header, .builder-footer { padding-inline: 20px; }
   .builder-main { width: calc(100% - 40px); }

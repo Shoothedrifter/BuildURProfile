@@ -42,8 +42,12 @@ describe("LaunchPage", () => {
     expect(screen.queryByText(/将 PDF 拖到这里/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "上传并解析简历" })).not.toBeInTheDocument();
 
+    // 完整样例按对比场景当前选中的模板打开：默认暖调马卡龙，切换后随之变化
     fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
-    expect(actions.onSample).toHaveBeenCalledOnce();
+    expect(actions.onSample).toHaveBeenCalledWith("warm-macaron-v1");
+    fireEvent.click(screen.getByRole("button", { name: "像素世界风" }));
+    fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
+    expect(actions.onSample).toHaveBeenLastCalledWith("pixel-world-v1");
     fireEvent.click(screen.getByRole("button", { name: "我的项目，共 2 个" }));
     expect(actions.onProjects).toHaveBeenCalledOnce();
     // 兼容入口保留在页脚
