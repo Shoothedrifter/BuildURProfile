@@ -1,3 +1,4 @@
+import { validPublicResume } from './public-resume.mjs';
 import { cleanResumeV2 } from './resume-v2.mjs';
 import { cleanResumeV3 } from './resume-v3.mjs';
 export class ServiceError extends Error {
@@ -62,6 +63,7 @@ export function cleanConfig(config) {
     throw new ServiceError(400, "Design Config 数据无效。");
   }
   assertDeliverableConfig(config);
+  if (config.publicResume !== undefined && (config.templateId !== "pixel-world-v1" || !validPublicResume(config.publicResume))) throw new ServiceError(400, "公开简历必须是 2 MB 以内的 PDF 文件。");
   const text = (value) => typeof value === "string" ? value : "";
   const imageText = (value) => typeof value === "string" ? value : "";
   const textList = (value) => {
@@ -76,6 +78,7 @@ export function cleanConfig(config) {
   // Explicit allowlist: sourceRefs, PDF extraction data, and client-supplied ownership/payment flags are discarded.
   const clone = {
     ...(config.templateId === undefined ? {} : { templateId: text(config.templateId) }),
+    ...(config.publicResume ? { publicResume: {filename: config.publicResume.filename, dataUrl: config.publicResume.dataUrl} } : {}),
     styleVector: { E: Number(config.styleVector.E), K: Number(config.styleVector.K),
       P: Number(config.styleVector.P), S: Number(config.styleVector.S), PChoice: text(config.styleVector.PChoice) },
     skin: text(config.skin),

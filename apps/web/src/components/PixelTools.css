@@ -1,0 +1,19 @@
+.pixel-tools-wrap { position: sticky; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 20; width: max-content; max-width: calc(100% - 32px); margin: -80px 0 20px 24px; }
+.pixel-tools { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px; background: #18191b; color: #f4d348; border: 2px solid #514929; box-shadow: 4px 4px 0 #000; font: 12px/1.5 var(--pixel-mono); }
+.pixel-tool { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 4px 10px; color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: none; }
+.pixel-tool:hover, .pixel-tool[aria-expanded=true] { background: #34301b; }
+.pixel-tools-divider { height: 28px; border-left: 1px solid #514929; }
+.pixel-tools-panel { position: absolute; bottom: calc(100% + 12px); left: -2px; width: min(270px, calc(100cqi - 40px)); padding: 18px; border: 2px solid #514929; background: #18191b; box-shadow: 4px 4px 0 #000; color: #f4ead0; }
+.pixel-tools-heading { display: flex; justify-content: space-between; color: #f4d348; font-size: 16px; }
+.pixel-tools-panel p { margin: 8px 0 16px; color: #c7c0aa; }
+.pixel-tools-panel button { width: 100%; padding: 10px; cursor: pointer; color: #151515; background: #f4d348; border: 0; font: inherit; }
+.pixel-tools-volume { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 16px; }
+.pixel-tools-volume input { grid-column: 1 / -1; width: 100%; min-height: 32px; accent-color: #f4d348; }
+.pixel-tools-meter { display: flex; align-items: end; height: 14px; gap: 2px; }
+.pixel-tools-meter b { width: 2px; height: 3px; background: currentColor; }
+.pixel-tools-meter[data-playing] b { animation: pixel-radio 700ms steps(3,end) infinite alternate; }
+.pixel-tools-meter b:nth-child(2) { animation-delay: -250ms; }.pixel-tools-meter b:nth-child(3) { animation-delay: -450ms; }
+@keyframes pixel-radio { to { height: 14px; } }
+.pixel-world .pixel-footer { padding-bottom: 132px; }
+@container pixel-world (max-width: 480px) { .pixel-tools-wrap { margin-left: 16px; }.pixel-tool { padding-inline: 6px; } }
+@media (prefers-reduced-motion: reduce) { .pixel-tools-meter[data-playing] b { animation: none; height: 10px; } }

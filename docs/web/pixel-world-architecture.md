@@ -80,3 +80,7 @@ Pixel World
 | 4. 本机样例 | PDF-only 导入，再为两个项目补展板或演示作对照 | 高艺云的两个 PDF 项目都进入档案；没有配图时可直读角色与贡献；补充资料后详情可以展开，项目不会增生或重复。使用合成开发项目复查同一架构可表达实现与结果 |
 
 Web 验收运行 `npm test` 与 `npm run build`，执行桌面宽屏、窄屏及离线导出浏览器检查。交付接口有改动时加 `npm run test:payment`。若后续引入公开合同字段，再同步 Node、Python、Schema 和黄金样例。 [项目检查要求](../../AGENTS.md) · [架构与协议](../shared/architecture.md)
+
+### 音控与公开简历下载
+
+`PixelTools` 在预览容器或页面底部显示像素工具栏，默认静音，点击后展开原创本地合成旋律与音量控制，后台停止、卸载释放。减弱动态偏好关闭音量柱动画。`PixelDownloadSettings` 位于作品编辑面板，作者单独选择不超过 2 MB 的 PDF 并确认公开；`publicResume` 随项目配置保存、分享和离线 HTML 导出。未提供文件时显示提示。私有解析 PDF 不自动使用；移除文件并保存可撤下后续下载，已导出的文件无法收回。该字段是 Web 附件，Schema 为 `packages/contracts/schema/public-resume.v1.json`，不属于 Agent 配置；头像请求客户端与服务端队列均剔除此字段。

@@ -10,6 +10,7 @@ import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./P
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
 import { PixelDataCard } from "./PixelDataCard";
 import { PixelHero } from "./PixelHero";
+import { PixelTools } from "./PixelTools";
 import { PixelWorkExperience } from "./PixelWorkExperience";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 
@@ -345,6 +346,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
         回到起点 <span aria-hidden="true">↑</span>
       </a>
     </footer>
+    <PixelTools resume={config.publicResume} />
     {activeProject && <PixelProjectDialog item={activeProject} key={activeProject.itemId}
       resolveImage={resolveResumeImage} onDismiss={dismissProject} />}
   </div>;

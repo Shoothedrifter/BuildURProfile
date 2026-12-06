@@ -26,7 +26,7 @@ function exportAssets() {
   const root = repoRoot();
   return {
     javascript: readFileSync(join(root, "apps/web/.export/showcase.js"), "utf8"),
-    css: ["apps/web/src/styles.css", "apps/web/src/components/CyberCreatorPage.css", "apps/web/src/components/WarmMacaronPage.css", "apps/web/src/components/PixelWorkExperience.css"]
+    css: ["apps/web/src/styles.css", "apps/web/src/components/CyberCreatorPage.css", "apps/web/src/components/WarmMacaronPage.css", "apps/web/src/components/PixelWorkExperience.css", "apps/web/src/components/PixelTools.css"]
       .map(file => readFileSync(join(root, file), "utf8")).join("\n")
       .replace(/^@import "tailwindcss";\s*/m, "")
   };

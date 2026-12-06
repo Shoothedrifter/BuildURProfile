@@ -593,7 +593,8 @@ test("generation enqueue is idempotent and owner-only", async () => {
   try {
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
     const asset = await service.savePortrait("a", png);
-    const task = await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, idempotencyKey: "first" });
+    const task = await service.enqueue("a", { portraitAssetId: asset.id, config: {...pixelConfig, publicResume:{filename:"resume.pdf",dataUrl:"data:application/pdf;base64,JVBERi0xLjcK"}}, idempotencyKey: "first" });
+    assert.equal(JSON.parse((await db.prepare("SELECT config_json FROM generations WHERE id=?").get(task.id)).config_json).publicResume, undefined);
     assert.equal((await service.enqueue("a", { portraitAssetId: asset.id, config: pixelConfig, idempotencyKey: "first" })).id, task.id);
     assert.equal((await service.getTask("a", task.id)).status, "QUEUED");
     await assert.rejects(async () => await service.getTask("b", task.id), /不存在|无权/);

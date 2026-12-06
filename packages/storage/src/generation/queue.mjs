@@ -83,7 +83,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     }
     if (requireBrief && !brief) throw new ServiceError(400, "请先确认简历内容并完成测评。");
     if (brief && config) throw new ServiceError(400, "生成请求不能同时包含已生成配置和确认内容。");
-    const safeConfig = config ? cleanConfig(config) : null;
+    // Web-only download attachments must never enter checkpoints or Agent input.
+    const safeConfig = config ? cleanConfig({ ...config, publicResume: undefined }) : null;
     const safeBrief = brief ? JSON.stringify(cleanGenerationBrief(brief)) : null;
     const templateId = brief?.templateId ?? config?.templateId;
     if (portraitAssetId) {

@@ -79,7 +79,8 @@ export const generationApi = {
     signal.throwIfAborted();
     const portrait = await request<{ id: string }>("/api/portraits", { dataUrl });
     signal.throwIfAborted();
-    const { heroArtwork: _oldArtwork, ...baseConfig } = config;
+    // Public download attachments stay with the Web project, never the avatar task.
+    const { heroArtwork: _oldArtwork, publicResume: _publicResume, ...baseConfig } = config;
     const task = await request<{ id: string }>("/api/generations", { portraitAssetId: portrait.id,
       idempotencyKey: crypto.randomUUID(), config: toPublishedConfig(baseConfig) });
     const cancel = () => request(`/api/generations/${encodeURIComponent(task.id)}/cancel`, {}).catch(() => {});
