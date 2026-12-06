@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { DesignConfigV4, HeroPhoto, ResumeContent, ResumeFact, ResumeModuleKindV2, StructuredResumeV3 } from "../../../../packages/contracts/src/config";
@@ -255,4 +256,26 @@ it("shows confirmed job intent facts without publishing additional basic informa
   expect(screen.getByText("随时到岗")).toBeVisible();
   expect(screen.queryByText("私有所在地")).toBeNull();
   expect(screen.queryByText("22")).toBeNull();
+});
+
+it("shares one backdrop between every section without painted section boundaries", () => {
+  const { container } = render(<StrictMode><WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} /></StrictMode>);
+  const backdrop = container.querySelector<HTMLElement>(".macaron-backdrop")!;
+  expect(backdrop).not.toBeNull();
+  expect(getComputedStyle(backdrop).pointerEvents).toBe("none");
+  for (const section of container.querySelectorAll<HTMLElement>("[data-macaron-section]")) {
+    const style = getComputedStyle(section);
+    expect(style.backgroundImage).toBe("none");
+    expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(style.borderTopWidth).toBe("0px");
+  }
+});
+
+it("keeps floating bubbles decorative and outside the content and keyboard flow", () => {
+  const { container } = render(<StrictMode><WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} /></StrictMode>);
+  const backdrop = container.querySelector<HTMLElement>(".macaron-backdrop")!;
+  expect(backdrop).toHaveAttribute("aria-hidden", "true");
+  expect(container.querySelectorAll(".macaron-bubble")).toHaveLength(24);
+  expect(backdrop.querySelector("a, button, input, [tabindex]")).toBeNull();
+  expect(container.querySelector("main .macaron-backdrop")).toBeNull();
 });
