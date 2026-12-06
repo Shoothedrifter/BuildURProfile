@@ -6,7 +6,7 @@ import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2,
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
 import { supportsHighlights } from "../../../../../../packages/contracts/src/presentation-highlights.mjs";
 import { resumeApi, type PendingResumeImage, type ResumeCandidate } from "../../../lib/resumeApi";
-import type { SuggestionAction } from "../../../lib/resumeSuggestion";
+import { suggestionState, type SuggestionAction } from "../../../lib/resumeSuggestion";
 import { createResumeAutosave } from "../../../lib/resumeAutosave";
 import { applyLocalDelta, getLocalDelta, makeLocalDelta, putLocalDelta, removeLocalDelta, type ResumeLocalDelta } from "../../../lib/resumeLocalDraft";
 import { AgentChrome } from "../../../components/AgentChrome";
@@ -644,6 +644,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <div className="proof-editor-column">
           {[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => <ModuleCard key={section.kind} kind={section.kind}
             label={labels[section.kind]} section={section} expanded={expandedKind === section.kind}
+            pendingSuggestions={section.items.filter((item) => suggestionState(item, section.kind) === "undecided").length}
             onMoveUp={() => moveModule(section.kind,-1)} onMoveDown={() => moveModule(section.kind,1)}
             onDragStart={() => {dragged.current={kind:'section',section:section.kind};}}
             onDrop={() => dropOnModule(section.kind)}

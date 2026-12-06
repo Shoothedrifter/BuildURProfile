@@ -44,7 +44,7 @@ export function ModuleChecklist({ entries, activeKind, onSelect }: {
 
 // 单个模块卡片：折叠头（标题、已识别/待确认徽章、显示开关、展开）+ 隐藏提示 + 展开内容
 export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onVisibleChange, onAddItem,
-  onMoveUp, onMoveDown, onDragStart, onDrop, children }: {
+  onMoveUp, onMoveDown, onDragStart, onDrop, pendingSuggestions = 0, children }: {
   kind: ResumeModuleKind;
   label: string;
   section: ResumeDraftSection;
@@ -56,6 +56,8 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   onMoveDown: () => void;
   onDragStart?: () => void;
   onDrop?: () => void;
+  // 模块内还没选择的 AI 建议数；只提醒，不计入「待确认」，也不拦确认
+  pendingSuggestions?: number;
   children: ReactNode;
 }) {
   const pendingCount = section.items.filter((item) => item.needsReview).length;
@@ -73,6 +75,8 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
       <span className="proof-module-badge" data-state={badgeState}>
         {section.items.length === 0 ? "空" : pending ? `待确认 ${pendingCount} 条` : `已识别 ${section.items.length} 条`}
       </span>
+      {/* AI 建议徽标（editor.html .badge--ai）：模块内还有未选择的 AI 建议，只提醒不阻断 */}
+      {pendingSuggestions > 0 && <span className="proof-module-badge" data-state="ai">{pendingSuggestions} 条 AI 建议</span>}
       {kind !== "basicInfo" && <label className="proof-module-switch">
           <input type="checkbox" checked={section.visible} aria-label={`显示${label}`}
             onChange={(event) => onVisibleChange(event.target.checked)} />

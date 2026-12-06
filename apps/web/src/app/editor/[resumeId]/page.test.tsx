@@ -32,9 +32,10 @@ function draftWithProjects(itemCount: number, needsReview = false, sourceBlockId
 // 展开模块一律点左栏清单里的那一项，查找范围限定在清单 nav 内
 const checklist = () => within(screen.getByRole("navigation", { name: "模块核对清单" }));
 
-// 在 draftWithProjects 基础上给第一条项目注入详情原文，使其出现 AI 建议卡；patch 可再覆盖原文、facts 等
+// 在 draftWithProjects 基础上给第一条项目注入详情原文，使其出现 AI 建议卡；patch 可再覆盖原文、facts 等。
+// 带原文的 Agent 条目必然引用来源块：没有 sourceBlockIds 的 Agent 条目过不了确认时的投影校验
 function draftWithSource(patch: Record<string, unknown> = {}) {
-  const draft = draftWithProjects(1);
+  const draft = draftWithProjects(1, false, ["block-1"]);
   Object.assign(draft.sections.find((section) => section.kind === "projects")!.items[0] as Record<string, unknown>,
     { sourceText: "PDF 原文第一行\nPDF 原文第二行", ...patch });
   return draft;
@@ -1190,4 +1191,56 @@ it("offers no undo for the source after the page reloads", async () => {
   const entry = await openFirstProject(draftWithSource({ details: SOURCE, editedFields: ["details"] }));
   expect(within(entry).getByText("✓ 已改用原文，作品集将直接展示这段内容")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "撤销" })).toBeNull();
+});
+
+it("counts undecided AI suggestions in the module badge until each one is settled", async () => {
+  const draft = draftWithProjects(2);
+  draft.sections.find((section) => section.kind === "projects")!.items.forEach((item) => Object.assign(item, { sourceText: "PDF 原文" }));
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const section = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
+  const aiBadge = () => within(section).queryByText(/^\d+ 条 AI 建议$/);
+  expect(aiBadge()).toHaveTextContent("2 条 AI 建议");
+  expect(aiBadge()).toHaveAttribute("data-state", "ai");
+  expect(within(section).getByText("已识别 2 条")).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole("article", { name: "项目经历条目 1" })).getByRole("button", { name: "接受建议" }));
+  expect(aiBadge()).toHaveTextContent("1 条 AI 建议");
+  fireEvent.click(within(screen.getByRole("article", { name: "项目经历条目 2" })).getByRole("button", { name: "保留原文" }));
+  expect(aiBadge()).toBeNull();
+});
+
+// jsdom 挂在 window 上的虚拟控制台（私有）：只用到接手 jsdomError 所需的三个方法
+type VirtualConsole = {
+  listeners(event: string): ((error: Error) => void)[];
+  removeAllListeners(event: string): unknown;
+  on(event: string, listener: (error: Error) => void): unknown;
+};
+
+it("lets the author continue to style while suggestions are undecided", async () => {
+  // jsdom 的 location.assign 无法替身（实例上不可重定义），导航只会在虚拟控制台报「未实现」。
+  // 临时接手 jsdomError：既确认页面确实发起了跳转，也不让这条消息漏进测试输出
+  const virtualConsole = (window as unknown as { _virtualConsole: VirtualConsole })._virtualConsole;
+  const forwarded = virtualConsole.listeners("jsdomError");
+  virtualConsole.removeAllListeners("jsdomError");
+  const jsdomErrors: string[] = [];
+  virtualConsole.on("jsdomError", (error) => jsdomErrors.push(error.message));
+  try {
+    // 草稿无改动时 flush 不发请求，所以先改一个无关字段再确认。
+    // 改过的草稿须是 v2 形状（服务端落盘的都是 v2）：v1 形状带上 editedFields 过不了确认时的投影校验
+    const entry = await openFirstProject(normalizeResumeDraft(draftWithSource()));
+    const confirm = screen.getByRole("button", { name: "确认并选择风格 →" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.change(within(entry).getByLabelText("标题"), { target: { value: "改过的项目标题" } });
+    expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
+    vi.mocked(resumeApi.save).mockClear();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(resumeApi.save).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("请先完成待核对条目。")).toBeNull();
+    await waitFor(() => expect(jsdomErrors.join("\n")).toMatch(/navigation/));
+  } finally {
+    virtualConsole.removeAllListeners("jsdomError");
+    for (const listener of forwarded) virtualConsole.on("jsdomError", listener);
+  }
 });
