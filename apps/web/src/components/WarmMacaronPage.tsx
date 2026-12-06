@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import "./WarmMacaronPage.css";
+import { WarmMacaronBackdrop } from "./WarmMacaronBackdrop";
 import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
 import { buildWarmMacaronModel, GREETING, type WarmMacaronCard, type WarmMacaronModel, type WarmMacaronSection } from "../lib/warmMacaron";
 import type { ResumeImageResolver } from "./ResumeDisplay";
@@ -107,6 +108,7 @@ export function MacaronTemplatePreview({ name, role, intro, photo }: {
     sections: []
   };
   return <div className="warm-macaron macaron-template-preview" data-testid="macaron-template-preview">
+    <WarmMacaronBackdrop />
     <MacaronHero model={model} onNavigate={() => undefined} />
   </div>;
 }
@@ -256,6 +258,7 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
   }
 
   return <div ref={root} className="warm-macaron" data-testid="warm-macaron-page" data-static={still ? "true" : undefined}>
+    <WarmMacaronBackdrop />
     <header className="macaron-topbar" onKeyDown={event => {
       if (event.key === "Escape" && menuOpen) {
         setMenuOpen(false);

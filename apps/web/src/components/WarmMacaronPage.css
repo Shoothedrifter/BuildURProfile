@@ -16,7 +16,7 @@
   position: relative;
   isolation: isolate;
   min-height: 100vh;
-  background: #fbfaf6;
+  background: #fed2bc;
   color: var(--macaron-ink);
   font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -46,16 +46,34 @@
 .warm-macaron .macaron-chapters a:hover, .warm-macaron .macaron-chapters a[aria-current="location"] { color: var(--macaron-ink); border-bottom-color: var(--macaron-rose); }
 .warm-macaron .macaron-menu-toggle { display: none; margin-left: auto; padding: 7px 14px; border: 1px solid rgba(58, 51, 47, .2); border-radius: 999px; background: rgba(255,255,255,.5); color: inherit; }
 
-/* 首屏四色渐变；圆形装饰局限在首屏，避免覆盖其他模块。 */
+/* 全页共用一张视口画布；绝对外壳把 sticky 背景约束在当前作品集，预览卡不会染到编辑器。 */
+.warm-macaron .macaron-backdrop { position: absolute; inset: 0; z-index: 0; overflow: clip; pointer-events: none; }
+.warm-macaron .macaron-backdrop-scene {
+  position: sticky; top: 0; height: 100vh; height: var(--macaron-scene-height, 100svh); overflow: clip;
+  background: radial-gradient(900px 600px at 12% 16%, rgba(255,255,255,.32), transparent 62%), linear-gradient(135deg, #e0a6b5 0%, #fed2bc 50%, #deedc3 100%);
+}
+.warm-macaron > main { position: relative; z-index: 1; }
+.warm-macaron .macaron-bubble-field { position: absolute; inset-block: 0; width: min(220px, 20%); }
+.warm-macaron .macaron-bubble-field--left { left: 0; --bubble-drift: 20px; }
+.warm-macaron .macaron-bubble-field--right { right: 0; --bubble-drift: -20px; }
+.warm-macaron .macaron-bubble {
+  position: absolute; left: var(--bubble-x); top: 0; width: var(--bubble-size); aspect-ratio: 1;
+  border: 1.5px solid rgba(255,255,255,.3); border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.65), rgba(255,255,255,.12));
+  animation: macaron-float-bubble var(--bubble-duration) ease-in-out var(--bubble-delay) infinite;
+}
+@keyframes macaron-float-bubble {
+  0% { transform: translate3d(0, calc(var(--macaron-scene-height, 100svh) * 1.1), 0) scale(.6); opacity: 0; }
+  10% { opacity: .8; }
+  50% { transform: translate3d(var(--bubble-drift), calc(var(--macaron-scene-height, 100svh) * .5), 0) scale(1.05); opacity: .6; }
+  90% { opacity: .3; }
+  100% { transform: translate3d(0, calc(var(--macaron-scene-height, 100svh) * -.15), 0) scale(.7); opacity: 0; }
+}
+/* 首屏与正文都透明承接背景，不在模块边缘重置颜色或裁切装饰。 */
 .warm-macaron .macaron-hero {
   position: relative; min-height: 100svh; display: grid; align-content: center;
-  padding: 128px 0 112px; overflow: hidden;
-  background: radial-gradient(900px 600px at 12% 16%, rgba(255,255,255,.52), transparent 62%), radial-gradient(700px 500px at 86% 78%, rgba(255,255,255,.24), transparent 60%), linear-gradient(118deg,#f4b4c6 0%,#f7c4a8 38%,#f1dfa9 64%,#cbe5b9 100%);
+  padding: 128px 0 112px; overflow: visible; border-top: 0; background: transparent;
 }
-.warm-macaron .macaron-hero::before, .warm-macaron .macaron-hero::after,
-.warm-macaron .macaron-act::before, .warm-macaron .macaron-act::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); }
-.warm-macaron .macaron-hero::before { width: 260px; height: 260px; left: -80px; bottom: -70px; }
-.warm-macaron .macaron-hero::after { width: 380px; height: 380px; right: -140px; bottom: -170px; }
 .warm-macaron .macaron-hero-inner { position: relative; z-index: 1; width: min(1180px, calc(100% - var(--macaron-page-x) * 2)); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(320px, .94fr); gap: 76px; align-items: center; }
 .warm-macaron .macaron-hero-copy { min-width: 0; }
 .warm-macaron .macaron-greeting { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--macaron-rose-deep); }
@@ -92,17 +110,8 @@
 .warm-macaron .macaron-next:hover { background: rgba(255,255,255,.72); }
 @keyframes macaron-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
 
-/* 分幕背景和索引。 */
-.warm-macaron .macaron-act { --t1: #f8d2dc; --t2: #f9dfce; --t3: #dceccb; position: relative; min-height: 100svh; display: grid; align-content: center; padding: 104px var(--macaron-page-x) 96px; overflow: hidden; border-top: 1px solid rgba(255,255,255,.42); background: radial-gradient(760px 540px at 14% 10%, rgba(255,255,255,.34), transparent 62%), radial-gradient(620px 460px at 86% 88%, rgba(255,255,255,.2), transparent 60%), linear-gradient(118deg,var(--t1),var(--t2) 55%,var(--t3)); }
-.warm-macaron .macaron-act[data-macaron-section="education"] { --t1: #d9ebc6; --t2: #f3ebc3; --t3: #f9decc; }
-.warm-macaron .macaron-act[data-macaron-section="workExperience"] { --t1: #f9dac9; --t2: #f6ccd7; --t3: #e0edc8; }
-.warm-macaron .macaron-act[data-macaron-section="projects"] { --t1: #f6c6d3; --t2: #f9dcc3; --t3: #d9eac6; }
-.warm-macaron .macaron-act[data-macaron-section="awards"] { --t1: #f3e7ba; --t2: #f8d0da; --t3: #dfecc9; }
-.warm-macaron .macaron-act[data-macaron-section="campusExperience"] { --t1: #d8eac6; --t2: #f5e6b9; --t3: #f8d3d9; }
-.warm-macaron .macaron-act[data-macaron-section="skills"] { --t1: #f8e3b3; --t2: #f9d6c3; --t3: #f4cad5; }
-.warm-macaron .macaron-act[data-macaron-section="other"] { --t1: #f8cfd8; --t2: #f0e5b8; --t3: #d8eac6; }
-.warm-macaron .macaron-act::before { width: 360px; height: 360px; left: -120px; bottom: -150px; }
-.warm-macaron .macaron-act::after { width: 460px; height: 460px; right: -190px; top: -210px; background: rgba(255,255,255,.1); }
+/* 分幕仅承担内容布局和索引，背景始终由共享画布绘制。 */
+.warm-macaron .macaron-act { position: relative; min-height: 100svh; display: grid; align-content: center; padding: 104px var(--macaron-page-x) 96px; border-top: 0; background: transparent; }
 .warm-macaron .macaron-act-inner { position: relative; z-index: 1; width: min(1180px, 100%); margin-inline: auto; min-width: 0; }
 .warm-macaron .macaron-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; margin-bottom: 38px; }
 .warm-macaron .macaron-eyebrow { margin: 0; font: 700 10px/1.7 var(--macaron-mono); letter-spacing: .24em; color: var(--macaron-rose-deep); }
@@ -391,6 +400,7 @@
 
 /* 模板选择卡使用同一首屏，收紧图文尺度。 */
 .warm-macaron.macaron-template-preview { min-height: 0; border-radius: 12px; overflow: hidden; }
+.warm-macaron.macaron-template-preview .macaron-bubble-field { display: none; }
 .warm-macaron.macaron-template-preview .macaron-hero { min-height: 0; padding: 40px 0; }
 .warm-macaron.macaron-template-preview .macaron-hero-inner { width: calc(100% - 40px); grid-template-columns: 1fr; gap: 24px; }
 .warm-macaron.macaron-template-preview .macaron-hero h1 { font-size: 54px; }
@@ -410,6 +420,7 @@
 }
 @media (max-width: 600px) {
   .warm-macaron { --macaron-page-x: 18px; }
+  .warm-macaron .macaron-bubble:nth-child(n+7) { display: none; }
   .warm-macaron .macaron-topbar-inner { min-height: 64px; gap: 12px; }
   .warm-macaron .macaron-brand { font-size: 17px; }
   .warm-macaron .macaron-menu-toggle { display: inline-flex; }
@@ -435,8 +446,10 @@
   .warm-macaron .macaron-carousel-arrow { width: 36px; height: 36px; }
 }
 .warm-macaron[data-static="true"] *, .warm-macaron[data-static="true"] *::after { animation: none !important; transition: none !important; }
+.warm-macaron[data-static="true"] .macaron-bubble { top: var(--bubble-y); opacity: .3; transform: none; }
 .warm-macaron[data-static="true"] .macaron-photo-frame:hover { transform: rotate(2.2deg); }
 @media (prefers-reduced-motion: reduce) {
   .warm-macaron *, .warm-macaron *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+  .warm-macaron .macaron-bubble { top: var(--bubble-y); opacity: .3; transform: none; }
   .warm-macaron .macaron-photo-frame:hover { transform: rotate(2.2deg); }
 }
