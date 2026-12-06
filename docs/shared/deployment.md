@@ -23,7 +23,7 @@
 
 支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。Agent 简历解析需在根 `.env.agent` 配置 `RESUME_TEXT_PROVIDER`、`RESUME_TEXT_MODEL`，以及对应的 `OPENAI_API_KEY` 或 `ZAI_API_KEY`；缺少时解析任务返回 `PARSE_FAILED`。GLM Key 不能放在 `OPENAI_API_KEY` 下冒充 OpenAI Key。
 
-上传页在上传前披露文字将交给哪些模型供应商，名单由公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显（只输出供应商名，不含模型名与密钥）。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则披露名单会与实际处理简历的供应商不符；两项都缺省时披露为 `OpenAI`，与 Agent 的默认供应商一致。
+公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显文字模型供应商名单（只输出供应商名，不含模型名与密钥）；上传页当前不再展示这份名单，接口保留。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则回显名单会与实际处理简历的供应商不符；两项都缺省时回显 `OpenAI`，与 Agent 的默认供应商一致。
 
 ## 本机开发
 

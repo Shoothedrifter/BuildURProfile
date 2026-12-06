@@ -4,6 +4,7 @@ import type { DesignConfig, DesignConfigV4, JobRole, TemplateId } from "../../..
 import type { ResumeDraft } from "../lib/resume";
 import type { OwnedProject } from "../lib/paymentApi";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
+import { RESULT_INSPECTOR_WIDTH_KEY, SOURCE_PANEL_WIDTH_KEY } from "./SourceColumnResizer";
 import { BuilderExperience } from "./BuilderExperience";
 
 const emptyField = (value = "") => ({ value, source: value, page: 1, included: true });
@@ -376,5 +377,32 @@ describe("BuilderExperience result photo settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /移除作品中的照片/ }));
     expect(props.onClearPhoto).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BuilderExperience result layout", () => {
+  // 结果页与编辑页一样能拖动两栏边界：分割条挂在编辑面板左外侧，宽度记在结果页自己的键下
+  it("splits the preview and the editing panel with a splitter that widens the panel", () => {
+    localStorage.removeItem(RESULT_INSPECTOR_WIDTH_KEY);
+    try {
+      renderStyleStep({ phase: "result", generated: createDemoShowcaseConfig("warm-macaron-v1") as DesignConfig });
+      const splitter = screen.getByRole("separator", { name: "调整编辑面板宽度" });
+      const inspector = screen.getByRole("complementary", { name: "作品集编辑" });
+      expect(splitter).toHaveAttribute("aria-controls", inspector.id);
+      expect(inspector).toContainElement(splitter);
+      expect(inspector.previousElementSibling).toHaveClass("proof-preview-column");
+      // jsdom 没有布局：给出右栏 380px、预览列 1120px 的矩形
+      vi.spyOn(inspector, "getBoundingClientRect")
+        .mockReturnValue({ left: 1140, right: 1520, width: 380, top: 0, bottom: 600, height: 600, x: 1140, y: 0 } as DOMRect);
+      vi.spyOn(document.querySelector(".proof-preview-column")!, "getBoundingClientRect")
+        .mockReturnValue({ left: 0, right: 1120, width: 1120, top: 0, bottom: 600, height: 600, x: 0, y: 0 } as DOMRect);
+      fireEvent.keyDown(splitter, { key: "ArrowLeft" });
+      expect(document.querySelector<HTMLElement>(".proof-result-layout")!.style.getPropertyValue("--proof-inspector-width")).toBe("396px");
+      expect(localStorage.getItem(RESULT_INSPECTOR_WIDTH_KEY)).toBe("396");
+      // 编辑页原文面板的宽度各记各的
+      expect(localStorage.getItem(SOURCE_PANEL_WIDTH_KEY)).toBeNull();
+    } finally {
+      localStorage.removeItem(RESULT_INSPECTOR_WIDTH_KEY);
+    }
   });
 });

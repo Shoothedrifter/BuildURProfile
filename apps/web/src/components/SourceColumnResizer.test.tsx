@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CSSProperties } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EDITOR_COLUMN_MIN_WIDTH, SOURCE_PANEL_MIN_WIDTH, SOURCE_PANEL_WIDTH_KEY, SourceColumnResizer, useSourcePanelWidth } from "./SourceColumnResizer";
+import {
+  PREVIEW_COLUMN_MIN_WIDTH, RESULT_INSPECTOR_MIN_WIDTH, RESULT_INSPECTOR_WIDTH_KEY, EDITOR_COLUMN_MIN_WIDTH,
+  SOURCE_PANEL_MIN_WIDTH, SOURCE_PANEL_WIDTH_KEY, ResultInspectorResizer, SourceColumnResizer,
+  useResultInspectorWidth, useSourcePanelWidth
+} from "./SourceColumnResizer";
 
 // jsdom 没有布局：右栏右缘钉在容器右侧，宽度跟随布局上的 --proof-source-width（未设置时取默认 320），
 // 左缘随宽度左移，中栏同步让出这部分并固定在左侧，两栏间距 24px。
@@ -120,4 +124,79 @@ it.each(["", "abc", "12", "Infinity"])("falls back to the default width when the
   render(<Harness />);
   expect(layoutWidth()).toBe("");
   expect(splitter()).not.toHaveAttribute("aria-valuenow");
+});
+
+// 结果页几何：布局 1520 宽，预览列 1120 在左，编辑面板默认 380 贴右缘，间距 20px
+const INSPECTOR_LEFT = 1140, INSPECTOR_DEFAULT = 380, PREVIEW_DEFAULT = 1120;
+const INSPECTOR_MAX = INSPECTOR_DEFAULT + PREVIEW_DEFAULT - PREVIEW_COLUMN_MIN_WIDTH;
+function inspectorWidthOf(element: HTMLElement) {
+  const px = parseFloat(element.closest<HTMLElement>(".proof-result-layout")?.style.getPropertyValue("--proof-inspector-width") ?? "");
+  return px > 0 ? px : INSPECTOR_DEFAULT;
+}
+function fakeResultLayout() {
+  return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const panelWidth = inspectorWidthOf(this);
+    const isInspector = this.classList.contains("result-inspector");
+    const left = isInspector ? INSPECTOR_LEFT + INSPECTOR_DEFAULT - panelWidth : 0;
+    const width = isInspector ? panelWidth : PREVIEW_DEFAULT + INSPECTOR_DEFAULT - panelWidth;
+    return { left, right: left + width, width, top: 0, bottom: 600, height: 600, x: left, y: 0 } as DOMRect;
+  });
+}
+
+// 与结果页相同的接线：布局是 .proof-result-layout，预览列在前，编辑面板紧跟其后
+function InspectorHarness() {
+  const [width, setWidth] = useResultInspectorWidth();
+  return <div className="proof-result-layout" data-testid="layout"
+    style={width === null ? undefined : { "--proof-inspector-width": `${width}px` } as CSSProperties}>
+    <div className="proof-preview-column">预览</div>
+    <aside className="result-inspector" id="inspector" aria-label="作品集编辑">
+      <ResultInspectorResizer value={width} onChange={setWidth} controls="inspector" />
+    </aside>
+  </div>;
+}
+const inspectorSplitter = () => screen.getByRole("separator", { name: "调整编辑面板宽度" });
+const inspectorLayoutWidth = () => screen.getByTestId("layout").style.getPropertyValue("--proof-inspector-width");
+
+it("restores the result page panel width without borrowing the editor's remembered width", async () => {
+  localStorage.setItem(SOURCE_PANEL_WIDTH_KEY, "480");
+  localStorage.setItem(RESULT_INSPECTOR_WIDTH_KEY, "460");
+  render(<InspectorHarness />);
+  const handle = inspectorSplitter();
+  expect(handle).toHaveAttribute("aria-controls", "inspector");
+  expect(handle).toHaveAttribute("aria-valuemin", String(RESULT_INSPECTOR_MIN_WIDTH));
+  await waitFor(() => expect(inspectorLayoutWidth()).toBe("460px"));
+  expect(handle).toHaveAttribute("aria-valuenow", "460");
+  expect(localStorage.getItem(SOURCE_PANEL_WIDTH_KEY)).toBe("480");
+});
+
+it("ArrowLeft widens the result page editing panel and ArrowRight narrows it by 16px", () => {
+  fakeResultLayout();
+  render(<InspectorHarness />);
+  fireEvent.keyDown(inspectorSplitter(), { key: "ArrowLeft" });
+  expect(inspectorLayoutWidth()).toBe("396px");
+  expect(inspectorSplitter()).toHaveAttribute("aria-valuenow", "396");
+  fireEvent.keyDown(inspectorSplitter(), { key: "ArrowRight" });
+  expect(inspectorLayoutWidth()).toBe("380px");
+});
+
+it("keeps the editing panel wide enough for its form and the preview wide enough to read", () => {
+  fakeResultLayout();
+  render(<InspectorHarness />);
+  for (let step = 0; step < 6; step++) fireEvent.keyDown(inspectorSplitter(), { key: "ArrowRight" });
+  expect(inspectorLayoutWidth()).toBe(`${RESULT_INSPECTOR_MIN_WIDTH}px`);
+  for (let step = 0; step < 60; step++) fireEvent.keyDown(inspectorSplitter(), { key: "ArrowLeft" });
+  expect(inspectorLayoutWidth()).toBe(`${INSPECTOR_MAX}px`);
+});
+
+it("commits a dragged editing panel width once on release", () => {
+  fakeResultLayout();
+  render(<InspectorHarness />);
+  fireEvent.pointerDown(inspectorSplitter(), { pointerId: 7, clientX: INSPECTOR_LEFT, clientY: 300 });
+  expect(screen.getByTestId("layout")).toHaveAttribute("data-resizing", "true");
+  fireEvent.pointerMove(inspectorSplitter(), { pointerId: 7, clientX: INSPECTOR_LEFT - 80, clientY: 300 });
+  expect(inspectorLayoutWidth()).toBe("460px");
+  expect(localStorage.getItem(RESULT_INSPECTOR_WIDTH_KEY)).toBeNull();
+  fireEvent.pointerUp(inspectorSplitter(), { pointerId: 7, clientX: INSPECTOR_LEFT - 80, clientY: 300 });
+  expect(screen.getByTestId("layout")).not.toHaveAttribute("data-resizing");
+  expect(localStorage.getItem(RESULT_INSPECTOR_WIDTH_KEY)).toBe("460");
 });

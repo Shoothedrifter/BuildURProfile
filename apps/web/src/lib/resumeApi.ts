@@ -75,10 +75,6 @@ export const resumeApi = {
   status(resumeId: string): Promise<ResumeStatus> {
     return request(`/api/resumes/${encodeURIComponent(resumeId)}/status`);
   },
-  // 上传前披露用的公开配置：文本模型供应商名单（服务端按 .env.agent 同名变量回显）
-  config(): Promise<{ textProviders: string[] }> {
-    return request("/api/config");
-  },
   read(resumeId: string): Promise<StoredResume> {
     return request(`/api/resumes/${encodeURIComponent(resumeId)}`);
   },

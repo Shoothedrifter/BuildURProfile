@@ -477,18 +477,18 @@
 }
 
 .workflow-ui .proof-column-resizer:is(:hover, :focus-visible),
-.workflow-ui .proof-confirm-layout[data-resizing] .proof-column-resizer {
+.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] .proof-column-resizer {
   --proof-resizer-line: var(--workflow-orange);
   --proof-resizer-grip: var(--workflow-orange);
 }
 
 /* 拖动中：指针划过 PDF iframe 不断流、不选中文本，全页保持横向拖动光标 */
-.workflow-ui .proof-confirm-layout[data-resizing] {
+.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] {
   cursor: col-resize;
   user-select: none;
 }
 
-.workflow-ui .proof-confirm-layout[data-resizing] iframe {
+.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] iframe {
   pointer-events: none;
 }
 
@@ -554,8 +554,8 @@
     grid-template-columns: minmax(140px, 180px) minmax(0, 1fr);
   }
 
-  /* 原文面板沉底独占一行，与编辑区之间没有可拖的边界 */
-  .workflow-ui .proof-column-resizer {
+  /* 原文面板沉底独占一行，与编辑区之间没有可拖的边界（只收起编辑页这条，结果页的到 960px 才单栏） */
+  .workflow-ui .proof-confirm-layout .proof-column-resizer {
     display: none;
   }
 }

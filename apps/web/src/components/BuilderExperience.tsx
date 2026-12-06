@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent, ReactNode } from "react";
+import type { CSSProperties, DragEvent, ReactNode } from "react";
 import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "../demo/showcaseDemo";
 import type { DraftField, ResumeDraft } from "../lib/resume";
@@ -11,6 +11,7 @@ import { pixelAvatarUnavailableMessage, type PixelAvatarAvailability } from "../
 import { ShowcasePage } from "../ShowcasePage";
 import { MacaronTemplatePreview } from "./WarmMacaronPage";
 import { EditorPanel, InteractionSettings } from "./EditorPanel";
+import { ResultInspectorResizer, useResultInspectorWidth } from "./SourceColumnResizer";
 import { openShowcasePreview } from "../lib/showcasePreview";
 import "./result-ui.css";
 import { pixelDefaultPortrait } from "./PixelWorldPage";
@@ -261,6 +262,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const [publishConfirmed, setPublishConfirmed] = useState(false);
   const [resultTab, setResultTab] = useState<ResultTab>("content");
   const [zoom, setZoom] = useState(100);
+  // 结果页右栏（编辑面板）的宽度：拖过才写进布局变量，没拖过时沿用样式表的默认范围
+  const [inspectorWidth, changeInspectorWidth] = useResultInspectorWidth();
   const [previewError, setPreviewError] = useState("");
   // 完整样例按首页对比场景选中的模板打开；默认与首页一致（暖调马卡龙）
   const [sampleTemplate, setSampleTemplate] = useState<TemplateId>("warm-macaron-v1");
@@ -597,7 +600,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
         </div>
         {props.draftSaved && <span role="status">草稿已保存</span>}
       </div>
-      <div className="proof-result-layout">
+      <div className="proof-result-layout"
+        style={inspectorWidth === null ? undefined : { "--proof-inspector-width": `${inspectorWidth}px` } as CSSProperties}>
         <div className="proof-preview-column">
           {cyberResult && generated.heroArtwork && !generated.heroArtwork.cutoutAssetUrl &&
             <p className="proof-note" role="status">当前首屏使用带背景的完整头像。</p>}
@@ -621,7 +625,9 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             <pre data-testid="design-config-json">{JSON.stringify(generated, null, 2)}</pre>
           </details>
         </div>
-        <aside className="proof-editor-column result-inspector" aria-label={phase === "delivery" ? "分享与付费" : "作品集编辑"}>
+        <aside className="proof-editor-column result-inspector" id="result-inspector" aria-label={phase === "delivery" ? "分享与付费" : "作品集编辑"}>
+          {/* 分割条挂在编辑面板左外侧：调整面板与预览列的宽度 */}
+          <ResultInspectorResizer value={inspectorWidth} onChange={changeInspectorWidth} controls="result-inspector" />
           {phase === "result" ? <>
             <h2>调整你的网站</h2>
             <div className="result-tabs" role="tablist" aria-label="作品集编辑选项" onKeyDown={(event) => {

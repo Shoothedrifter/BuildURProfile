@@ -9,7 +9,11 @@
 .result-heading p { margin: 8px 0 0; color: var(--proof-muted); }
 .result-heading > span { color: #426448; font-weight: 650; font-size: 13px; }
 .result-workbench .proof-result-layout {
-  grid-template-columns: minmax(0, 1fr) minmax(330px, 380px);
+  /* 右栏宽度优先用用户拖出的 --proof-inspector-width（分割条见 workflow-ui.css 的 .proof-column-resizer）；
+     没拖过时保持 380px，窗口变窄时按「预览列至少 480px」封顶。--proof-layout-gap 让分割条横跨两栏间距的中线 */
+  --proof-layout-gap: 20px;
+  grid-template-columns: minmax(0, 1fr)
+    min(var(--proof-inspector-width, 380px), max(330px, calc(100% - var(--proof-layout-gap) - 480px)));
   margin: 26px 0 0;
 }
 .result-workbench .result-canvas { background: #eae5df; }
@@ -33,7 +37,9 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* position 只为给分割条当定位祖先：它绝对定位在面板左外侧，上下贴满面板 */
 .result-workbench .result-inspector {
+  position: relative;
   min-width: 0;
   display: grid;
   gap: 14px;
@@ -100,6 +106,8 @@
 .result-inspector .proof-regenerate { margin: 0; }
 @media (max-width: 960px) {
   .result-workbench .proof-result-layout { grid-template-columns: minmax(0, 1fr); }
+  /* 单栏下预览与编辑面板上下排列，没有可拖的边界 */
+  .result-workbench .proof-column-resizer { display: none; }
   .result-inspector [role="tabpanel"] { max-height: 58svh; }
   .result-canvas-scroll { height: clamp(330px, 52svh, 650px); }
 }
