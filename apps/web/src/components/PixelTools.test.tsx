@@ -69,3 +69,11 @@ it('keeps an old portfolio readable if its source expires during attachment back
   readResumeSource:async()=>{throw Object.assign(new Error('RESUME_EXPIRED'),{status:410});}});
  expect(result).toBe(config);
 });
+it.each(['cyber-creator-v1','pixel-world-v1','warm-macaron-v1'] as const)('offers the original resume directly to visitors in %s',async templateId=>{
+ const {ShowcasePage}=await import('../ShowcasePage');
+ const config={...base(),templateId,publicResume:{filename:'简历.pdf',dataUrl:pdf}};
+ render(<ShowcasePage config={config}/>);
+ const links=screen.getAllByRole('link',{name:'下载简历'});
+ expect(links[0]).toHaveAttribute('href',pdf);expect(links[0]).toHaveAttribute('download','简历.pdf');
+ expect(JSON.parse(cleanConfig(config)).publicResume).toEqual(config.publicResume);
+});

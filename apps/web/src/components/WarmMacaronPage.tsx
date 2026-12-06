@@ -1,3 +1,4 @@
+import {ResumeDownload} from "./ResumeDownload";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import "./WarmMacaronPage.css";
 import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
@@ -31,8 +32,9 @@ function reducedMotionPreference(): boolean {
 }
 
 /** 首屏（关于我）：问候、姓名、岗位、介绍盒、联系入口与外扩描边相框；气泡为纯装饰。 */
-function MacaronHero({ model, defaultPhotoUrl = "/warm-macaron-default.svg", onOpenContact, nextId, nextHref, onNavigate }: {
+function MacaronHero({ model, publicResume, defaultPhotoUrl = "/warm-macaron-default.svg", onOpenContact, nextId, nextHref, onNavigate }: {
   model: ReturnType<typeof buildWarmMacaronModel>;
+  publicResume?: DesignConfigV4["publicResume"];
   defaultPhotoUrl?: string;
   onOpenContact?: () => void;
   nextId?: string;
@@ -73,9 +75,10 @@ function MacaronHero({ model, defaultPhotoUrl = "/warm-macaron-default.svg", onO
           <p className="macaron-info-label">{group.title} · 相关链接</p>
           <PortfolioLinks links={group.links} />
         </div>)}
-        {onOpenContact && <div className="macaron-hero-actions">
-          <button type="button" className="macaron-contact" onClick={onOpenContact}>联系我</button>
-        </div>}
+        <div className="macaron-hero-actions">
+          {onOpenContact && <button type="button" className="macaron-contact" onClick={onOpenContact}>联系我</button>}
+          <ResumeDownload resume={publicResume} className="macaron-contact macaron-resume-download"/>
+        </div>
       </div>
       <div className="macaron-hero-visual">
         <div className="macaron-hero-ring" aria-hidden="true" />
@@ -277,7 +280,7 @@ export function WarmMacaronPage({ config, resolveResumeImage, preserveShareHash 
     </header>
 
     <main>
-      <MacaronHero model={model} defaultPhotoUrl={defaultPhotoUrl}
+      <MacaronHero model={model} publicResume={config.publicResume} defaultPhotoUrl={defaultPhotoUrl}
         onOpenContact={hasContact ? () => setContactOpen(true) : undefined}
         nextId={sections[0]?.id} nextHref={sections[0] ? addressHref({ sectionId: sections[0].id }) : undefined}
         onNavigate={navigate} />

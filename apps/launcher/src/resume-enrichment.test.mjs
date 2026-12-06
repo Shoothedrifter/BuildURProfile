@@ -421,16 +421,16 @@ test('reuses the project for a repeat generation and for saving the equivalent p
   assert.equal((await payments.getProject('owner',first.projectId)).config.heroArtwork.assetUrl,portrait.heroArtwork.assetUrl);
 });
 
-test('Pixel World automatically delivers the original PDF to visitors without putting it in the Agent task',async t=>{
+for(const templateId of ['pixel-world-v1','cyber-creator-v1','warm-macaron-v1'])test(`${templateId} automatically delivers the original PDF to visitors without putting it in the Agent task`,async t=>{
  const s=await setup(t), bytes=Buffer.from('%PDF-1.7\n% synthetic original\n%%EOF');
  const root=mkdtempSync(join(tmpdir(),'auto-resume-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const readResumeSource=async(owner,id)=>{assert.equal(owner,'owner');assert.equal(id,s.draft.resumeId);return bytes;};
  const service=createGenerationService({db:s.db,assetRoot:root,now:()=>Date.parse(source.uploadedAt),readResumeSource});
- const task=await service.enqueueResume('owner',{resumeId:s.draft.resumeId,revision:1,role:s.input.role,templateId:'pixel-world-v1',idempotencyKey:'auto-pdf'});
- const lease=await service.leaseNext({supportsPixelWorld:true});
+ const task=await service.enqueueResume('owner',{resumeId:s.draft.resumeId,revision:1,role:s.input.role,templateId,idempotencyKey:'auto-pdf'});
+ const lease=await service.leaseNext({supportsPixelWorld:true,supportsTemplateGeneration:true});
  assert.doesNotMatch(lease.brief_json,/application\/pdf|publicResume/);
  const base=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/agent-golden.v1.json',import.meta.url))).expected.config;
- await service.complete(task.id,{leaseToken:lease.lease_token,config:{...base,templateId:'pixel-world-v1',content:JSON.parse(lease.brief_json).content}});
+ await service.complete(task.id,{leaseToken:lease.lease_token,config:{...base,templateId,content:JSON.parse(lease.brief_json).content}});
  const result=await service.getTask('owner',task.id);
  const stored=JSON.parse((await s.db.prepare('SELECT config_json FROM projects WHERE id=?').get(result.projectId)).config_json);
  assert.deepEqual(Buffer.from(stored.publicResume.dataUrl.split(',')[1],'base64'),bytes);

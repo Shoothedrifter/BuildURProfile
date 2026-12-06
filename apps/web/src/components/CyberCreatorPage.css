@@ -430,3 +430,6 @@
   .cyber-glass-backdrop { display: none; }
   .cyber-hero h1, .cyber-about h2, .cyber-capabilities h2, .cyber-projects h2, .cyber-generic h2, .cyber-contact-content h2, .cyber-work h2, .cyber-optional-section h2 { background: none; color: CanvasText; -webkit-text-fill-color: currentColor; }
 }
+
+.cyber-hero-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
+@media (max-width: 600px) { .cyber-hero-bottom:has(.cyber-hero-actions a[download]) { flex-wrap: wrap; }.cyber-hero-actions { justify-content: flex-start; } }

@@ -440,3 +440,7 @@
   .warm-macaron *, .warm-macaron *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
   .warm-macaron .macaron-photo-frame:hover { transform: rotate(2.2deg); }
 }
+
+.warm-macaron .macaron-hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.warm-macaron .macaron-resume-download { text-decoration: none; }
+.warm-macaron .macaron-resume-download::after { content: none; }
