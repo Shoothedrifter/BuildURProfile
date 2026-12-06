@@ -75,7 +75,7 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
     </div>
     {kind === "basicInfo" && <p className="proof-module-identity-note">姓名用于作品集首屏；已勾选的邮箱或电话仅用于页尾联系。其他字段与补充内容只留在草稿，不进入网站。</p>}
     {!section.visible && kind !== "basicInfo" && <div className="proof-hidden-note">
-      <p>已隐藏，不进入生成网站；数据仍保留。</p>
+      <p>已隐藏，不进入生成网站。</p>
       <ProofButton variant="quiet" onClick={() => onVisibleChange(true)}>显示模块</ProofButton>
     </div>}
     {expanded && <div className="proof-module-body" id={`module-${kind}-body`}>

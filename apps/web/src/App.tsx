@@ -66,7 +66,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [draft, setDraft] = useState<ResumeDraft | null>(null);
   const [agentDraft, setAgentDraft] = useState<ResumeDraftV2 | null>(null);
   const [confirmedContent, setConfirmedContent] = useState<ResumeContent | null>(null);
-  const [role, setRole] = useState<JobRole>("frontend-creative-developer");
+  // 风格页已不再让用户选展示方向：生成请求固定带默认方向（服务端要求必填且在白名单内）
+  const role: JobRole = "frontend-creative-developer";
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateId | null>(null);
   const [generated, setGenerated] = useState<DesignConfig | null>(null);
@@ -876,7 +877,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     onUpdateGroup={updateGroup}
     onReclassify={reclassify}
     onConfirm={confirm}
-    onRoleChange={setRole}
     onApplyAnswers={setAnswers}
     onSelectTemplate={setSelectedTemplate}
     onGenerate={() => void generate()}

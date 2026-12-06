@@ -491,12 +491,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-style-options button > b { font-size: 12px; font-weight: 700; line-height: 1.5; }
 .proof-style-controls .proof-style-preserve { font-size: 12.5px; }
 .proof-style-card > .proof-button { justify-self: start; }
-/* ⑬ 展示方向分段控件：连体按钮组 + 硬阴影，选中项浅橙底墨字（style.html .seg） */
-.proof-role-segment [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 0; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); overflow: hidden; box-shadow: 2px 2px 0 var(--proof-line); }
-.proof-role-segment [role="radio"] { flex: 1 1 auto; padding: 9px 6px; border: 0; border-right: 1px solid rgba(38, 38, 38, .2); background: var(--proof-surface); font: inherit; font-size: 12.5px; color: var(--proof-muted); cursor: pointer; }
-.proof-role-segment [role="radio"]:last-child { border-right: 0; }
-.proof-role-segment [role="radio"][aria-checked="true"] { background: var(--proof-accent); color: var(--proof-ink); font-weight: 700; }
-.proof-role-segment [role="radio"]:disabled { opacity: .6; cursor: not-allowed; }
 /* 操作行：「← 返回资料」与生成并排（style.html），桌面右栏底部粘性；粘性时用页面底色遮住下方滚动内容 */
 .proof-style-generate { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 14px 0 0; background: var(--proof-bg); }
 .proof-style-generate .proof-button--primary { flex: 1; justify-content: center; }

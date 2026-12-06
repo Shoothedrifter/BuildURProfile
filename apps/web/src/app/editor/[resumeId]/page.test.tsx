@@ -398,9 +398,11 @@ it("keeps a hidden module's data with a notice", async () => {
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
   fireEvent.click(checklist().getByRole("button", { name: /荣誉奖项/ }));
-  expect(screen.getByText(/已隐藏，不进入生成网站/)).toBeInTheDocument();
+  // 提示只说后果，不再附一句「数据仍保留」
+  expect(screen.getByText("已隐藏，不进入生成网站。")).toBeInTheDocument();
+  expect(screen.queryByText(/数据仍保留/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "显示模块" }));
-  expect(screen.queryByText(/已隐藏，不进入生成网站/)).not.toBeInTheDocument();
+  expect(screen.queryByText("已隐藏，不进入生成网站。")).not.toBeInTheDocument();
 });
 
 it("drops the per-entry source excerpt while still loading the source blocks", async () => {

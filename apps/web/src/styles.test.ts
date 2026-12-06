@@ -296,3 +296,9 @@ it("drops the PDF jump button and active entry outline but keeps the highlight s
   expect(cssSource).not.toMatch(/\.proof-entry-source-page/);
   expect(cssSource).toMatch(/\n\.proof-entry-source-text\s*\{[^}]*\}/);
 });
+
+// 风格页的「展示方向」分段控件已删除：生成固定按默认方向，连体按钮组的样式一并清掉
+it("drops the role segmented control styles", () => {
+  expect(cssSource).not.toMatch(/\.proof-role-segment/);
+  expect(workflowSource).not.toMatch(/\.proof-role-segment/);
+});
