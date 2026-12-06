@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { ServiceError } from "../service.mjs";
 import { loadStyleRecipe } from "../../../../../packages/skills/src/wibi.ts";
-import { PIXEL_AVATAR_STYLE_ID } from "../../../../../packages/skills/src/avatar-catalog.ts";
+import { CYBER_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID } from "../../../../../packages/skills/src/avatar-catalog.ts";
+import { loadCyberAvatarRecipe } from "../../../../../packages/skills/src/cyber-avatar.ts";
 import { loadPixelAvatarRecipe } from "../../../../../packages/skills/src/pixel-avatar.ts";
 import {
   isPixelCandidateWorkflow, PIXEL_CANDIDATE_EXPIRED_MESSAGE, PIXEL_LAYER_WORKFLOW_VERSION,
@@ -88,9 +89,14 @@ export function validateAgentToken(token) {
   return token;
 }
 
+function loadAvatarRecipe(id) {
+  if (id === CYBER_AVATAR_STYLE_ID) return loadCyberAvatarRecipe();
+  return id === PIXEL_AVATAR_STYLE_ID ? loadPixelAvatarRecipe(id) : loadStyleRecipe(id);
+}
+
 /** The Node service remains the sole owner of task, session, asset and payment storage. */
 export async function handleInternalAgentRoutes({ req, res, parts, service, agentToken, queueNotifications,
-  bodyJson, sendJson, styleLoader = id => id === PIXEL_AVATAR_STYLE_ID ? loadPixelAvatarRecipe(id) : loadStyleRecipe(id) }) {
+  bodyJson, sendJson, styleLoader = loadAvatarRecipe }) {
   requireAgentToken(req, agentToken);
   if (req.method === "POST" && parts.length === 3 && parts[2] === "lease") {
     const input = await bodyJson(req, 4096);

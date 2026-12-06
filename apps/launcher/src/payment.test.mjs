@@ -160,6 +160,42 @@ test("personal pixel HTML routes preserve the avatar selection and enforce CSRF 
   assert.equal((await exporter.getProject(owner, project.id)).config.heroArtwork, undefined);
 });
 
+test("saved cyber artwork survives asset expiry and appears in HTML and paid sharing", async t => {
+  const assetRoot = mkdtempSync(join(tmpdir(), "burp-cyber-delivery-"));
+  t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, now: () => time });
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=", "base64");
+  const embedded = `data:image/png;base64,${image.toString("base64")}`;
+  const base = { ...pixelConfig(), templateId: "cyber-creator-v1" };
+  const project = await service.createProject("owner", base);
+  const photo = await generation.savePortrait("owner", embedded);
+  const task = await generation.enqueue("owner", { config: base, portraitAssetId: photo.id, idempotencyKey: "cyber-delivery" });
+  const lease = await generation.leaseNext();
+  const completion = { config: base, leaseToken: lease.lease_token };
+  assert.equal(await generation.complete(task.id, completion), false);
+  await generation.storeOutput(task.id, { bytes: image, mime: "image/png" }, lease.lease_token);
+  await generation.storeCutout(task.id, { bytes: image, mime: "image/png" }, lease.lease_token);
+  assert.equal(await generation.complete(task.id, completion), true);
+  const { heroArtwork } = await generation.getTask("owner", task.id);
+  const readAsDataUrl = async (url) => {
+    const asset = await generation.readArtworkAsset("owner", url.split("/").at(-1));
+    return `data:${asset.mime};base64,${asset.bytes.toString("base64")}`;
+  };
+  const artwork = { ...heroArtwork, assetUrl: await readAsDataUrl(heroArtwork.assetUrl),
+    cutoutAssetUrl: await readAsDataUrl(heroArtwork.cutoutAssetUrl) };
+  await service.updateProject("owner", project.id, { ...base, heroArtwork: artwork }, project.revision);
+  time += 8 * 86400000;
+  assert.deepEqual((await service.getProject("owner", project.id)).config.heroArtwork, artwork);
+  const download = await service.issueDownload("owner", project.id);
+  const html = buildStaticHtml((await service.getDownload("owner", download.token)).config, "", "");
+  assert.ok(html.includes(artwork.cutoutAssetUrl));
+  assert.ok(!html.includes("/api/hero-assets/"));
+  await assert.rejects(() => service.publish("owner", project.id), { status: 402 });
+  await service.notify(paidNotice(await service.checkout("owner", project.id, "share")));
+  const share = await service.publish("owner", project.id);
+  assert.deepEqual((await service.readShare(share.token)).config.heroArtwork, artwork);
+});
+
 test("warm macaron hero photo stays embedded in share and export after the portrait expires", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-macaron-delivery-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));

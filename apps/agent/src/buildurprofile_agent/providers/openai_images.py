@@ -57,8 +57,9 @@ class OpenAIImageProvider:
         prompt = (
             "Image 1 is the user's portrait and the sole identity reference. Preserve facial identity, "
             "expression, head angle, existing accessories and number of people. Follow the style instructions "
-            "for cropping, clothing visibility, hair treatment and background. Other images are style "
-            "references only; do not copy their people or objects. Create one square portfolio hero image "
+            "for cropping, clothing visibility, hair treatment and background. "
+            + ("Other images are style references only; do not copy their people or objects. " if references else "")
+            + "Create one square portfolio hero image "
             "without text, watermark, collage or split screen.\n\n"
             f"Style summary:\n{summary}\n\nFull style instructions:\n{instructions}"
         )

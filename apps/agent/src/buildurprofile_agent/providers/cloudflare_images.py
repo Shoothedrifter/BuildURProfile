@@ -145,14 +145,17 @@ class CloudflareImageProvider:
         instructions = recipe.get("instructions")
         summary = recipe.get("localSummary", "")
         pixel = recipe.get("id") == "pixel-halfbody-v1"
+        reference_note = {
+            1: "Image 1 is a style reference only; do not copy its person or props. ",
+            2: "Images 1 and 2 are style references only; do not copy their people or objects. ",
+        }.get(len(references), "")
         if not isinstance(instructions, str) or not instructions or len(instructions) > 30_000:
             raise ImageProviderError("STYLE_UNAVAILABLE")
         prompt = (
             "Image 0 is the user's portrait and the sole identity reference. Preserve facial identity, "
             "expression, head angle, existing accessories and number of people. Follow the style instructions "
             "for cropping, clothing visibility, hair treatment and background. "
-            + ("Image 1 is a style reference only; do not copy its person or props. " if pixel
-               else "Images 1 and 2 are style references only; do not copy their people or objects. ")
+            + reference_note
             + "Create one square portfolio hero image "
             "without text, watermark, collage or split screen.\n\n"
             f"Style summary:\n{summary}\n\nFull style instructions:\n{instructions}"

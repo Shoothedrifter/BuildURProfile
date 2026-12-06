@@ -1,6 +1,6 @@
 import type { DesignConfig, DesignConfigV4, HeroPhoto, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import { toPublishedConfig } from "./publication";
-import { PIXEL_AVATAR_STYLE_ID } from "../../../../packages/skills/src/avatar-catalog";
+import { CYBER_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID } from "../../../../packages/skills/src/avatar-catalog";
 import { csrfToken } from "./sessionApi";
 
 export type HeroArtwork = NonNullable<DesignConfig["heroArtwork"]>;
@@ -75,13 +75,15 @@ export const generationApi = {
     const data = await request<{ styles: { id: string }[] }>("/api/avatar-styles");
     return data.styles.some(style => style.id === PIXEL_AVATAR_STYLE_ID);
   },
-  async generatePixelAvatar(dataUrl: string, config: DesignConfig, signal: AbortSignal): Promise<HeroArtwork> {
+  async generateAvatar(dataUrl: string, config: DesignConfig, signal: AbortSignal): Promise<HeroArtwork> {
+    const cyber = "templateId" in config && config.templateId === "cyber-creator-v1";
+    const styleId = cyber ? CYBER_AVATAR_STYLE_ID : PIXEL_AVATAR_STYLE_ID;
     signal.throwIfAborted();
     const portrait = await request<{ id: string }>("/api/portraits", { dataUrl });
     signal.throwIfAborted();
     // Public download attachments stay with the Web project, never the avatar task.
     const { heroArtwork: _oldArtwork, publicResume: _publicResume, ...baseConfig } = config;
-    const task = await request<{ id: string }>("/api/generations", { portraitAssetId: portrait.id,
+    const task = await request<{ id: string }>("/api/generations", { portraitAssetId: portrait.id, ...(cyber ? { styleId } : {}),
       idempotencyKey: crypto.randomUUID(), config: toPublishedConfig(baseConfig) });
     const cancel = () => request(`/api/generations/${encodeURIComponent(task.id)}/cancel`, {}).catch(() => {});
     if (signal.aborted) {
@@ -92,7 +94,7 @@ export const generationApi = {
     signal.addEventListener("abort", cancelOnAbort, { once: true });
     try {
       const result = await waitForTask(task.id, generationEpoch, undefined, signal);
-      if (result.heroArtwork?.styleId !== PIXEL_AVATAR_STYLE_ID) throw new Error("生成任务缺少像素头像，请重试。");
+      if (result.heroArtwork?.styleId !== styleId) throw new Error(cyber ? "生成任务缺少赛博头像，请重试。" : "生成任务缺少像素头像，请重试。");
       return result.heroArtwork;
     } catch (error) {
       if (!signal.aborted) await cancel();

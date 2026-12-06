@@ -89,13 +89,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [photoName, setPhotoName] = useState("");
   const pixelAvatarAvailability = usePixelAvatarAvailability();
   const [pixelArtwork, setPixelArtwork] = useState<NonNullable<DesignConfig["heroArtwork"]> | null>(null);
-  const pixelAvatarRequest = useRef<AbortController | null>(null);
+  const avatarRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    return () => pixelAvatarRequest.current?.abort();
+    return () => avatarRequest.current?.abort();
   }, []);
   useEffect(() => {
     if (phase !== "result" && phase !== "delivery") {
-      pixelAvatarRequest.current?.abort();
+      avatarRequest.current?.abort();
       setPixelArtwork(null);
     }
   }, [phase]);
@@ -382,8 +382,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   // 照片来自文件选择或拖放，input 的 value 由 AvatarPicker 自行清空
   const onPhoto = (file: File) => {
     setError("");
+    setResultError("");
     const version = ++generationVersion.current;
-    pixelAvatarRequest.current?.abort();
+    avatarRequest.current?.abort();
     photoDataRef.current = null;
     void generationApi.cancelSavedGeneration();
     setGeneratingAvatar(false);
@@ -398,14 +399,16 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setProgress("");
     }).catch((cause) => {
       if (version !== generationVersion.current) return;
-      setError(cause instanceof Error ? cause.message : "照片读取失败，请重新选择。");
+      const message = cause instanceof Error ? cause.message : "照片读取失败，请重新选择。";
+      if (phase === "result") setResultError(message);
+      else setError(message);
       setProgress("");
     });
   };
 
   const clearPhoto = () => {
     generationVersion.current++;
-    pixelAvatarRequest.current?.abort();
+    avatarRequest.current?.abort();
     setPixelArtwork(null);
     photoDataRef.current = null;
     void generationApi.cancelSavedGeneration();
@@ -413,6 +416,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setPhotoName("");
     setGeneratingAvatar(false);
     setProgress("");
+    setResultError("");
     setGenerated((previous) => {
       if (!previous?.heroArtwork && !(previous as DesignConfigV4)?.heroPhoto) return previous;
       const { heroArtwork: _ignored, heroPhoto: _ignoredPhoto, ...withoutAssets } = previous as DesignConfigV4;
@@ -436,27 +440,42 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
+  const generatePortrait = async (dataUrl: string, sourceConfig: DesignConfig, signal: AbortSignal) => {
+    const artwork = await generationApi.generateAvatar(dataUrl, sourceConfig, signal);
+    await preloadPortraitImage(artwork.assetUrl, signal);
+    if (!artwork.cutoutAssetUrl) return artwork;
+    try {
+      await preloadPortraitImage(artwork.cutoutAssetUrl, signal);
+      return artwork;
+    } catch {
+      signal.throwIfAborted();
+      const { cutoutAssetUrl: _unavailable, ...original } = artwork;
+      return original;
+    }
+  };
+
   const runAvatarGeneration = async (sourceConfig: DesignConfig) => {
-    if (!photoDataUrl || pixelAvatarAvailability !== "enabled" ||
-      !("templateId" in sourceConfig) || sourceConfig.templateId !== "pixel-world-v1") return;
+    const templateId = "templateId" in sourceConfig ? sourceConfig.templateId : undefined;
+    const cyber = templateId === "cyber-creator-v1";
+    if (!photoDataUrl || (!cyber && (templateId !== "pixel-world-v1" || pixelAvatarAvailability !== "enabled"))) return;
     const sourcePhoto = photoDataRef.current;
     const version = ++generationVersion.current;
-    pixelAvatarRequest.current?.abort();
+    avatarRequest.current?.abort();
     const controller = new AbortController();
-    pixelAvatarRequest.current = controller;
+    avatarRequest.current = controller;
     setGeneratingAvatar(true);
     setResultError("");
-    setProgress("正在生成你的个性化像素 IP…");
+    setProgress(cyber ? "正在生成赛博头像…" : "正在生成你的个性化像素 IP…");
     try {
-      const heroArtwork = await generationApi.generatePixelAvatar(photoDataUrl, sourceConfig, controller.signal);
-      await preloadPortraitImage(heroArtwork.assetUrl, controller.signal);
+      const heroArtwork = await generatePortrait(photoDataUrl, sourceConfig, controller.signal);
       if (controller.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
-      setPixelArtwork(heroArtwork);
+      if (cyber) setGenerated(previous => previous && { ...previous, heroArtwork });
+      else setPixelArtwork(heroArtwork);
     } catch (cause) {
       if (controller.signal.aborted || version !== generationVersion.current) return;
-      setResultError(cause instanceof Error ? cause.message : "像素头像生成失败，请重试。");
+      setResultError(cause instanceof Error ? cause.message : "头像生成失败，请重试。");
     } finally {
-      if (pixelAvatarRequest.current === controller) pixelAvatarRequest.current = null;
+      if (avatarRequest.current === controller) avatarRequest.current = null;
       if (version === generationVersion.current) {
         setProgress("");
         setGeneratingAvatar(false);
@@ -468,12 +487,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     if ((!draft && !agentDraft) || !selectedTemplate || (!agentDraft && !isAssessmentComplete(answers))) return;
     // 暖调马卡龙支持照片直出：上传即入私有资产区直接展示，不受肖像生成门控限制。
     const macaronDirect = selectedTemplate === "warm-macaron-v1";
+    const cyber = Boolean(agentDraft && selectedTemplate === "cyber-creator-v1");
     const portrait = macaronDirect && photoDataUrl ? { dataUrl: photoDataUrl } : undefined;
     if (photoDataUrl && selectedTemplate === "pixel-world-v1" && pixelAvatarAvailability !== "enabled") {
       setError(pixelAvatarUnavailableMessage(pixelAvatarAvailability));
       return;
     }
-    if (photoDataUrl && selectedTemplate !== "pixel-world-v1" && !macaronDirect) {
+    if (photoDataUrl && selectedTemplate !== "pixel-world-v1" && !macaronDirect && !cyber) {
       setError("当前模板暂不支持照片生成，请移除照片后重试。");
       return;
     }
@@ -492,8 +512,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     const content = confirmation.content;
-    const pixelPhoto = selectedTemplate === "pixel-world-v1" ? photoDataUrl : null;
-    const sourcePhoto = portrait || pixelPhoto ? photoDataRef.current : null;
+    const avatarPhoto = cyber || selectedTemplate === "pixel-world-v1" ? photoDataUrl : null;
+    const sourcePhoto = portrait || avatarPhoto ? photoDataRef.current : null;
     const version = ++generationVersion.current;
     void generationApi.cancelSavedGeneration();
     setGeneratingAvatar(true);
@@ -511,14 +531,18 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       if (version !== generationVersion.current || (sourcePhoto && sourcePhoto !== photoDataRef.current)) return;
       if (!isRenderableConfig(result.config)) throw new Error("生成任务返回的作品配置不完整，请重试。");
       let artwork: NonNullable<DesignConfig["heroArtwork"]> | null = null;
-      if (pixelPhoto) {
-        pixelAvatarRequest.current?.abort();
+      let avatarError = "";
+      if (avatarPhoto) {
+        avatarRequest.current?.abort();
         avatarController = new AbortController();
-        pixelAvatarRequest.current = avatarController;
-        setProgress("正在生成你的个性化像素 IP，完成后将一起展示作品集…");
-        artwork = await generationApi.generatePixelAvatar(pixelPhoto, result.config, avatarController.signal);
-        if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
-        await preloadPortraitImage(artwork.assetUrl, avatarController.signal);
+        avatarRequest.current = avatarController;
+        setProgress(cyber ? "正在生成赛博头像，完成后将一起展示作品集…" : "正在生成你的个性化像素 IP，完成后将一起展示作品集…");
+        try {
+          artwork = await generatePortrait(avatarPhoto, result.config, avatarController.signal);
+        } catch (cause) {
+          if (!cyber) throw cause;
+          avatarError = cause instanceof Error ? cause.message : "赛博头像生成失败，请在设置中重试。";
+        }
         if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
       }
       if (result.projectId) {
@@ -528,14 +552,16 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       }
       setResultResumeId(result.projectId ? result.resumeId ?? null : result.resumeId ?? agentDraft?.resumeId ?? null);
       void paymentApi.projects().then(setProjects).catch(()=>{});
-      showResult({ ...result.config, ...(result.heroArtwork ? { heroArtwork: result.heroArtwork } : {}),
+      const heroArtwork = (cyber && artwork) || result.heroArtwork;
+      showResult({ ...result.config, ...(heroArtwork ? { heroArtwork } : {}),
         ...(result.heroPhoto ? { heroPhoto: result.heroPhoto } : {}) } as DesignConfig);
-      if (artwork) setPixelArtwork(artwork);
+      if (artwork && !cyber) setPixelArtwork(artwork);
+      if (avatarError) setResultError(avatarError);
     } catch (cause) {
       if (version !== generationVersion.current || avatarController?.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "作品生成失败，请重试。");
     } finally {
-      if (avatarController && pixelAvatarRequest.current === avatarController) pixelAvatarRequest.current = null;
+      if (avatarController && avatarRequest.current === avatarController) avatarRequest.current = null;
       if (version === generationVersion.current) {
         setProgress("");
         setGeneratingAvatar(false);
@@ -711,7 +737,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     generationVersion.current++;
-    pixelAvatarRequest.current?.abort();
+    avatarRequest.current?.abort();
     setGeneratingAvatar(false);
     setPixelArtwork(null);
     pdfVersion.current++;

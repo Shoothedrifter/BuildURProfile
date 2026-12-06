@@ -19,7 +19,7 @@ it("does not enqueue or retain a task after the user removes a pending portrait"
     throw new Error(`Unexpected request: ${path}`);
   }));
   const controller = new AbortController();
-  const pending = generationApi.generatePixelAvatar("data:image/png;base64,aGVsbG8=", rawConfig as DesignConfig, controller.signal);
+  const pending = generationApi.generateAvatar("data:image/png;base64,aGVsbG8=", rawConfig as DesignConfig, controller.signal);
   await vi.waitFor(() => expect(calls).toContain("/api/portraits"));
   controller.abort();
   finishUpload(new Response(JSON.stringify({ id: "portrait-id" }), { status: 201 }));
@@ -119,7 +119,7 @@ it("Pixel World uploads photo only on request and never replaces the base task p
     if (path === "/api/generations/pixel-task") return Response.json({ status: "SUCCEEDED", config, heroArtwork: artwork });
     throw new Error(`Unexpected request: ${path}`);
   }));
-  const result = await generationApi.generatePixelAvatar("data:image/png;base64,AAAA", config, new AbortController().signal);
+  const result = await generationApi.generateAvatar("data:image/png;base64,AAAA", config, new AbortController().signal);
   expect(result).toEqual(artwork);
   expect(calls.filter(path => path !== "/api/session")).toEqual(["/api/portraits", "/api/generations", "/api/generations/pixel-task"]);
   expect(sessionStorage.getItem("burp-avatar-task")).toBe("base-task");
@@ -136,7 +136,7 @@ it("cancels a Pixel World task when the first status poll fails", async () => {
     if (path === "/api/generations/pixel-offline/cancel") return Response.json({ status: "CANCELLED" });
     throw new Error(`Unexpected request: ${path}`);
   }));
-  await expect(generationApi.generatePixelAvatar("data:image/png;base64,AAAA", rawConfig as DesignConfig, new AbortController().signal))
+  await expect(generationApi.generateAvatar("data:image/png;base64,AAAA", rawConfig as DesignConfig, new AbortController().signal))
     .rejects.toThrow("结果暂不可用");
   expect(calls.at(-1)).toBe("/api/generations/pixel-offline/cancel");
   expect(sessionStorage.getItem("burp-avatar-task")).toBeNull();

@@ -5,7 +5,7 @@ import { transaction } from './database.mjs';
 import { activeResumeProject } from "./project-matching.mjs";
 import { createAssetStore } from "./generation/assets.mjs";
 import { createGenerationQueue } from "./generation/queue.mjs";
-import { listAvatarStyles, PIXEL_AVATAR_STYLE_ID } from "../../skills/src/avatar-catalog.ts";
+import { CYBER_AVATAR_STYLE_ID, listAvatarStyles, PIXEL_AVATAR_STYLE_ID } from "../../skills/src/avatar-catalog.ts";
 
 export { cleanGenerationBrief } from "./generation/brief.mjs";
 
@@ -17,7 +17,8 @@ export function createGenerationService({ db, assetRoot = "data/avatar-assets", 
   const queue = createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
     pixelAvatarEnabled, requireBrief, readResumeSource });
   return {
-    avatarStyles: pixelAvatarEnabled ? listAvatarStyles().filter(({ id }) => id === PIXEL_AVATAR_STYLE_ID) : [],
+    avatarStyles: listAvatarStyles().filter(({ id }) =>
+      id === CYBER_AVATAR_STYLE_ID || (pixelAvatarEnabled && id === PIXEL_AVATAR_STYLE_ID)),
     savePortrait: assets.savePortrait,
     readAsset: assets.readAsset,
     readArtworkAsset: assets.readArtworkAsset,
