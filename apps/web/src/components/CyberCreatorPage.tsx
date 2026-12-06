@@ -1,3 +1,4 @@
+import {ResumeDownload} from "./ResumeDownload";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./CyberCreatorPage.css";
 import type { MouseEvent } from "react";
@@ -162,7 +163,7 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
               onError={hasCutout ? () => setCutoutFailed(true) : undefined} />
           : !defaultPortraitFailed && <img src={defaultPortraitUrl} alt="赛博科技默认中性动漫形象" onError={() => setDefaultPortraitFailed(true)} />}</div>
         <div className="cyber-hero-bottom"><p>{previewHeadline ?? ([profile.role, profile.location].filter(Boolean).join(" · ") || profile.summary || "")}</p>
-          {hasContact && <a href="#contact" className="cyber-contact-button">联系我 ↗</a>}</div>
+          <div className="cyber-hero-actions">{hasContact && <a href="#contact" className="cyber-contact-button">联系我 ↗</a>}<ResumeDownload resume={config.publicResume} className="cyber-contact-button"/></div></div>
         <span className="cyber-hero-side">SCROLL TO EXPLORE ↓</span>
       </section>
 

@@ -563,7 +563,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           </div>
         </ProofCard>
         {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
-        {pixelSelected && <p className="editor-hint">生成的像素作品集会附上最初上传的完整简历 PDF，HR 可直接下载。分享或导出前，请确认原简历中的个人信息适合公开。</p>}
+        <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p>
         <section className="proof-style-generate">
           {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
             : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}

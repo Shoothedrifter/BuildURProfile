@@ -63,3 +63,26 @@ describe("共享章节标签", () => {
     expect(pixelFontChapterLabels()).toEqual({ top: "起点", about: "关于", works: "作品", experience: "经历", contact: "联系" });
   });
 });
+
+describe('真实像素标题的完整字形',()=>{
+  it('collects dynamic headings and the brain scene while leaving body text out',async()=>{
+    const {pixelFontHeadingText}=await import('./pixelFontLabels.mjs');
+    const text=pixelFontHeadingText({content:{profile:{name:'高艺云'},resume:{sections:[
+      {kind:'projects',items:[{title:'Emoji-ing 情感交互装置项目',details:'正文隐私样例'}]},
+      {kind:'workExperience',items:[{title:'星际体验设计师'}]}
+    ]}}});
+    for(const char of '高艺云Emoji-ing 情感交互装置项目星际体验设计师想法，在实践中生长实习/工作经历')expect(text).toContain(char);
+    expect(text).not.toContain('隐');
+  });
+  it('splits large heading sets into bounded font requests without dropping glyphs',async()=>{
+    const {pixelFontHeadingText,pixelFontHeadingCss}=await import('./pixelFontLabels.mjs');
+    const title=Array.from({length:500},(_,i)=>String.fromCodePoint(0x4e00+i)).join('');
+    const text=pixelFontHeadingText({content:{profile:{name:'高艺云'},resume:{sections:[{items:[{title}]}]}}});
+    const css=pixelFontHeadingCss(text);
+    const chunks=[...css.matchAll(/text=([^"\s)]+)/g)].map(m=>decodeURIComponent(m[1]));
+    expect(chunks.length).toBeGreaterThan(1);
+    for(const chunk of chunks)expect(Array.from(chunk).length).toBeLessThanOrEqual(192);
+    expect(new Set(Array.from(chunks.join('')))).toEqual(new Set(Array.from(text)));
+    expect(css).toContain('unicode-range:');
+  });
+});

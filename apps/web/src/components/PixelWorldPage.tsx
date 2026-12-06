@@ -1,10 +1,11 @@
+import {PixelSkillToolbox} from "./PixelSkillToolbox";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { DesignConfigV4, ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import {
   dateField, pixelAddressFromLocation, pixelAddressHref, pixelWorldPresentation,
   type PixelAddress, type PixelAddressMode, type PixelChapter,
 } from "../lib/pixelWorldPresentation";
-import { pixelFontChapterLabels, pixelFontFaceCss, pixelFontRequestHref } from "../lib/pixelFontLabels.mjs";
+import { pixelFontChapterLabels, pixelFontHeadingText, pixelFontHeadingCss } from "../lib/pixelFontLabels.mjs";
 import { usePixelCountUp, usePixelMagnet, usePixelMotionPreference, usePixelRipple } from "../lib/usePixelMotion";
 import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./PixelWorldProjects";
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
@@ -29,7 +30,7 @@ type Props = {
   gazeDisabled?: boolean;
 };
 
-function PixelEntry({ item, resolveImage, Title = "h4" }: { item: ResumeDisplayItem; resolveImage: ResumeImageResolver; Title?: "h3" | "h4" }) {
+function PixelEntry({ item, resolveImage, Title = "h4", expandDetails = false }: { item: ResumeDisplayItem; resolveImage: ResumeImageResolver; Title?: "h3" | "h4"; expandDetails?: boolean }) {
   const summary = item.details.trim();
   const source = item.sourceText?.trim();
   const long = summary.length > 480 || summary.split(/\r?\n/).length > 6;
@@ -37,7 +38,7 @@ function PixelEntry({ item, resolveImage, Title = "h4" }: { item: ResumeDisplayI
   const { text, links, images } = item.supplement;
   return <article className="pixel-entry">
     {item.title.trim() && <Title>{item.title}</Title>}
-    {summary && (long ? <details className="pixel-entry-details"><summary>展开内容</summary>
+    {summary && (long && !expandDetails ? <details className="pixel-entry-details"><summary>展开内容</summary>
       <p className="pixel-copy">{summary}</p></details> : <p className="pixel-copy">{summary}</p>)}
     {highlights.length > 0 && <PixelDataCard highlights={highlights} />}
     {(item.facts.length > 0 || text.trim() || links.length > 0 || images.length > 0) &&
@@ -52,6 +53,8 @@ function ResumeSection({ section, resolveImage }: { section: VisibleSection; res
   const headingId = useId();
   if (section.kind === 'workExperience') return <PixelWorkExperience items={section.items} title={section.label}
     renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} />} />;
+  if (section.kind === 'skills') return <PixelSkillToolbox items={section.items} title={section.label}
+    renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} expandDetails />} />;
   const chronological = ["workExperience", "education", "campusExperience"].includes(section.kind);
   return <section className="pixel-resume-section" aria-labelledby={headingId}>
     <h3 id={headingId}>{section.label}</h3>
@@ -74,6 +77,7 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
 export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash = false,
   staticDecorations = false, defaultPortraitUrl = pixelDefaultPortrait, loadFont = true, gazeDisabled = false }: Props) {
   const { name, role, intro, about, projects, experience, email, phone, phoneNumber } = useMemo(() => pixelWorldPresentation(config), [config]);
+  const fontText = useMemo(() => pixelFontHeadingText(config), [config]);
   const hasAbout = about.length > 0;
   const hasWorks = projects.length > 0;
   const hasExperience = experience.length > 0;
@@ -121,10 +125,10 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     if (mode === "export" || !loadFont) return;
     // 预览与分享模式按需加载像素字体子集；离线导出由导出器内嵌 data URI。
     const style = document.createElement("style");
-    style.textContent = pixelFontFaceCss(pixelFontRequestHref(name));
+    style.textContent = pixelFontHeadingCss(fontText);
     document.head.appendChild(style);
     return () => { style.remove(); };
-  }, [mode, name, loadFont]);
+  }, [mode, fontText, loadFont]);
 
   useEffect(() => {
     if (mode === "preview") return;

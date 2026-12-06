@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { ServiceError } from "./service.mjs";
 import { buildStaticHtml } from "./export.mjs";
 import { createPixelFontService } from "./pixel-font.mjs";
-import { pixelFontGlyphs } from "../lib/pixelFontLabels.mjs";
+import { pixelFontHeadingText } from "../lib/pixelFontLabels.mjs";
 import { handleGenerationRoutes } from "./routes/generations.mjs";
 import { handleInternalAgentRoutes, validateAgentToken } from "./routes/internal-agent.mjs";
 import { createGitHubPagesService } from "./github-pages.mjs";
@@ -93,7 +93,7 @@ export function createRequestHandler({ db, service, generationService = null, re
   const projectRecovery = createProjectRecovery({ db, service, secret });
   async function renderHtml(sessionId, config) {
     const fontSubset = config?.templateId === "pixel-world-v1"
-      ? await pixelFont.readSubset(pixelFontGlyphs(config.content?.profile?.name ?? ""))
+      ? await pixelFont.readSubset(pixelFontHeadingText(config))
       : null;
     const media = new Map();
     for (const id of resumeImageIds(config)) media.set(id, await service.readProjectMedia(sessionId, id));

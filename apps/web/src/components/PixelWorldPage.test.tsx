@@ -59,7 +59,7 @@ it("shows one continuous story with ordered project rows, skill and experience c
   const rows = within(archive).getAllByRole("article");
   expect(rows.map(row => within(row).getByRole("heading").textContent)).toEqual(["无图项目", "第二个项目"]);
   expect(within(rows[0]).queryByRole("img")).toBeNull();
-  expect(screen.getByText("数据处理")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "数据处理" })).toBeVisible();
   for (const date of screen.getAllByText("2025.06—2025.12")) expect(date).toBeVisible();
   expect(screen.queryByText("不公开年龄")).toBeNull();
   expect(screen.queryByRole("link", { name: "联系" })).toBeNull();
@@ -473,7 +473,7 @@ it("已确认成果渲染为像素数据卡片：校园指标网格与奖项条�
   expect([...bars].map(bar => (bar.querySelector("i") as HTMLElement).style.getPropertyValue("--share"))).toEqual(["30%", "55%", "15%"]);
   expect(bars[0].textContent).toBe("国家级18项");
   expect(document.querySelector(".pixel-highlights")).toBeNull();
-  expect(screen.getByText("调研").closest(".pixel-resume-item")!.querySelector(".pixel-data")).toBeNull();
+  expect(screen.getByText("调研").closest("article")!.querySelector(".pixel-data")).toBeNull();
 });
 
 it("奖项分层总量为 0 时占比为 0% 而非 NaN", () => {
