@@ -20,7 +20,7 @@ async function inlineImage(source: string, label: string): Promise<string> {
   }
 }
 
-/** Only confirmed content and embedded assets are sent for delivery; the PDF remains local. */
+/** Only confirmed content and embedded assets are sent for delivery; private parsing PDFs stay private; publicResume is an explicit author attachment. */
 export async function inlineConfigImages(config: DesignConfig): Promise<DesignConfig> {
   const heroPhotoSource = (config as DesignConfigV4).heroPhoto;
   const [projects, items, heroArtwork, cutoutArtwork, heroPhoto] = await Promise.all([

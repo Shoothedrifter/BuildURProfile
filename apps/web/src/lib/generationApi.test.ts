@@ -101,7 +101,7 @@ it("uses the persisted project config and revision instead of applying a tempora
 
 it("Pixel World uploads photo only on request and never replaces the base task pointer", async () => {
   sessionStorage.setItem("burp-avatar-task", "base-task");
-  const config = { ...rawConfig, templateId: "pixel-world-v1" } as DesignConfig;
+  const config = { ...rawConfig, templateId: "pixel-world-v1", publicResume: {filename:"resume.pdf",dataUrl:"data:application/pdf;base64,JVBERi0xLjcK"} } as DesignConfig;
   const artwork = { assetUrl: "/api/hero-assets/asset-id", styleId: "pixel-halfbody-v1", alt: "个人像素头像" };
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
@@ -113,6 +113,7 @@ it("Pixel World uploads photo only on request and never replaces the base task p
       expect(body).toMatchObject({ config: { templateId: "pixel-world-v1" }, portraitAssetId: "portrait-id" });
       expect(body).not.toHaveProperty("styleId");
       expect(body.config).not.toHaveProperty("heroArtwork");
+      expect(body.config).not.toHaveProperty("publicResume");
       return Response.json({ id: "pixel-task" });
     }
     if (path === "/api/generations/pixel-task") return Response.json({ status: "SUCCEEDED", config, heroArtwork: artwork });

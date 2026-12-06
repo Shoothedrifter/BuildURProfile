@@ -682,3 +682,15 @@ test("a publication failure records failed delivery without losing payment or le
   assert.ok((await service.publish("owner", id)).token);
   assert.equal((await db.prepare("SELECT status FROM deliveries WHERE project_id=? AND kind='share'").get(id)).status, "DELIVERED");
 });
+
+test("public resume survives project persistence and can be removed without changing ownership", async () => {
+  const base = pixelConfig();
+  const publicResume = { filename: "resume.pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjcKJSVFT0Y=" };
+  const project = await service.createProject("owner", { ...base, publicResume });
+  assert.deepEqual((await service.getProject("owner", project.id)).config.publicResume, publicResume);
+  await assert.rejects(() => service.getProject("other", project.id), {status:404});
+  const html = buildStaticHtml((await service.getProject("owner", project.id)).config, "", "");
+  assert.ok(html.includes(publicResume.dataUrl));
+  await service.updateProject("owner", project.id, base);
+  assert.equal((await service.getProject("owner", project.id)).config.publicResume, undefined);
+});

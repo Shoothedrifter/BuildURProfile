@@ -105,6 +105,8 @@ export type ResumeContent = Readonly<{
   sourceRefs?: Readonly<Record<string, Readonly<{ page: number; excerpt: string }>>>;
 }>;
 
+export type PublicResume = Readonly<{ filename: string; dataUrl: string }>;
+
 /** The JSON-controlled renderer contract. No React or executable code in it. */
 export type DesignConfig = Readonly<{
   styleVector: StyleVector;
@@ -113,6 +115,8 @@ export type DesignConfig = Readonly<{
   stackedCards: StackedCardsConfig;
   content: ResumeContent;
   /** Session-scoped asset in preview; embedded image in saved projects. */
+  /** Web-only: PDF explicitly selected by the author for public download. */
+  publicResume?: PublicResume;
   heroArtwork?: Readonly<{ assetUrl: string; styleId: string; alt: string; cutoutAssetUrl?: string }>;
 }>;
 

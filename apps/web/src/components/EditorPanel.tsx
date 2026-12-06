@@ -1,3 +1,4 @@
+import { PixelDownloadSettings } from "./PixelDownloadSettings";
 import { skillShortLabels } from "../lib/resume";
 import { resumeDisplayContent, RESUME_KINDS, RESUME_LABELS } from '../../../../packages/contracts/src/resume-v2.mjs';
 import { useState } from "react";
@@ -244,6 +245,7 @@ export function EditorPanel(props: Props) {
   return <aside className="editor-panel" aria-label="编辑面板">
     {!props.contentOnly && <><div className="editor-heading"><h2>编辑你的展示</h2><p>修改后实时更新预览。</p></div>
       <InteractionSettings config={config} onChange={onChange} isTouch={isTouch} /></>}
+    {"templateId" in config && config.templateId === "pixel-world-v1" && <PixelDownloadSettings config={config} onChange={onChange}/>}
     {resume.sections.map(s=><PanelGroup key={s.kind} title={RESUME_LABELS[RESUME_KINDS.indexOf(s.kind)]}>{s.items.map(i=><div key={i.itemId} className="editor-item">
       {!['basicInfo','jobIntent'].includes(s.kind) && <><TextField label="标题" value={i.title} onChange={value=>editItem(i.itemId,item=>({...item,title:value}))}/><TextField label="内容" value={i.details} multiline onChange={value=>editItem(i.itemId,item=>({...item,details:value}))}/></>}
       {i.facts.map(f=><TextField key={f.key} label={f.label} value={f.value} onChange={value=>editItem(i.itemId,item=>({...item,facts:item.facts.map(fact=>fact.key===f.key?{...fact,value}:fact)}))}/>)}

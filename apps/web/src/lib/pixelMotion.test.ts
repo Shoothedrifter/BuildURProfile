@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { clamp, countFrames, magnetOffset, parallaxDepth, quantize } from "./pixelMotion";
+import { brainRevealProgress, clamp, countFrames, magnetOffset, parallaxDepth, quantize, recordNearestToLine } from "./pixelMotion";
 
 describe("像素动效纯函数", () => {
+  it('keeps the nearest record highlighted across gaps instead of returning to the first visible card',()=>{
+    const records=[{id:'first',top:0,bottom:200},{id:'second',top:220,bottom:400},{id:'third',top:420,bottom:600}];
+    expect(recordNearestToLine(records,390)).toBe('second');
+    expect(recordNearestToLine(records,408)).toBe('second');
+    expect(recordNearestToLine(records,416)).toBe('third');
+    expect(recordNearestToLine(records,450)).toBe('third');
+    expect(recordNearestToLine([],450)).toBeUndefined();
+  });
+  it('opens the brain while a full-screen stage stays pinned, in bounded pixel steps',()=>{
+    expect(brainRevealProgress(100,1800,1000)).toBe(0);
+    expect(brainRevealProgress(0,1800,1000)).toBe(0);
+    expect(brainRevealProgress(-400,1800,1000)).toBe(.5);
+    expect(brainRevealProgress(-800,1800,1000)).toBe(1);
+    expect(brainRevealProgress(-1200,1800,1000)).toBe(1);
+    expect(brainRevealProgress(-288,1296,720)).toBe(.5);
+    expect(brainRevealProgress(0,0,0)).toBe(0);
+    expect(brainRevealProgress(Number.NaN,1800,1000)).toBe(0);
+    expect(Number.isInteger(brainRevealProgress(-327,1800,1000)*16)).toBe(true);
+  });
   it("quantize 取整到步进倍数，负数对称", () => {
     expect(quantize(7, 4)).toBe(8);
     expect(quantize(-3, 2)).toBe(-4);

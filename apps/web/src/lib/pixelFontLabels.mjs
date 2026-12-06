@@ -14,6 +14,7 @@ const PIXEL_FONT_FIXED_TEXT = [
   "展开内容查看条目原文查看项目原文",
   "未命名项目作品档案经历与能力关于我取得联系",
   "你好！向下滚动存档",
+  "直接阅读经历",
   "0123456789",
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
   " ↘↗↑×★·-—▼▶!&%.",
