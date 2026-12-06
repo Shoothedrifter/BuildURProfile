@@ -331,6 +331,13 @@
   color: var(--proof-muted);
 }
 
+/* AI 建议徽标（editor.html .badge--ai）：模块内或条目里有待选择的 AI 建议，只提醒不阻断 */
+.workflow-ui :is(.proof-module-badge, .proof-entry-badge)[data-state="ai"] {
+  background: var(--proof-accent-soft);
+  color: var(--workflow-orange);
+  font-weight: 600;
+}
+
 .workflow-ui .proof-entry-badge {
   align-self: center;
   margin-left: 8px;
@@ -426,6 +433,49 @@
   background: #fff1e6;
   border-left-color: var(--workflow-orange);
   overflow-wrap: anywhere;
+}
+
+/* AI 建议卡（editor.html .suggest）：包住条目的「内容」框，橙色虚线 + 浅橙底；三态容器结构相同，只换文案 */
+.workflow-ui .proof-suggest {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--workflow-orange);
+  border-radius: 6px;
+  background: #fff6ec;
+}
+
+.workflow-ui .proof-suggest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--workflow-orange);
+}
+
+.workflow-ui .proof-suggest-head p {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--proof-muted);
+}
+
+.workflow-ui .proof-suggest-status {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--workflow-success);
+}
+
+.workflow-ui .proof-suggest-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workflow-ui .proof-suggest-note {
+  font-size: 12.5px;
+  color: var(--proof-muted);
 }
 
 /* editor.html .field-row：基本信息字段行横向排布——88px 标签列 + 输入框；
