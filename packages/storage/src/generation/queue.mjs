@@ -4,7 +4,7 @@ import { createResumeMediaStore } from './resume-media.mjs';
 import { randomUUID } from "node:crypto";
 import { ServiceError, cleanConfig } from "../../../contracts/src/validation.mjs";
 import { transaction } from "../database.mjs";
-import { PIXEL_AVATAR_STYLE_ID } from "../../../skills/src/avatar-catalog.ts";
+import { CYBER_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID } from "../../../skills/src/avatar-catalog.ts";
 import { cleanGenerationBrief } from "./brief.mjs";
 import { validateImage } from "./assets.mjs";
 
@@ -81,7 +81,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     if (portraitAssetId && config?.templateId === "pixel-world-v1" && !pixelAvatarEnabled) {
       throw new ServiceError(403, "当前部署未启用像素头像生成。");
     }
-    if (requireBrief && !brief) throw new ServiceError(400, "请先确认简历内容并完成测评。");
+    const cyberPortrait = portraitAssetId && config?.templateId === "cyber-creator-v1";
+    if (requireBrief && !brief && !cyberPortrait) throw new ServiceError(400, "请先确认简历内容并完成测评。");
     if (brief && config) throw new ServiceError(400, "生成请求不能同时包含已生成配置和确认内容。");
     // Web-only download attachments must never enter checkpoints or Agent input.
     const safeConfig = config ? cleanConfig({ ...config, publicResume: undefined }) : null;
@@ -89,9 +90,11 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     const templateId = brief?.templateId ?? config?.templateId;
     if (portraitAssetId) {
       if (brief?.templateId === "pixel-world-v1") throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
-      if (config?.templateId !== "pixel-world-v1") throw new ServiceError(400, "当前模板暂不支持照片生成。");
-      if (styleId && styleId !== PIXEL_AVATAR_STYLE_ID) throw new ServiceError(400, "头像风格与网站模板不匹配。");
-      styleId = PIXEL_AVATAR_STYLE_ID;
+      const expectedStyle = cyberPortrait ? CYBER_AVATAR_STYLE_ID
+        : config?.templateId === "pixel-world-v1" ? PIXEL_AVATAR_STYLE_ID : null;
+      if (!expectedStyle) throw new ServiceError(400, "当前模板暂不支持照片生成。");
+      if (styleId && styleId !== expectedStyle) throw new ServiceError(400, "头像风格与网站模板不匹配。");
+      styleId = expectedStyle;
     } else if (styleId) throw new ServiceError(400, "未上传照片时不能选择生图风格。");
     const existing = await db.prepare("SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?").get(sessionId, idempotencyKey);
     const reuse = existing => {
@@ -244,6 +247,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
         if(!published || !isDeepStrictEqual(published.content,confirmedBrief.content)
           || ['python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && published.templateId!==confirmedBrief.templateId)
           throw new ServiceError(400,'生成结果与确认内容不一致。');
+        if (row.style_id === CYBER_AVATAR_STYLE_ID &&
+            (!row.output_asset_id || !await assets.outputExists(row.output_asset_id))) return false;
       }
       const request = row.resume_request_json && JSON.parse(row.resume_request_json);
       let existing = null;

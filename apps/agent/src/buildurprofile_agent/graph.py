@@ -15,6 +15,7 @@ from .contracts import (
 )
 from .providers.base import GeneratedImage, ImageProviderError
 from .skills.registry import SkillRegistry
+from .skills.avatar import CYBER_STYLE_ID
 from .skills.pixel_avatar import STYLE_ID as PIXEL_STYLE_ID
 from .transport.node_api import AgentTask, NodeAgentClient, Portrait
 
@@ -94,6 +95,8 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
         avatar_skill, vision, render = layered
     elif pixel:
         avatar_skill = "avatar.pixel.v1"
+    elif task.style_id == CYBER_STYLE_ID:
+        avatar_skill = "avatar.cyber.v1"
     else:
         avatar_skill = "avatar.wibi.v2" if task.workflow_version == "python-agent-v6" else AVATAR_SKILL
     template_skill = "design.template.v2" if pixel else "design.template.v1"
@@ -117,6 +120,10 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
         if bool(state["brief"]) == bool(state["config"]):
             raise ValueError("INVALID_BRIEF")
         template_id = (state["brief"] or state["config"] or {}).get("templateId")
+        if avatar_skill == "avatar.cyber.v1" and (
+            state["workflow_version"] != "python-agent-v6" or state["brief"] or template_id != "cyber-creator-v1"
+        ):
+            raise ValueError("INVALID_BRIEF")
         if pixel != (template_id == "pixel-world-v1"):
             raise ValueError("INVALID_BRIEF")
         if layered and not state["portrait_asset_id"]:
@@ -185,7 +192,7 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
         else:
             grants.update({"load_recipe": lambda: client.recipe(task), "existing_output": existing,
                            "image_provider": pixel_provider if pixel else provider})
-            if avatar_skill == "avatar.wibi.v2":
+            if avatar_skill in ("avatar.wibi.v2", "avatar.cyber.v1"):
                 grants["store_cutout"] = lambda image: client.store_cutout(task, image)
         try:
             result = await run_skill(avatar_skill, {"taskId": task.id, "styleId": task.style_id}, state, grants)

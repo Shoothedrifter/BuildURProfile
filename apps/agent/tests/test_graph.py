@@ -409,6 +409,28 @@ async def test_v6_portrait_runs_versioned_cutout_skill():
 
 
 @pytest.mark.asyncio
+async def test_cyber_portrait_uses_application_recipe_and_preserves_config():
+    from dataclasses import replace
+    golden = json.loads((FIXTURE.parent / "agent-golden.v3.json").read_text())
+    config = {**golden["expected"]["config"], "templateId": "cyber-creator-v1"}
+    item = replace(task(portrait=True), workflow_version="python-agent-v6", brief=None,
+                   config=config, style_id="cyber-lofi-print-v1")
+
+    class CyberClient(FakeClient):
+        async def recipe(self, task):
+            return {"id": task.style_id, "version": "1.0.0", "instructions": "lo-fi square portrait"}
+
+    client = CyberClient()
+    registry = default_registry()
+    state = await build_generation_graph(item, client, FakeProvider(), registry).ainvoke(task_input(item))
+    assert state["skill_plan"] == ["avatar.cyber.v1", "artifact.qa.v4"]
+    assert registry.describe("avatar.cyber.v1")["commercialAllowed"]
+    assert state["config"] == config
+    assert state["output_asset_id"] == client.asset_id
+    assert client.cutout_image is not None
+
+
+@pytest.mark.asyncio
 async def test_v6_cutout_failure_keeps_original_artwork_and_reports_reason(caplog):
     from dataclasses import replace
     golden = json.loads((FIXTURE.parent / 'agent-golden.v3.json').read_text())

@@ -20,7 +20,7 @@ import { skillShortLabels } from "./lib/resume";
 vi.mock("./components/HomeEngagement", () => ({ HomeEngagement: () => null }));
 vi.mock("./lib/pdf", () => ({ extractPdfText: vi.fn() }));
 vi.mock("./lib/generationApi", () => ({ generationApi: { generatePortfolio: vi.fn(),
-  generatePixelAvatar: vi.fn(), pixelAvatarEnabled: vi.fn().mockResolvedValue(false),
+  generateAvatar: vi.fn(), pixelAvatarEnabled: vi.fn().mockResolvedValue(false),
   resumeGeneration: vi.fn().mockResolvedValue(null), clearSavedGeneration: vi.fn(),
   cancelSavedGeneration: vi.fn().mockResolvedValue(null) } }));
 vi.mock("./lib/resumeApi", () => ({ resumeApi: { read: vi.fn() } }));
@@ -123,7 +123,7 @@ beforeEach(() => {
     return { config: { ...mapped, marquee: { ...mapped.marquee, items: skillShortLabels(brief.content.expertise.skills) },
       content: brief.content } };
   });
-  vi.mocked(generationApi.generatePixelAvatar).mockReset();
+  vi.mocked(generationApi.generateAvatar).mockReset();
   vi.mocked(generationApi.pixelAvatarEnabled).mockReset().mockResolvedValue(false);
   vi.mocked(generationApi.resumeGeneration).mockReset().mockResolvedValue(null);
   vi.mocked(resumeApi.read).mockReset();
@@ -187,12 +187,12 @@ describe("showcase builder", () => {
   it("reveals the pixel portfolio only after its personalized IP and image are ready", async () => {
     let finishAvatar!: (artwork: typeof pixelArtwork) => void;
     let finishImage!: () => void;
-    vi.mocked(generationApi.generatePixelAvatar).mockImplementationOnce(() => new Promise(resolve => { finishAvatar = resolve; }));
+    vi.mocked(generationApi.generateAvatar).mockImplementationOnce(() => new Promise(resolve => { finishAvatar = resolve; }));
     vi.mocked(preloadPortraitImage).mockImplementationOnce(() => new Promise(resolve => { finishImage = resolve; }));
     const { input } = await reachPixelStyle();
     await choosePixelPhoto(input);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    await waitFor(() => expect(generationApi.generatePixelAvatar).toHaveBeenCalled());
+    await waitFor(() => expect(generationApi.generateAvatar).toHaveBeenCalled());
     expect(screen.queryByTestId("pixel-world-page")).toBeNull();
     expect(screen.getByRole("button", { name: /正在生成作品/ })).toBeDisabled();
     await act(async () => finishAvatar(pixelArtwork));
@@ -205,16 +205,16 @@ describe("showcase builder", () => {
   });
 
   it("offers one shared photo upload and generates a private pixel IP with the portfolio", async () => {
-    vi.mocked(generationApi.generatePixelAvatar).mockResolvedValueOnce(pixelArtwork);
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
     const { input, config } = await reachPixelStyle();
     expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
     expect(screen.getByText(/Cloudflare Workers AI/)).toBeVisible();
     await choosePixelPhoto(input);
-    expect(generationApi.generatePixelAvatar).not.toHaveBeenCalled();
+    expect(generationApi.generateAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     const preview = within(await screen.findByTestId("pixel-world-page"));
     await waitFor(() => expect(preview.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", pixelArtwork.assetUrl));
-    expect(generationApi.generatePixelAvatar).toHaveBeenCalledWith(expect.stringContaining("data:image/"), config, expect.any(AbortSignal));
+    expect(generationApi.generateAvatar).toHaveBeenCalledWith(expect.stringContaining("data:image/"), config, expect.any(AbortSignal));
     expect(vi.mocked(generationApi.generatePortfolio).mock.calls[0][1]).toBeUndefined();
     expect(JSON.parse(screen.getByTestId("design-config-json").textContent || "{}")).not.toHaveProperty("heroArtwork");
     expect(screen.queryByRole("button", { name: "识别照片特征" })).toBeNull();
@@ -227,12 +227,12 @@ describe("showcase builder", () => {
 
   it.each(["remove photo", "leave style"] as const)("cancels pixel IP generation on %s", async action => {
     let finish!: (artwork: typeof pixelArtwork) => void;
-    vi.mocked(generationApi.generatePixelAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(generationApi.generateAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const { input } = await reachPixelStyle();
     await choosePixelPhoto(input);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    await waitFor(() => expect(generationApi.generatePixelAvatar).toHaveBeenCalled());
-    const [, , signal] = vi.mocked(generationApi.generatePixelAvatar).mock.calls[0];
+    await waitFor(() => expect(generationApi.generateAvatar).toHaveBeenCalled());
+    const [, , signal] = vi.mocked(generationApi.generateAvatar).mock.calls[0];
     if (action === "remove photo") {
       fireEvent.click(screen.getByRole("button", { name: "移除照片" }));
     } else {
@@ -246,15 +246,15 @@ describe("showcase builder", () => {
 
   it("clears a pending pixel task and the busy state when opening another project", async () => {
     let finish!: (artwork: typeof pixelArtwork) => void;
-    vi.mocked(generationApi.generatePixelAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(generationApi.generateAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const content = projectConfirmedResumeV3(normalizeResumeDraft(resumeDraftFixture));
     vi.mocked(paymentApi.projects).mockResolvedValue([{ id: "other", config: { ...rawConfig, templateId: "pixel-world-v1", content } as DesignConfigV4,
       revision: 1, paid: false, pendingAction: null, pendingAmountFen: null }]);
     const { input } = await reachPixelStyle();
     await choosePixelPhoto(input);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    await waitFor(() => expect(generationApi.generatePixelAvatar).toHaveBeenCalled());
-    const [, , signal] = vi.mocked(generationApi.generatePixelAvatar).mock.calls[0];
+    await waitFor(() => expect(generationApi.generateAvatar).toHaveBeenCalled());
+    const [, , signal] = vi.mocked(generationApi.generateAvatar).mock.calls[0];
     fireEvent.click(await screen.findByRole("button", { name: "我的项目，共 1 个" }));
     fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
     expect(signal.aborted).toBe(true);
@@ -267,9 +267,9 @@ describe("showcase builder", () => {
 
   it.each(["generation", "image loading"])("keeps the style step open for retry when pixel IP %s fails", async stage => {
     const message = stage === "generation" ? "照片识别失败，请重新选择照片。" : "个性化头像加载失败，请重新生成。";
-    if (stage === "generation") vi.mocked(generationApi.generatePixelAvatar).mockRejectedValueOnce(new Error(message));
+    if (stage === "generation") vi.mocked(generationApi.generateAvatar).mockRejectedValueOnce(new Error(message));
     else {
-      vi.mocked(generationApi.generatePixelAvatar).mockResolvedValueOnce(pixelArtwork);
+      vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
       vi.mocked(preloadPortraitImage).mockRejectedValueOnce(new Error(message));
     }
     const { input } = await reachPixelStyle();
@@ -692,14 +692,39 @@ describe("showcase builder", () => {
     await waitFor(() => expect(json().heroPhoto).toEqual({ assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" }));
     expect(await screen.findByTestId("warm-macaron-page")).toBeInTheDocument();
   });
-  it("keeps the cyber default portrait without offering legacy photo generation", async () => {
-    vi.mocked(generationApi.pixelAvatarEnabled).mockResolvedValue(true);
-    render(<App />);
-    await reachStyle();
-    fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
-    expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
+  it("offers cyber portraits independently of the pixel switch and saves the generated artwork", async () => {
+    window.history.replaceState(null, "", "/style/resume_synthetic");
+    vi.mocked(generationApi.pixelAvatarEnabled).mockResolvedValue(false);
+    const draft = { ...normalizeResumeDraft(resumeDraftFixture), revision: 1 };
+    vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    const content = projectConfirmedResumeV3(draft);
+    const config = { ...rawConfig, templateId: "cyber-creator-v1", content } as DesignConfigV4;
+    const heroArtwork = { styleId: "cyber-lofi-print-v1", assetUrl: "data:image/png;base64,AAAA",
+      cutoutAssetUrl: "data:image/png;base64,BBBB", alt: "个人赛博头像" };
+    vi.mocked(generationApi.generatePortfolio).mockResolvedValueOnce({
+      config, projectId: "project-1", projectRevision: 1, resumeId: "resume_synthetic"
+    });
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(heroArtwork);
+    render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
+    fireEvent.click(await screen.findByRole("button", { name: /赛博科技/ }));
     expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
       .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
+    await choosePixelPhoto(screen.getByLabelText("选择个人肖像照片"));
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    expect(await screen.findByRole("img", { name: heroArtwork.alt })).toHaveAttribute("src", heroArtwork.cutoutAssetUrl);
+    expect(generationApi.generateAvatar).toHaveBeenCalledWith(expect.any(String), config, expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await waitFor(() => expect(paymentApi.updateProject).toHaveBeenCalledWith(
+      "project-1", expect.objectContaining({ heroArtwork }), 1));
+    await screen.findByText("草稿已保存");
+    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
+    fireEvent.click(screen.getByText("赛博头像 →"));
+    vi.mocked(generationApi.generateAvatar).mockRejectedValueOnce(new Error("赛博头像暂时生成失败"));
+    fireEvent.click(screen.getByRole("button", { name: "应用新照片 →" }));
+    await screen.findByText("赛博头像暂时生成失败");
+    expect(screen.getByRole("img", { name: heroArtwork.alt })).toHaveAttribute("src", heroArtwork.cutoutAssetUrl);
+    fireEvent.click(screen.getByRole("button", { name: "恢复默认头像" }));
+    expect(screen.getByRole("img", { name: "赛博科技默认中性动漫形象" })).toBeInTheDocument();
   });
   it("offers the cyber technology template and carries it into the generated showcase", async () => {
     render(<App />);
@@ -752,12 +777,12 @@ describe("showcase builder", () => {
         styleId: "lofi-print-anime", alt: "动画肖像" }
     });
     render(<App />);
-    expect(await screen.findByText(/透明去背景未完成/)).toBeInTheDocument();
+    expect(await screen.findByText(/当前首屏使用带背景的完整头像/)).toBeInTheDocument();
   });
   it("lets the user explicitly skip a failed pixel avatar and generate with the default role", async () => {
     const { input, config } = await reachPixelStyle();
     vi.mocked(generationApi.generatePortfolio).mockResolvedValue({ config });
-    vi.mocked(generationApi.generatePixelAvatar).mockRejectedValueOnce(new Error("图像服务暂不可用"));
+    vi.mocked(generationApi.generateAvatar).mockRejectedValueOnce(new Error("图像服务暂不可用"));
     await choosePixelPhoto(input);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     await screen.findByText("图像服务暂不可用");
@@ -766,7 +791,7 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     const preview = within(await screen.findByTestId("pixel-world-page"));
     expect(preview.getByRole("img", { name: "像素世界风默认角色" })).toBeInTheDocument();
-    expect(generationApi.generatePixelAvatar).toHaveBeenCalledTimes(1);
+    expect(generationApi.generateAvatar).toHaveBeenCalledTimes(1);
   });
 
   it("reports a capability request failure separately from a disabled pixel avatar", async () => {
@@ -935,7 +960,7 @@ describe("showcase builder", () => {
   });
 
   it("exports the current personalized pixel IP while saving the base project", async () => {
-    vi.mocked(generationApi.generatePixelAvatar).mockResolvedValueOnce(pixelArtwork);
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, blob: async () => new Blob(["<html></html>"]) } as Response);
     const createUrl = URL.createObjectURL, revokeUrl = URL.revokeObjectURL;

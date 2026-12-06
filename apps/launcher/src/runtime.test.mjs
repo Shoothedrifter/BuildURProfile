@@ -30,7 +30,8 @@ test("the same pixel avatar switch governs the catalog and admission in developm
           const headers = { cookie, "x-csrf-token": (await session.json()).csrfToken, "content-type": "application/json" };
           const catalog = await route("/api/avatar-styles", { headers });
           assert.equal(catalog.status, 200);
-          assert.deepEqual((await catalog.json()).styles.map(({ id }) => id), enabled ? ["pixel-halfbody-v1"] : []);
+          assert.deepEqual((await catalog.json()).styles.map(({ id }) => id),
+            enabled ? ["cyber-lofi-print-v1", "pixel-halfbody-v1"] : ["cyber-lofi-print-v1"]);
           const upload = await route("/api/portraits", { method: "POST", headers, body: JSON.stringify({ dataUrl }) });
           assert.equal(upload.status, 201);
           const portraitAssetId = (await upload.json()).id;
@@ -38,6 +39,11 @@ test("the same pixel avatar switch governs the catalog and admission in developm
             config: { ...config, templateId: "pixel-world-v1" }, portraitAssetId, idempotencyKey: "pixel-parity"
           }) });
           assert.equal(generation.status, enabled ? 201 : 403);
+          const cyber = await route("/api/generations", { method: "POST", headers, body: JSON.stringify({
+            config: { ...config, templateId: "cyber-creator-v1" }, portraitAssetId, idempotencyKey: "cyber-parity"
+          }) });
+          assert.equal(cyber.status, 201);
+          assert.equal((await cyber.json()).styleId, "cyber-lofi-print-v1");
         } finally {
           try {
             const runtime = await globalThis.__buildurprofile_next_runtime__;

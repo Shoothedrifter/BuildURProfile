@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadStyleRecipe, listAvatarStyles } from "../packages/skills/src/wibi.ts";
+import { loadStyleRecipe } from "../packages/skills/src/wibi.ts";
+import { COMPATIBLE_AVATAR_RECIPE_IDS } from "../packages/skills/src/avatar-catalog.ts";
 
 const root = join(process.cwd(), "data/wibi-style-pinned");
 const version = "17880b82ea35c1fe1ec4b8f907a053d314df464f";
@@ -19,5 +20,5 @@ git("-C", root, "fetch", "--filter=blob:none", "--depth", "1", "origin", version
 git("-C", root, "sparse-checkout", "set", "--no-cone", "/LICENSE", "/NOTICE",
   "/skills/retro-flat-anime-head/**", "/skills/lofi-print-anime/**");
 git("-C", root, "checkout", "-f", "--detach", version);
-for (const style of listAvatarStyles()) loadStyleRecipe(style.id, root);
-process.stdout.write(`Verified ${listAvatarStyles().length} Wibi Style recipes at ${version}.\n`);
+for (const id of COMPATIBLE_AVATAR_RECIPE_IDS) loadStyleRecipe(id, root);
+process.stdout.write(`Verified ${COMPATIBLE_AVATAR_RECIPE_IDS.length} Wibi Style recipes at ${version}.\n`);

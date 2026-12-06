@@ -464,7 +464,7 @@ for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-age
   });
 }
 
-test("new cyber portrait jobs are rejected whether pixel generation is enabled or disabled", async () => {
+test("cyber portraits can be queued independently of the pixel switch with session-owned photos", async () => {
   const db = await openDatabase();
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 99999);
   const root = mkdtempSync(join(tmpdir(), "burp-cyber-portrait-"));
@@ -475,8 +475,13 @@ test("new cyber portrait jobs are rejected whether pixel generation is enabled o
     const cyber = { ...saved, templateId: "cyber-creator-v1" };
     for (const pixelAvatarEnabled of [false, true]) {
       const runtime = createGenerationService({ db, assetRoot: root, pixelAvatarEnabled });
-      await assert.rejects(() => runtime.enqueue("owner", { config: cyber, portraitAssetId: portrait.id,
-        idempotencyKey: "cyber-portrait" }), /暂不支持/);
+      const input = { config: cyber, portraitAssetId: portrait.id, idempotencyKey: "cyber-portrait" };
+      const task = await runtime.enqueue("owner", input);
+      assert.equal(task.styleId, "cyber-lofi-print-v1");
+      assert.equal((await runtime.enqueue("owner", input)).id, task.id);
+      assert.equal((await db.prepare("SELECT workflow_version FROM generations WHERE id=?").get(task.id)).workflow_version, "python-agent-v6");
+      await assert.rejects(() => runtime.enqueue("another-session", input), { status: 404 });
+      await assert.rejects(() => runtime.enqueue("owner", { ...input, styleId: "pixel-halfbody-v1" }), { status: 400 });
     }
     await assert.rejects(async () => await service.enqueue("owner", { config: { ...saved, templateId: "warm-v1" },
       portraitAssetId: portrait.id, idempotencyKey: "warm-photo" }), /暂不支持/);

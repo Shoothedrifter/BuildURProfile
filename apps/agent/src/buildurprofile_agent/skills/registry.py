@@ -12,7 +12,7 @@ from typing import Any, Callable
 from .assessment import score_answers
 from .design import style_to_config, template_to_config
 from .resume import compose_resume, compose_resume_v3, compose_resume_v4, compose_resume_v5
-from .avatar import generate_avatar
+from .avatar import generate_avatar, generate_cyber_avatar
 from .pixel_avatar import generate_pixel_avatar
 from .pixel_avatar_v2 import generate_detailed_pixel_avatar, generate_layered_hair_pixel_avatar, generate_layered_pixel_avatar
 from .artifact import verify_artifact, verify_artifact_v2, verify_artifact_v3, verify_artifact_v4
@@ -93,8 +93,10 @@ def default_registry() -> SkillRegistry:
     registry.register(Skill("artifact.qa.v4", "4.0.0", frozenset({"output_exists"}), True, 5.0, verify_artifact_v4))
     registry.register(Skill("avatar.wibi.v1", "1.0.0", frozenset({"read_portrait", "load_recipe", "existing_output",
         "store_output", "output_exists", "image_provider", "check_cancel"}), False, 30 * 60.0, generate_avatar))
-    registry.register(Skill("avatar.wibi.v2", "2.0.0", frozenset({"read_portrait", "load_recipe", "existing_output",
-        "store_output", "store_cutout", "output_exists", "image_provider", "check_cancel"}), False, 30 * 60.0, generate_avatar))
+    portrait_with_cutout = frozenset({"read_portrait", "load_recipe", "existing_output",
+        "store_output", "store_cutout", "output_exists", "image_provider", "check_cancel"})
+    registry.register(Skill("avatar.wibi.v2", "2.0.0", portrait_with_cutout, False, 30 * 60.0, generate_avatar))
+    registry.register(Skill("avatar.cyber.v1", "1.0.0", portrait_with_cutout, True, 30 * 60.0, generate_cyber_avatar))
     registry.register(Skill("avatar.pixel.v1", "1.0.0", frozenset({"read_portrait", "load_recipe", "existing_output",
         "store_output", "output_exists", "image_provider", "check_cancel"}), False, 200.0, generate_pixel_avatar))
     layered_avatar = frozenset({"read_portrait", "classify_portrait", "compose_layers",

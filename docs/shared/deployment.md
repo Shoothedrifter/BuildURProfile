@@ -52,8 +52,6 @@ docker compose -f compose.agent.yml up --build
 - Compose 使用独立 PostgreSQL 服务及 `postgres_data` 持久卷。`app_data` 保留原 PDF、照片及会话密钥。生产隔离和 SQLite 升级步骤见[迁移指南](postgresql-migration.md)。
 - `compose.tunnel.yml` 是 FRP 穿透配置，与应用编排不同；启动应用须显式选择 `compose.agent.yml`。
 
-当前检出版本的生产容器默认关闭肖像演示；自有肖像 Skill 的部署配置以相应分支为准。
-
 ### 单机生产部署
 
 在服务器上安装 Docker Engine 与 Compose 插件，将仓库部署文件复制到服务器；不复制开发环境的 `.env`、沙箱凭据或 `data/`。使用下列样例分别准备仓库根目录 `.env`、`.env.api` 和 `.env.agent`；已有文件逐项合并，不覆盖。限制这些文件的读取权限，例如 `chmod 600 .env .env.api .env.agent`。
@@ -83,11 +81,15 @@ WHERE status IN ('QUEUED', 'RUNNING')
 
 有结果则等待其完成或取消后再部署；部署后这类任务在 Agent 回传 `complete` 时以 400 FAILED，不扣费（生成免费，收费在正式分享）。存量 `minimal-v1` / `bold-v1` 作品的渲染、分享与导出不受影响，但重新打开后不能再保存轻量编辑（保存走 `cleanConfig` 白名单，会以 400「作品模板无效」拒绝）；需要改动请回到风格页换成保留模板。
 
-### 像素头像启用与验收
+### 头像生成配置与验收
 
-1. 在 Compose 的 `.env.api` 或本地根 `.env` 设置 `PIXEL_AVATAR_ENABLED=1`。这是 Web 服务端开关，默认关闭；不区分监听地址、支付环境或构建模式。旧 `AVATAR_DEMO_ENABLED` 不再读取。赛博科技的旧肖像任务不再接受新提交；像素头像无需安装旧版风格资源。
+赛博科技默认提供个人头像生成。本地和生产均使用仓库内置的 `cyber-lofi-print-v1` 配方和 Agent 配置的图像供应商。分开更新服务时，先更新 Agent，再更新开放新任务的 Web。使用合成单人照检查生成、预览、保存、单文件 HTML 和正式分享。正式分享继续使用既有支付资格。供应商参数见 [Agent 文档](../agent/README.md)。
+
+像素头像按以下步骤配置。
+
+1. 在 Compose 的 `.env.api` 或本地根 `.env` 设置 `PIXEL_AVATAR_ENABLED=1`。这是 Web 服务端开关，默认关闭；不区分监听地址、支付环境或构建模式。旧 `AVATAR_DEMO_ENABLED` 不再读取。此开关只控制像素头像。
 2. 只在 Agent 的 `.env.agent` 中配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，确保 Agent 能访问 Cloudflare Workers AI。生产部署使用现有 Compose 项目名执行上文的更新命令；仅改环境变量时也需重建对应容器，不要删除卷。
-3. 用有效会话检查 `GET /api/avatar-styles`：开启时只返回 `pixel-halfbody-v1`，关闭时返回空列表。再用获准传输的合成肖像完成一次像素头像生成，检查预览与单文件 HTML 及正式分享的默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
+3. 用有效会话检查 `GET /api/avatar-styles`：始终返回 `cyber-lofi-print-v1`，开启时额外返回 `pixel-halfbody-v1`。再用获准传输的合成肖像完成一次像素头像生成，检查预览与单文件 HTML 及正式分享的默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
 
 ### GitHub Pages 授权与验收
 
