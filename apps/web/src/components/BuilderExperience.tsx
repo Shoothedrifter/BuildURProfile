@@ -46,6 +46,7 @@ const confirmationGroups: Array<{ key: DraftGroup; title: string; hint: string }
   { key: "other", title: "其他内容", hint: "尚未归入以上模块的经历" }
 ];
 
+// 展示方向的展示名：风格页已不再提供选择（生成固定按「前端 / 创意开发者」），只用于样张首屏的副标题
 const roles: Array<{ value: JobRole; label: string }> = [
   { value: "ui-ux-designer", label: "UI / UX 设计师" },
   { value: "frontend-creative-developer", label: "前端 / 创意开发者" },
@@ -199,6 +200,7 @@ export type BuilderExperienceProps = {
   confirmedContent: ResumeContent | null;
   styleResumeId: string | null;
   resultResumeId: string | null;
+  // 生成用的展示方向由页面固定，风格页不再让用户选；这里只拿来写样张首屏的副标题
   role: JobRole;
   selectedTemplate: TemplateId | null;
   generated: DesignConfig | null;
@@ -230,7 +232,6 @@ export type BuilderExperienceProps = {
   onUpdateGroup: (key: DraftGroup, index: number, change: Partial<DraftField>) => void;
   onReclassify: (key: DraftGroup, index: number, target: ReclassifyTarget) => void;
   onConfirm: () => void;
-  onRoleChange: (role: JobRole) => void;
   onApplyAnswers: (answers: Record<string, number>) => void;
   onSelectTemplate: (templateId: TemplateId) => void;
   onGenerate: () => void;
@@ -550,24 +551,6 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             : props.selectedTemplate === "cyber-creator-v1" && !cyberSelected ? "使用新版简历上传流程即可生成赛博头像。" : undefined}
           photoDataUrl={photoDataUrl} photoName={photoName}
           generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
-        {/* ⑬ 展示方向分段控件：原生 select 升级为 radiogroup，方向键在首尾回绕，生成中锁定 */}
-        <ProofCard as="section" className="proof-style-card proof-role-segment" aria-labelledby="job-role-heading">
-          <h2 id="job-role-heading">展示方向</h2>
-          <div role="radiogroup" aria-labelledby="job-role-heading" id="job-role">
-            {roles.map((option, index) => <button type="button" key={option.value} role="radio"
-              aria-checked={role === option.value} tabIndex={role === option.value ? 0 : -1}
-              disabled={generatingAvatar} onClick={() => props.onRoleChange(option.value)}
-              onKeyDown={(event) => {
-                const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-                  : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-                if (!delta) return;
-                event.preventDefault();
-                const next = (index + delta + roles.length) % roles.length;
-                props.onRoleChange(roles[next].value);
-                event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[role="radio"]')[next].focus();
-              }}>{option.label}</button>)}
-          </div>
-        </ProofCard>
         {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
         <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p>
         <section className="proof-style-generate">

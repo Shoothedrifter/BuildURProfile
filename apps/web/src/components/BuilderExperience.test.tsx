@@ -69,7 +69,6 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     onUpdateGroup: vi.fn(),
     onReclassify: vi.fn(),
     onConfirm: vi.fn(),
-    onRoleChange: vi.fn(),
     onApplyAnswers: vi.fn(),
     onSelectTemplate: vi.fn(),
     onGenerate: vi.fn(),
@@ -200,40 +199,32 @@ describe("BuilderExperience preset handover", () => {
     expect((vi.mocked(props.onPhoto).mock.calls[1][0] as File).name).toBe("you.png");
   });
 
-  it("replaces the role select with a segmented radiogroup that wraps with arrow keys", () => {
-    const { props } = renderStyleStep();
-    expect(screen.queryByRole("combobox", { name: /展示方向/ })).not.toBeInTheDocument();
-    const group = screen.getByRole("radiogroup", { name: "展示方向" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(3);
-    expect(within(group).getByRole("radio", { name: "UI / UX 设计师" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }));
-    expect(props.onRoleChange).toHaveBeenCalledWith("brand-motion-copy");
-    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowLeft" });
-    expect(props.onRoleChange).toHaveBeenLastCalledWith("brand-motion-copy");
-    fireEvent.keyDown(within(group).getByRole("radio", { name: "UI / UX 设计师" }), { key: "ArrowRight" });
-    expect(props.onRoleChange).toHaveBeenLastCalledWith("frontend-creative-developer");
-    // 末项向右同样回绕到首项
-    fireEvent.keyDown(within(group).getByRole("radio", { name: "品牌 / 动效 / 文案" }), { key: "ArrowRight" });
-    expect(props.onRoleChange).toHaveBeenLastCalledWith("ui-ux-designer");
+  it("drops the role picker and only shows the fixed direction in the preview", () => {
+    renderStyleStep();
+    // 风格页不再让用户选展示方向：生成固定按默认方向，右栏既没有分段控件也没有单选钮
+    expect(screen.queryByText("展示方向")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    // 样张首屏的副标题仍写生成时会用的方向
+    expect(within(screen.getByLabelText("首屏实时预览")).getByText("UI / UX 设计师")).toBeInTheDocument();
   });
 
-  it("moves generate out of the template card and locks the radiogroup while generating", () => {
+  it("moves generate out of the template card", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1", generatingAvatar: true });
     expect(within(screen.getByRole("region", { name: "网站模板" })).queryByRole("button", { name: /生成我的 Showcase|正在生成作品/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "正在生成作品…" })).toHaveClass("proof-button--primary");
-    expect(screen.getByRole("radio", { name: "UI / UX 设计师" })).toBeDisabled();
   });
 
-  // style.html：右栏先选模板再看头像（头像行为随模板变），三张独立卡而不是一张大卡
-  it("orders the right column template, avatar, role and splits it into three standalone cards", () => {
+  // style.html：右栏先选模板再看头像（头像行为随模板变），两张独立卡而不是一张大卡
+  it("orders the right column template then avatar and splits it into two standalone cards", () => {
     renderStyleStep();
     const column = screen.getByRole("region", { name: "网站模板与头像" });
     expect(column).not.toHaveClass("proof-card");
     const text = column.textContent!;
     expect(text.indexOf("网站模板")).toBeLessThan(text.indexOf("个人头像"));
-    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("展示方向"));
+    expect(text.indexOf("个人头像")).toBeLessThan(text.indexOf("生成我的 Showcase"));
     const cards = Array.from(column.querySelectorAll(":scope > .proof-card"));
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(2);
     expect(screen.getByRole("region", { name: "个人头像 · 可选" })).toHaveClass("proof-card");
   });
 
