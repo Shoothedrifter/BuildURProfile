@@ -24,7 +24,7 @@ it('places a compact opener before work without changing the confirmed module or
   expect(work).toContainElement(brain);
   expect(brain.compareDocumentPosition(within(work).getByRole('heading',{name:'实习/工作经历'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect([...container.querySelectorAll('.pixel-resume-section > h3, .pixel-work-heading h3')].map(e=>e.textContent))
-    .toEqual(['教育背景','实习/工作经历','专业技能']);
+    .toEqual(['教育背景','实习/工作经历','技能工具箱']);
   expect(within(work).getAllByRole('article').map(e=>e.textContent)).toEqual(['firstfirst的已确认正文','secondsecond的已确认正文']);
 });
 
