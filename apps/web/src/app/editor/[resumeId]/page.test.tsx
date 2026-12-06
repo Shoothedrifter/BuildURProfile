@@ -1140,3 +1140,54 @@ it("warns about lengthy source text without disabling the choice", async () => {
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
   expect(within(entry).getByLabelText("内容")).toHaveValue(lengthy);
 });
+
+it("restores the AI summary and drops the mark when keeping the source is undone", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
+  fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  expect(savedProject()).toMatchObject({ details: "描述", sourceText: SOURCE, editedFields: [] });
+});
+
+it("returns to a confirmed entry after undoing a later switch to the source", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "接受建议" }));
+  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "确认时改过的要点" } });
+  fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue(SOURCE);
+  fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue("确认时改过的要点");
+  expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
+});
+
+it("clears the confirmed mark when acceptance is undone", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "接受建议" }));
+  fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
+  expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  expect(savedProject()).toMatchObject({ details: "描述", editedFields: [] });
+});
+
+it("forgets the undo point once the content is edited after switching to the source", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
+  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "在原文基础上清理过的内容" } });
+  expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
+  // 最初的撤销点已被这一次改用原文覆盖：撤销恢复的是清理过的内容，不是最初的 AI 整理
+  fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
+  fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue("在原文基础上清理过的内容");
+  expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
+});
+
+it("offers no undo for the source after the page reloads", async () => {
+  // 刷新后撤销点不在：内容与原文相同且带标记 → 已改用原文，但没有「撤销」
+  const entry = await openFirstProject(draftWithSource({ details: SOURCE, editedFields: ["details"] }));
+  expect(within(entry).getByText("✓ 已改用原文，作品集将直接展示这段内容")).toBeInTheDocument();
+  expect(within(entry).queryByRole("button", { name: "撤销" })).toBeNull();
+});

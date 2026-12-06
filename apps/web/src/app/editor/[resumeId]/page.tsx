@@ -235,17 +235,29 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     updateSection(kind, (section) => ({ items: section.items.map((item) =>
       item.itemId === itemId ? change(item) : item) }));
 
+  // AI 建议卡的撤销点：改用原文前的内容与当时的标记，只存内存，刷新即失
+  const suggestionUndo = useRef(new Map<string, { details: string; hadMark: boolean }>());
   // AI 建议卡的操作。editedFields 只能把键并进去（patchItem），去标记与整体改写都走 updateItem
   const chooseSuggestion = (kind: ResumeModuleKind, itemId: string, action: SuggestionAction) =>
     updateItem(kind, itemId, (current) => {
       const fields = current.editedFields ?? [];
+      const mark = [...new Set([...fields, "details"])];
+      const unmark = fields.filter((field) => field !== "details");
       switch (action) {
         // 接受：内容不动，只记上「内容已确认」
-        case "accept": return { ...current, editedFields: [...new Set([...fields, "details"])] };
-        // 保留原文：内容整体换成详情原文，原文本身不动
-        case "useSource": return { ...current, details: current.sourceText ?? "", editedFields: [...new Set([...fields, "details"])] };
-        case "undoAccept":
-        case "undoUseSource": return current;
+        case "accept": return { ...current, editedFields: mark };
+        // 保留原文：记下撤销点，内容整体换成详情原文，原文本身不动
+        case "useSource":
+          suggestionUndo.current.set(itemId, { details: current.details, hadMark: fields.includes("details") });
+          return { ...current, details: current.sourceText ?? "", editedFields: mark };
+        case "undoAccept": return { ...current, editedFields: unmark };
+        // 撤销改用原文：内容与标记都回到撤销点；没有撤销点（刷新后）什么都不做
+        case "undoUseSource": {
+          const point = suggestionUndo.current.get(itemId);
+          if (!point) return current;
+          suggestionUndo.current.delete(itemId);
+          return { ...current, details: point.details, editedFields: point.hadMark ? fields : unmark };
+        }
       }
     });
 
@@ -646,6 +658,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 .filter(Boolean)}
               onPatchItem={(patch) => patchItem(section.kind, item.itemId, patch)}
               onSuggestion={(action) => chooseSuggestion(section.kind, item.itemId, action)}
+              canUndoSuggestion={suggestionUndo.current.has(item.itemId)}
               onPatchFactValue={(factKey, value) => updateItem(section.kind, item.itemId, (current) => ({ ...current,
                 editedFields:[...new Set([...(current.editedFields ?? []),`fact:${factKey}`])],
                 facts: current.facts.map((fact) => fact.key === factKey ? { ...fact, value } : fact) }))}
