@@ -44,3 +44,30 @@ export function pixelFontRequestHref(name) {
 export function pixelFontChapterLabels() {
   return { top: "起点", about: "关于", works: "作品", experience: "经历", contact: "联系" };
 }
+
+/** Public display headings only. Never collect resume body, evidence or PDF text. */
+export function pixelFontHeadingText(config) {
+  const parts = [PIXEL_FONT_LABEL_TEXT, '想法，在实践中生长基本信息求职意向自我评价教育背景实习/工作经历项目经历荣誉奖项校园经历专业技能其他作品集', config?.content?.profile?.name ?? ''];
+  for (const section of config?.content?.resume?.sections ?? []) {
+    for (const item of section.items ?? []) {
+      parts.push(item.title ?? '');
+      if (section.kind === 'basicInfo') for (const fact of item.facts ?? []) {
+        if (fact.key === 'name') parts.push(fact.value ?? '');
+      }
+    }
+  }
+  return Array.from(new Set(Array.from(parts.join('')))).join('');
+}
+
+/** Disjoint unicode ranges allow arbitrarily many title glyphs with bounded GET requests. */
+export function pixelFontHeadingCss(text) {
+  const glyphs = Array.from(new Set(Array.from(text)));
+  const faces = [];
+  for (let start = 0; start < glyphs.length; start += GLYPH_LIMIT) {
+    const chunk = glyphs.slice(start, start + GLYPH_LIMIT);
+    const src = `/api/pixel-font?text=${encodeURIComponent(chunk.join(''))}`;
+    const range = chunk.map(char => `U+${char.codePointAt(0).toString(16)}`).join(',');
+    faces.push(`@font-face{font-family:"${PIXEL_FONT_FAMILY}";src:url("${src}") format("woff2");font-display:swap;unicode-range:${range};}`);
+  }
+  return faces.join('');
+}

@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { buildStaticHtml } from "../../web/src/server/export.mjs";
 import { createPixelFontService } from "../../web/src/server/pixel-font.mjs";
-import { pixelFontGlyphs } from "../../web/src/lib/pixelFontLabels.mjs";
+import { pixelFontHeadingText } from "../../web/src/lib/pixelFontLabels.mjs";
 import { cleanConfig } from "../../../packages/contracts/src/validation.mjs";
 
 test("cleanConfig keeps non-empty project sourceText and omits the key when absent", () => {
@@ -65,12 +65,14 @@ test("offline export runs the shared showcase with embedded portrait and safe co
   } finally { dom.window.close(); }
 });
 
-test("Pixel World offline export embeds the pixel label font subset for the owner name", async () => {
+test("Pixel World offline export embeds the pixel heading font subset for the owner name and project titles", async () => {
   const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const config = { ...expected.config, templateId: "pixel-world-v1" };
   const pixelFont = createPixelFontService();
-  const name = config.content.profile?.name ?? "";
-  const fontSubset = await pixelFont.readSubset(pixelFontGlyphs(name));
+  const glyphs = pixelFontHeadingText(config);
+  for(const char of "想法，在实践中生长")assert.ok(glyphs.includes(char));
+  for(const section of config.content.resume.sections)for(const item of section.items)for(const char of item.title)assert.ok(glyphs.includes(char));
+  const fontSubset = await pixelFont.readSubset(glyphs);
   const html = buildStaticHtml(JSON.parse(cleanConfig(config)), undefined, undefined, () => ({ bytes: Buffer.alloc(0), mime: "image/png" }), fontSubset);
   // 离线包内嵌 data URI 字体且遵守导出 CSP（font-src data:）
   assert.ok(html.includes('font-family:"FusionPixel"'));

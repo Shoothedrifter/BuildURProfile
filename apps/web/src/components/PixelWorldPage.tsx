@@ -4,7 +4,7 @@ import {
   dateField, pixelAddressFromLocation, pixelAddressHref, pixelWorldPresentation,
   type PixelAddress, type PixelAddressMode, type PixelChapter,
 } from "../lib/pixelWorldPresentation";
-import { pixelFontChapterLabels, pixelFontFaceCss, pixelFontRequestHref } from "../lib/pixelFontLabels.mjs";
+import { pixelFontChapterLabels, pixelFontHeadingText, pixelFontHeadingCss } from "../lib/pixelFontLabels.mjs";
 import { usePixelCountUp, usePixelMagnet, usePixelMotionPreference, usePixelRipple } from "../lib/usePixelMotion";
 import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./PixelWorldProjects";
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
@@ -74,6 +74,7 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
 export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash = false,
   staticDecorations = false, defaultPortraitUrl = pixelDefaultPortrait, loadFont = true, gazeDisabled = false }: Props) {
   const { name, role, intro, about, projects, experience, email, phone, phoneNumber } = useMemo(() => pixelWorldPresentation(config), [config]);
+  const fontText = useMemo(() => pixelFontHeadingText(config), [config]);
   const hasAbout = about.length > 0;
   const hasWorks = projects.length > 0;
   const hasExperience = experience.length > 0;
@@ -121,10 +122,10 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
     if (mode === "export" || !loadFont) return;
     // 预览与分享模式按需加载像素字体子集；离线导出由导出器内嵌 data URI。
     const style = document.createElement("style");
-    style.textContent = pixelFontFaceCss(pixelFontRequestHref(name));
+    style.textContent = pixelFontHeadingCss(fontText);
     document.head.appendChild(style);
     return () => { style.remove(); };
-  }, [mode, name, loadFont]);
+  }, [mode, fontText, loadFont]);
 
   useEffect(() => {
     if (mode === "preview") return;

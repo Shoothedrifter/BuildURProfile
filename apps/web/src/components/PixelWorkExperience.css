@@ -59,7 +59,7 @@
 .pixel-work-record[data-current]::before { background: var(--pixel-accent); border-color: var(--pixel-accent); }
 .pixel-work-record-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-bottom: 20px; color: var(--pixel-muted); font-size: 12px; }
 .pixel-work-date { font: 12px/1.5 var(--pixel-mono); color: var(--pixel-accent); }
-.pixel-work-record .pixel-entry > h4 { margin-bottom: 14px; font-size: clamp(18px, 2cqi, 24px); line-height: 1.45; overflow-wrap: anywhere; }
+.pixel-work-record .pixel-entry > h4 { margin-bottom: 14px; font-size: 24px; line-height: 1.5; overflow-wrap: anywhere; }
 .pixel-work-record .pixel-copy { font-size: 14px; line-height: 1.9; }
 .pixel-work-nav button:focus-visible, .pixel-brain-skip:focus-visible, .pixel-work-record:focus-visible { outline: 2px solid var(--pixel-accent); outline-offset: 5px; }
 @media (hover: hover) and (pointer: fine) {

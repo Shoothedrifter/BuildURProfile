@@ -2185,3 +2185,37 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-pixel-avatar-actions, .proof-pixel-avatar-candidate { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
 .proof-pixel-avatar-candidate img { background: #222d42; object-fit: contain; image-rendering: pixelated; }
 .proof-pixel-avatar .proof-avatar-upload:focus-within { outline: 2px solid var(--proof-line); outline-offset: 5px; }
+
+/* Display typography uses the actual 12px pixel grid, including CJK user titles.
+   Integer multiples and normal weight preserve the drawn pixels without fake bold. */
+.pixel-world :is(h1, h2, .pixel-resume-section > h3, .pixel-work-heading h3,
+  .pixel-entry > h3, .pixel-entry > h4, .pixel-project-summary h3, .pixel-brain-copy p) {
+  font-family: var(--pixel-font);
+  font-weight: 400;
+  font-synthesis: none;
+  -webkit-font-smoothing: none;
+  letter-spacing: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pixel-world .pixel-hero h1 { font-size: 96px; line-height: 1.25; }
+.pixel-world :is(.pixel-section > h2, .pixel-about h2) { font-size: 60px; }
+.pixel-world .pixel-case-content > h2 { font-size: 48px; }
+.pixel-world .pixel-project-summary h3 { font-size: 36px; }
+.pixel-world :is(.pixel-resume-section > h3, .pixel-work-heading h3, .pixel-entry > h3, .pixel-entry > h4) { font-size: 24px; }
+.pixel-world .pixel-brain-copy p { font-size: 48px; }
+@container pixel-world (max-width: 60rem) {
+  .pixel-world .pixel-hero h1 { font-size: 72px; }
+  .pixel-world :is(.pixel-section > h2, .pixel-about h2) { font-size: 48px; }
+  .pixel-world .pixel-case-content > h2 { font-size: 36px; }
+  .pixel-world .pixel-brain-copy p { font-size: 36px; }
+}
+@container pixel-world (max-width: 42rem) {
+  .pixel-world .pixel-hero h1 { font-size: 48px; }
+  .pixel-world :is(.pixel-section > h2, .pixel-about h2) { font-size: 36px; }
+  .pixel-world .pixel-case-content > h2, .pixel-world .pixel-project-summary h3 { font-size: 24px; }
+  .pixel-world .pixel-brain-copy p { font-size: 24px; }
+}
+@container pixel-world (max-width: 24rem) {
+  .pixel-world .pixel-hero h1 { font-size: 36px; }
+}
