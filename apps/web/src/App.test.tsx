@@ -208,7 +208,7 @@ describe("showcase builder", () => {
     vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
     const { input, config } = await reachPixelStyle();
     expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
-    expect(screen.getByText(/Cloudflare Workers AI/)).toBeVisible();
+    expect(screen.getByText("照片可选。将单人照片转为像素头像。")).toBeVisible();
     await choosePixelPhoto(input);
     expect(generationApi.generateAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));

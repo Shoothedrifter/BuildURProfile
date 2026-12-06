@@ -122,12 +122,13 @@ function AvatarPicker({ pixel = false, cyber = false, direct = false, enabled, p
   const content = <>
     {/* 风格页标题按 style.html 标明「可选」；结果页「更换照片」面板里保持原名 */}
     <h2 id="avatar-heading">{inline ? "个人头像 · 可选" : "个人头像"}</h2>
+    {/* 说明只留一句用途：供应商、保留期限这些实现细节不在这里展开 */}
     <p>{pixel
-      ? "照片可选。生成时会发送给 Cloudflare Workers AI，识别发型、发色、刘海和镜框，并合成你的像素 IP。原照片在私有服务端保留 1 天，候选头像保留 7 天。HTML 导出保留当前头像，正式分享使用默认角色。"
+      ? "照片可选。将单人照片转为像素头像。"
       : cyber
-        ? "照片可选。生成时会发送给部署配置的 Cloudflare Workers AI 或 OpenAI，将单人照片转为赛博动漫头像。原照片在私有服务端保留 1 天，未保存的成图保留 7 天。保存的头像可用于 HTML 导出和正式分享。"
+        ? "照片可选。将单人照片转为赛博动漫头像。"
       : direct
-        ? "照片可选。上传后存储于私有资产区并内嵌到作品中，由当前页面直接展示。原图不发送给图像生成供应商。"
+        ? "照片可选。将单人照片用作首屏形象。"
         : "此模板使用默认头像。"}</p>
     {enabled ? <>
       <label className="proof-avatar-upload" data-dragging={dragging || undefined}
@@ -139,8 +140,10 @@ function AvatarPicker({ pixel = false, cyber = false, direct = false, enabled, p
           const file = event.dataTransfer.files[0];
           if (file) onPhoto(file);
         }}>
-        {/* ＋ 圆形只是装饰，上传入口的名字由 input 的 aria-label 提供 */}
-        <span className="proof-avatar-plus" aria-hidden="true">＋</span>
+        {/* ＋ 圆形只是装饰，上传入口的名字由 input 的 aria-label 提供；选好照片后换成这张照片的小预览，尺寸不变所以框的高度不随选图变化 */}
+        {photoDataUrl
+          ? <img className="proof-avatar-thumb" src={photoDataUrl} alt="已选照片预览" />
+          : <span className="proof-avatar-plus" aria-hidden="true">＋</span>}
         <strong>{photoDataUrl ? "重新选择照片" : "上传照片"}</strong>
         <p className="proof-avatar-drop-hint">拖放照片到此处，或点击上传</p>
         <input aria-label="选择个人肖像照片" type="file" accept="image/png,image/jpeg,image/webp"

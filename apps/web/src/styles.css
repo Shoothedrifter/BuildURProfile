@@ -449,6 +449,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-avatar-upload > strong { color: var(--proof-ink); font-size: 13.5px; }
 .proof-avatar-upload > p { margin: 0; color: inherit; font-size: inherit; }
 .proof-file-name { overflow-wrap: anywhere; }
+/* 选好照片后，上传框中央的 ＋ 圆标换成这张照片的小预览：同尺寸圆形裁切；取景偏上让人脸居中 */
+.proof-avatar-thumb { width: 46px; height: 46px; flex: none; border: 1.5px solid var(--proof-line); border-radius: 50%; background: var(--proof-accent-soft); object-fit: cover; object-position: 50% 25%; }
 .proof-style-controls .proof-avatar-inline > p:first-of-type { font-size: 13px; }
 .proof-style-controls .proof-avatar-formats { color: var(--proof-muted); font-size: 12.5px; }
 /* style.html：右栏三张独立卡，标题 13.5px 粗体单行，卡内元素间距 12px */

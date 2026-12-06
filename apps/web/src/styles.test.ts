@@ -302,3 +302,8 @@ it("drops the role segmented control styles", () => {
   expect(cssSource).not.toMatch(/\.proof-role-segment/);
   expect(workflowSource).not.toMatch(/\.proof-role-segment/);
 });
+
+// 选好照片后上传框中央的 ＋ 圆标换成小预览：与圆标同尺寸的圆形裁切，上传框高度不随选图变化
+it("swaps the upload badge for a same-size round photo preview", () => {
+  expect(cssSource).toMatch(/\n\.proof-avatar-thumb\s*\{[^}]*width:\s*46px;[^}]*height:\s*46px;[^}]*border-radius:\s*50%;[^}]*object-fit:\s*cover/);
+});

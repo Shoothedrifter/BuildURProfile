@@ -97,17 +97,42 @@ describe("BuilderExperience photo gating", () => {
     const { generate } = renderStyleStep({ selectedTemplate: "warm-macaron-v1", pixelAvatarAvailability: "disabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
     expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
-    expect(screen.getByText(/存储于私有资产区/)).toBeInTheDocument();
-    expect(screen.getByText(/不发送给图像生成供应商/)).toBeInTheDocument();
-    expect(screen.getByText("me.png")).toBeInTheDocument();
     expect(generate()).toBeEnabled();
+  });
+
+  // 头像卡的说明只留一句用途：不再出现供应商、保留期限、资产区这些实现细节
+  it.each([
+    ["warm-macaron-v1", "照片可选。将单人照片用作首屏形象。"],
+    ["cyber-creator-v1", "照片可选。将单人照片转为赛博动漫头像。"],
+    ["pixel-world-v1", "照片可选。将单人照片转为像素头像。"]
+  ] as const)("keeps the photo note of %s to one plain sentence", (templateId, note) => {
+    renderStyleStep({ selectedTemplate: templateId, pixelAvatarAvailability: "enabled" });
+    expect(screen.getByRole("region", { name: "个人头像 · 可选" })).toHaveTextContent(note);
+    expect(screen.queryByText(/Cloudflare|OpenAI|保留 \d 天|私有资产区|图像生成供应商/)).toBeNull();
+  });
+
+  // 选完照片只给文件名看不出选的是哪张：上传框中央的 ＋ 圆标换成这张照片的小预览，点它即可重选
+  it.each(["warm-macaron-v1", "cyber-creator-v1"] as const)("swaps the plus badge for a small preview of the chosen photo in %s", (templateId) => {
+    renderStyleStep({ selectedTemplate: templateId, photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
+    const thumb = screen.getByRole("img", { name: "已选照片预览" });
+    expect(thumb).toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+    expect(thumb).toHaveClass("proof-avatar-thumb");
+    // 预览落在上传框里：整块仍是「重新选择照片」的点击与拖放目标
+    const zone = thumb.closest<HTMLLabelElement>("label.proof-avatar-upload")!;
+    expect(zone).toHaveTextContent("重新选择照片");
+    expect(within(zone).queryByText("＋")).toBeNull();
+    expect(screen.getByText("me.png")).toBeInTheDocument();
+  });
+
+  it("does not render a thumbnail before a photo is chosen", () => {
+    renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
+    expect(screen.queryByRole("img", { name: "已选照片预览" })).toBeNull();
   });
 
   it("keeps the macaron picker open when pixel generation is enabled", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1", pixelAvatarAvailability: "enabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=" });
     expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
-    expect(screen.getByText(/不发送给图像生成供应商/)).toBeInTheDocument();
   });
 
   it("still blocks vendor photo generation for non-macaron templates", () => {
@@ -272,7 +297,7 @@ describe("BuilderExperience result photo settings", () => {
       photoDataUrl: "data:image/png;base64,bmV3cGhvdG8=", photoName: "new.png"
     });
     openPhotoSettings();
-    expect(screen.getByText(/不发送给图像生成供应商/)).toBeInTheDocument();
+    expect(screen.getByText("照片可选。将单人照片用作首屏形象。")).toBeInTheDocument();
     expect(props.onRunAvatarGeneration).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /应用新照片/ }));
