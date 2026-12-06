@@ -60,6 +60,7 @@ export function PixelWorkExperience({ items, title, renderEntry }: {
       frame=0;
       const paneTop=pane?.getBoundingClientRect().top ?? 0;
       const height=pane?.clientHeight ?? window.innerHeight;
+      intro.style.setProperty("--brain-viewport", `${height}px`);
       const rect=intro.getBoundingClientRect();
       const top=rect.top-paneTop;
       intro.toggleAttribute('data-visible',top<height && top+rect.height>0);
@@ -104,7 +105,7 @@ export function PixelWorkExperience({ items, title, renderEntry }: {
   if(!items.length)return null;
   return <section ref={root} className="pixel-resume-section pixel-work" aria-labelledby={headingId}
     data-reduced={motion.reduced || undefined}>
-    <div ref={scene} className="pixel-brain-intro">
+    <div ref={scene} className="pixel-brain-intro"><div className="pixel-brain-stage">
       <span className="pixel-brain-eyebrow pixel-label">FROM THOUGHT TO PRACTICE</span>
       <span className="pixel-brain-corner pixel-label" aria-hidden="true">[ {String(items.length).padStart(2,'0')} ]</span>
       <div className="pixel-brain-art" aria-hidden="true">
@@ -119,7 +120,7 @@ export function PixelWorkExperience({ items, title, renderEntry }: {
       <button type="button" className="pixel-brain-skip pixel-label" data-pixel-ripple=""
         onClick={()=>locate(items[0].itemId)}>直接阅读经历 <span aria-hidden="true">↓</span></button>
       <span className="pixel-brain-conduit" aria-hidden="true" />
-    </div>
+    </div></div>
     <header className="pixel-work-heading"><div>
       <p className="pixel-work-kicker pixel-label">EXPERIENCE LOG</p>
       <h3 id={headingId}>{title}</h3>

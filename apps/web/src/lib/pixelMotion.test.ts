@@ -10,15 +10,16 @@ describe("像素动效纯函数", () => {
     expect(recordNearestToLine(records,450)).toBe('third');
     expect(recordNearestToLine([],450)).toBeUndefined();
   });
-  it('opens the brain in bounded pixel steps as the half-screen scene enters view',()=>{
-    expect(brainRevealProgress(900,400,1000)).toBe(0);
-    expect(brainRevealProgress(800,400,1000)).toBe(0);
-    expect(brainRevealProgress(600,400,1000)).toBe(.5);
-    expect(brainRevealProgress(400,400,1000)).toBe(1);
-    expect(brainRevealProgress(-900,400,1000)).toBe(1);
+  it('opens the brain while a full-screen stage stays pinned, in bounded pixel steps',()=>{
+    expect(brainRevealProgress(100,1800,1000)).toBe(0);
+    expect(brainRevealProgress(0,1800,1000)).toBe(0);
+    expect(brainRevealProgress(-400,1800,1000)).toBe(.5);
+    expect(brainRevealProgress(-800,1800,1000)).toBe(1);
+    expect(brainRevealProgress(-1200,1800,1000)).toBe(1);
+    expect(brainRevealProgress(-288,1296,720)).toBe(.5);
     expect(brainRevealProgress(0,0,0)).toBe(0);
-    expect(brainRevealProgress(Number.NaN,400,1000)).toBe(0);
-    expect(Number.isInteger(brainRevealProgress(627,400,1000)*16)).toBe(true);
+    expect(brainRevealProgress(Number.NaN,1800,1000)).toBe(0);
+    expect(Number.isInteger(brainRevealProgress(-327,1800,1000)*16)).toBe(true);
   });
   it("quantize 取整到步进倍数，负数对称", () => {
     expect(quantize(7, 4)).toBe(8);
