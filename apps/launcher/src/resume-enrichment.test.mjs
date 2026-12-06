@@ -420,3 +420,26 @@ test('reuses the project for a repeat generation and for saving the equivalent p
   assert.deepEqual((await payments.listProjects('owner')).map(project=>project.id),[first.projectId]);
   assert.equal((await payments.getProject('owner',first.projectId)).config.heroArtwork.assetUrl,portrait.heroArtwork.assetUrl);
 });
+
+test('Pixel World automatically delivers the original PDF to visitors without putting it in the Agent task',async t=>{
+ const s=await setup(t), bytes=Buffer.from('%PDF-1.7\n% synthetic original\n%%EOF');
+ const root=mkdtempSync(join(tmpdir(),'auto-resume-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const readResumeSource=async(owner,id)=>{assert.equal(owner,'owner');assert.equal(id,s.draft.resumeId);return bytes;};
+ const service=createGenerationService({db:s.db,assetRoot:root,now:()=>Date.parse(source.uploadedAt),readResumeSource});
+ const task=await service.enqueueResume('owner',{resumeId:s.draft.resumeId,revision:1,role:s.input.role,templateId:'pixel-world-v1',idempotencyKey:'auto-pdf'});
+ const lease=await service.leaseNext({supportsPixelWorld:true});
+ assert.doesNotMatch(lease.brief_json,/application\/pdf|publicResume/);
+ const base=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/agent-golden.v1.json',import.meta.url))).expected.config;
+ await service.complete(task.id,{leaseToken:lease.lease_token,config:{...base,templateId:'pixel-world-v1',content:JSON.parse(lease.brief_json).content}});
+ const result=await service.getTask('owner',task.id);
+ const stored=JSON.parse((await s.db.prepare('SELECT config_json FROM projects WHERE id=?').get(result.projectId)).config_json);
+ assert.deepEqual(Buffer.from(stored.publicResume.dataUrl.split(',')[1],'base64'),bytes);
+ assert.doesNotMatch((await s.db.prepare('SELECT config_json FROM generations WHERE id=?').get(task.id)).config_json,/publicResume/);
+ const payments=createPaymentService(s.db,{gateway:null,paymentConfig:null,readResumeSource,now:()=>Date.parse(source.uploadedAt)});
+ await s.db.prepare('UPDATE projects SET config_json=? WHERE id=?').run(JSON.stringify({...stored,publicResume:undefined}),result.projectId);
+ const backfilled=await payments.getProject('owner',result.projectId);
+ assert.deepEqual(backfilled.config.publicResume,stored.publicResume);
+ await assert.rejects(()=>payments.getProject('other',result.projectId),{status:404});
+ await s.db.prepare('UPDATE resume_files SET expires_at=0 WHERE id=?').run(s.draft.fileId);
+ assert.deepEqual((await payments.getProject('owner',result.projectId)).config.publicResume,stored.publicResume);
+});

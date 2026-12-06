@@ -11,11 +11,11 @@ export { cleanGenerationBrief } from "./generation/brief.mjs";
 
 /** API/worker storage facade. Payment and graph modules depend on this port, not on each other. */
 export function createGenerationService({ db, assetRoot = "data/avatar-assets", minPixels = 256, now = () => Date.now(),
-  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, pixelAvatarEnabled = false, requireBrief = false }) {
+  leaseMs = 90_000, maxAttempts = 3, retryBaseMs = 5_000, pixelAvatarEnabled = false, requireBrief = false, readResumeSource = null }) {
   const assets = createAssetStore({ db, assetRoot, minPixels, now });
   const media = createResumeMediaStore({db,now});
   const queue = createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-    pixelAvatarEnabled, requireBrief });
+    pixelAvatarEnabled, requireBrief, readResumeSource });
   return {
     avatarStyles: pixelAvatarEnabled ? listAvatarStyles().filter(({ id }) => id === PIXEL_AVATAR_STYLE_ID) : [],
     savePortrait: assets.savePortrait,

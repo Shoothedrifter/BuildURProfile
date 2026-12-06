@@ -187,7 +187,7 @@ export function createRequestHandler({ db, service, generationService = null, re
           sendJson(res, 200, await projectRecovery.restore(sessionId, input?.recoveryId)); return;
         }
         if (req.method === "POST" && url.pathname === "/api/projects") {
-          const input = await bodyJson(req);
+          const input = await bodyJson(req, 32 * 1024 * 1024);
           sendJson(res, 201, await service.createProject(sessionId, input.config, input.resumeId)); return;
         }
         if (parts[1] === "projects" && parts[2]) {
@@ -195,7 +195,7 @@ export function createRequestHandler({ db, service, generationService = null, re
           if (parts.length === 3 && req.method === "GET") { sendJson(res, 200, await service.getProject(sessionId, id)); return; }
           if (parts.length === 3 && req.method === "DELETE") { sendJson(res, 200, await service.deleteProject(sessionId, id)); return; }
           if (parts.length === 3 && req.method === "PUT") {
-            const input = await bodyJson(req);
+            const input = await bodyJson(req, 32 * 1024 * 1024);
             if (!Number.isSafeInteger(input?.revision) || input.revision < 1) throw new ServiceError(400, "作品版本无效，请重新打开项目。");
             sendJson(res, 200, await service.updateProject(sessionId, id, input.config, input.revision)); return;
           }

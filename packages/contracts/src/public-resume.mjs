@@ -1,5 +1,5 @@
-/** Web-only opt-in attachment. Never derived from private parsing assets. */
-export const MAX_PUBLIC_RESUME_BYTES = 2 * 1024 * 1024;
+/** Web delivery attachment. Never included in Agent inputs. */
+export const MAX_PUBLIC_RESUME_BYTES = 10_000_000;
 export function validPublicResume(value) {
   if (!value || typeof value.filename !== 'string' || !/^[^/\\\x00-\x1f]{1,100}\.pdf$/i.test(value.filename)) return false;
   const data = value.dataUrl;

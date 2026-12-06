@@ -376,6 +376,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               <summary>查看数据与保留说明</summary>
               <ul>
                 <li>原件与草稿保留 30 天，可随时提前删除</li>
+                <li>像素作品集会附上原简历 PDF，访客可直接下载；作品附件独立于私有原件的 30 天期限</li>
                 <li>供应商只接收逐条格式化的必要文字</li>
                 <li>照片只在主动提交后交给图像供应商</li>
                 <li>到期自动删除</li>

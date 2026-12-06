@@ -1,10 +1,8 @@
-import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {EditorPanel} from './EditorPanel';
+import {fireEvent,render,screen} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {useState} from 'react';
-import type {DesignConfig} from '../../../../packages/contracts/src/config';
 import {templateToConfig} from '../../../../packages/skills/src/mapping';
 import {PixelTools} from './PixelTools';
-import {EditorPanel} from './EditorPanel';
 import {cleanConfig} from '../../../../packages/contracts/src/validation.mjs';
 const base=()=>{const config=templateToConfig('pixel-world-v1','ui-ux-designer');return {...config,content:{...config.content,resume:{version:'resume-v3' as const,sections:[]}}};};
 const pdf='data:application/pdf;base64,JVBERi0xLjcKJSVFT0Y=';
@@ -28,17 +26,6 @@ it('downloads only an explicitly supplied PDF and explains an absent file',()=>{
  expect(screen.getByRole('link',{name:'下载简历'})).toHaveAttribute('download','简历.pdf');
  rerender(<PixelTools resume={{filename:'bad.pdf',dataUrl:'javascript:alert(1)'}} />);
  expect(screen.queryByRole('link',{name:'下载简历'})).toBeNull();
-});
-it('requires explicit public consent before accepting a PDF and supports removal',async()=>{
- function Editor(){const [config,setConfig]=useState<DesignConfig>(base());return <><EditorPanel config={config} onChange={setConfig} isTouch={false}/><output data-testid="config">{JSON.stringify(config)}</output></>}
- render(<Editor/>);
- const upload=screen.getByLabelText('公开下载的 PDF');
- expect(upload).toBeDisabled();
- fireEvent.click(screen.getByLabelText(/我确认此 PDF 可公开下载/));
- fireEvent.change(upload,{target:{files:[new File(['%PDF-1.7\n%%EOF'],'简历.pdf',{type:'application/pdf'})]}});
- await waitFor(()=>expect(screen.getByTestId('config').textContent).toContain('publicResume'));
- fireEvent.click(screen.getByRole('button',{name:'移除公开简历'}));
- expect(screen.getByTestId('config').textContent).not.toContain('publicResume');
 });
 it('preserves a valid opted-in PDF through server cleaning and rejects forged documents',()=>{
  const config=base();
@@ -65,6 +52,20 @@ it('plays after a gesture, changes gain, stops in the background and releases re
 });
 it('rejects oversized and non-PDF attachments during server cleaning',()=>{
  const config=base();
- for(const dataUrl of ['data:application/pdf;base64,JVBERi0'+ 'A'.repeat(2800000),'data:text/html;base64,JVBERi0xLjcK'])expect(()=>cleanConfig({...config,publicResume:{filename:'x.pdf',dataUrl}})).toThrow();
+ for(const dataUrl of ['data:application/pdf;base64,JVBERi0'+ 'A'.repeat(14000000),'data:text/html;base64,JVBERi0xLjcK'])expect(()=>cleanConfig({...config,publicResume:{filename:'x.pdf',dataUrl}})).toThrow();
  expect(()=>cleanConfig({...config,publicResume:{filename:'../x.pdf',dataUrl:pdf}})).toThrow();
+});
+
+it('uses the delivered PDF without asking authors to upload the same resume again',()=>{
+ const {container}=render(<EditorPanel config={base()} onChange={()=>{}} isTouch={false}/>);
+ expect(screen.queryByText('像素工具区 · 简历下载')).toBeNull();
+ expect(container.querySelector('input[type="file"][accept="application/pdf,.pdf"]')).toBeNull();
+});
+it('keeps an old portfolio readable if its source expires during attachment backfill',async()=>{
+ const {attachOriginalResume}=await import('../../../../packages/storage/src/generation/public-resume.mjs');
+ const config={...base(),templateId:'pixel-world-v1'};
+ const db={prepare:()=>({get:async()=>({file_name:'resume.pdf'})})};
+ const result=await attachOriginalResume({db,config,owner:'owner',resumeId:'resume',now:()=>0,
+  readResumeSource:async()=>{throw Object.assign(new Error('RESUME_EXPIRED'),{status:410});}});
+ expect(result).toBe(config);
 });

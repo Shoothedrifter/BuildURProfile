@@ -63,7 +63,7 @@ export function cleanConfig(config) {
     throw new ServiceError(400, "Design Config 数据无效。");
   }
   assertDeliverableConfig(config);
-  if (config.publicResume !== undefined && (config.templateId !== "pixel-world-v1" || !validPublicResume(config.publicResume))) throw new ServiceError(400, "公开简历必须是 2 MB 以内的 PDF 文件。");
+  if (config.publicResume !== undefined && (config.templateId !== "pixel-world-v1" || !validPublicResume(config.publicResume))) throw new ServiceError(400, "公开简历必须是 10 MB 以内的 PDF 文件。");
   const text = (value) => typeof value === "string" ? value : "";
   const imageText = (value) => typeof value === "string" ? value : "";
   const textList = (value) => {

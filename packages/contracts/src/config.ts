@@ -115,7 +115,7 @@ export type DesignConfig = Readonly<{
   stackedCards: StackedCardsConfig;
   content: ResumeContent;
   /** Session-scoped asset in preview; embedded image in saved projects. */
-  /** Web-only: PDF explicitly selected by the author for public download. */
+  /** Web-only: original PDF attached to the generated portfolio for visitor download. */
   publicResume?: PublicResume;
   heroArtwork?: Readonly<{ assetUrl: string; styleId: string; alt: string; cutoutAssetUrl?: string }>;
 }>;

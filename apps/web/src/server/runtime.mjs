@@ -82,12 +82,13 @@ async function createRuntime() {
   }
   const gateway = config ? createAlipayGateway(config) : null;
   const assetRoot = process.env.AVATAR_ASSET_ROOT || join(repoRoot, "data/avatar-assets");
-  const generationService = createGenerationService({ db, assetRoot, pixelAvatarEnabled: process.env.PIXEL_AVATAR_ENABLED === "1" });
+  const resumeRepository = createResumeRepository({db, root: process.env.RESUME_FILE_ROOT || join(repoRoot, "data/resume-files")});
+  const generationService = createGenerationService({ db, assetRoot, readResumeSource: (owner,id) => resumeRepository.readSource(owner,id), pixelAvatarEnabled: process.env.PIXEL_AVATAR_ENABLED === "1" });
   // 项目保存时把直出照片内嵌为 data URL，需要读到私有资产区里的本人照片。
   const service = createPaymentService(db, { gateway, paymentConfig: config, configurationError,
+    readResumeSource: (owner,id) => resumeRepository.readSource(owner,id),
     readPixelAvatarAsset: (sessionId, id) => generationService.readArtworkAsset(sessionId, id),
     readHeroPhotoAsset: (sessionId, id) => generationService.readAsset(sessionId, id, "portrait") });
-  const resumeRepository = createResumeRepository({db, root: process.env.RESUME_FILE_ROOT || join(repoRoot, "data/resume-files")});
   const cleanups = [resumeRepository.cleanup, generationService.cleanupResumeMedia, generationService.purgeExpired];
   let sweeping = false;
   const cleanupTimer = setInterval(async () => {

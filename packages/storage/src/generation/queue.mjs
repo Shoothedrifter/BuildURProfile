@@ -1,3 +1,4 @@
+import {attachOriginalResume} from './public-resume.mjs';
 import { activeResumeProject } from "../project-matching.mjs";
 import { isDeepStrictEqual } from 'node:util';
 import { createResumeMediaStore } from './resume-media.mjs';
@@ -24,7 +25,7 @@ function directPhotoAlt(config) {
 }
 
 export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-  pixelAvatarEnabled, requireBrief }) {
+  pixelAvatarEnabled, requireBrief, readResumeSource }) {
   const media=createResumeMediaStore({db,now});
   const ownsSource = `(g.resume_request_json IS NULL OR EXISTS (
     SELECT 1 FROM resumes r WHERE r.id=(g.resume_request_json::jsonb->>'resumeId')
@@ -274,6 +275,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
           assetUrl: `data:${photo.mime};base64,${photo.bytes.toString("base64")}`, alt: directPhotoAlt(base)
         } });
       }
+      if(request?.resumeId)projectConfig=JSON.stringify(await attachOriginalResume({db,owner:row.owner_session_id,
+        resumeId:request.resumeId,config:JSON.parse(projectConfig),readResumeSource,now}));
       await db.prepare("UPDATE generations SET status='SUCCEEDED',config_json=?,error=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(safeConfig,time,id);
       if(['python-agent-v3','python-agent-v4','python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && !row.portrait_asset_id){
         const owner = row.owner_session_id;

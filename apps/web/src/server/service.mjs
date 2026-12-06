@@ -1,3 +1,4 @@
+import {attachOriginalResume} from '../../../../packages/storage/src/generation/public-resume.mjs';
 import { activeResumeProject } from "../../../../packages/storage/src/project-matching.mjs";
 import { createResumeMediaStore } from '../../../../packages/storage/src/generation/resume-media.mjs';
 import { randomBytes, randomUUID } from "node:crypto";
@@ -38,7 +39,7 @@ async function publicProject(project, db, time) {
     pendingAmountFen: pending?.amount_fen ?? null };
 }
 export function createPaymentService(db, { gateway, paymentConfig, configurationError = null, now = () => Date.now(),
-  readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
+  readResumeSource = null, readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
   const media=createResumeMediaStore({db,now});
   // 仅将本人已完成的原创 v10 像素资产叠加到本次导出，不写入项目或分享快照。
   async function embedPixelAvatar(sessionId, config, assetId) {
@@ -84,10 +85,20 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
         error=CASE WHEN deliveries.status='DELIVERED' THEN NULL ELSE 'DELIVERY_FAILED' END`)
       .run(projectId, kind);
   }
-  async function getProject(sessionId, projectId) { return await publicProject(await ownedProject(db, sessionId, projectId), db, now()); }
+  async function deliveryProject(sessionId,projectId,lock=false){
+    const project=await ownedProject(db,sessionId,projectId,lock);
+    const original=JSON.parse(project.config_json);
+    const config=await attachOriginalResume({db,owner:sessionId,resumeId:project.resume_id,config:original,readResumeSource,now});
+    if(config!==original){
+      await db.prepare('UPDATE projects SET config_json=?,revision=revision+1 WHERE id=? AND config_json=?').run(JSON.stringify(config),projectId,project.config_json);
+      return ownedProject(db,sessionId,projectId,lock);
+    }
+    return project;
+  }
+  async function getProject(sessionId, projectId) { return await publicProject(await deliveryProject(sessionId, projectId), db, now()); }
   async function createProject(sessionId, config, resumeId) {
     return await transaction(db,async ()=>{
-    const id = randomUUID(), time = now(), json = cleanConfig(await embedHeroPhoto(sessionId, config));
+    const id = randomUUID(), time = now(), json = cleanConfig(await attachOriginalResume({db,owner:sessionId,resumeId,config:await embedHeroPhoto(sessionId, config),readResumeSource,now}));
     if (resumeId !== undefined && (typeof resumeId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(resumeId))) {
       throw new ServiceError(400, "简历标识无效。");
     }
@@ -160,7 +171,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   async function checkout(sessionId, projectId, action) {
     if (action !== "share" && action !== "github-pages") throw new ServiceError(400, "仅发布需要结账，导出免费。");
     const order = await transaction(db, async () => {
-      const project = await ownedProject(db, sessionId, projectId, true);
+      const project = await deliveryProject(sessionId, projectId, true);
       assertDeliverableConfig(JSON.parse(project.config_json));
       if (await db.prepare("SELECT 1 FROM entitlements WHERE project_id=? AND status='ACTIVE'").get(projectId)) {
         await db.prepare("UPDATE projects SET pending_action=? WHERE id=?").run(action, projectId);
@@ -278,7 +289,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   }
   async function publish(sessionId, projectId) {
     try { return await transaction(db, async () => {
-      const project = await ownedProject(db, sessionId, projectId, true);
+      const project = await deliveryProject(sessionId, projectId, true);
       assertDeliverableConfig(JSON.parse(project.config_json));
       await requirePaid(db, projectId);
       const existing = await db.prepare("SELECT * FROM shares WHERE project_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1")
@@ -321,7 +332,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     });
   }
   async function issueDownload(sessionId, projectId, { pixelAvatarAssetId } = {}) {
-    const project = await ownedProject(db, sessionId, projectId);
+    const project = await deliveryProject(sessionId, projectId);
     const config = JSON.parse(project.config_json);
     assertDeliverableConfig(config);
     await embedPixelAvatar(sessionId, config, pixelAvatarAssetId);
