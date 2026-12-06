@@ -1,3 +1,4 @@
+import {PixelAwardArchive} from "./PixelAwardArchive";
 import {usePixelFont} from "../lib/usePixelFont";
 import {PixelSkillToolbox} from "./PixelSkillToolbox";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -55,6 +56,8 @@ function ResumeSection({ section, resolveImage }: { section: VisibleSection; res
   if (section.kind === 'workExperience') return <PixelWorkExperience items={section.items} title={section.label}
     renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} />} />;
   if (section.kind === 'skills') return <PixelSkillToolbox items={section.items} title={section.label}
+    renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} expandDetails />} />;
+  if (section.kind === 'awards') return <PixelAwardArchive items={section.items} title={section.label}
     renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} expandDetails />} />;
   const chronological = ["workExperience", "education", "campusExperience"].includes(section.kind);
   return <section className="pixel-resume-section" aria-labelledby={headingId}>

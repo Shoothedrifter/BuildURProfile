@@ -47,7 +47,7 @@ export function pixelFontChapterLabels() {
 
 /** Public display headings only. Never collect resume body, evidence or PDF text. */
 export function pixelFontHeadingText(config) {
-  const parts = [PIXEL_FONT_LABEL_TEXT, '技能工具箱展开全部技能收起全部技能想法，在实践中生长基本信息求职意向自我评价教育背景实习/工作经历项目经历荣誉奖项校园经历专业技能其他作品集', config?.content?.profile?.name ?? ''];
+  const parts = [PIXEL_FONT_LABEL_TEXT, '荣誉记录窗口视图全部记录国际级国家级省部级省级市级校级其他技能工具箱展开全部技能收起全部技能想法，在实践中生长基本信息求职意向自我评价教育背景实习/工作经历项目经历荣誉奖项校园经历专业技能其他作品集', config?.content?.profile?.name ?? ''];
   for (const section of config?.content?.resume?.sections ?? []) {
     for (const item of section.items ?? []) {
       parts.push(item.title ?? '');
