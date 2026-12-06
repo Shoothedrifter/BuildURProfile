@@ -10,6 +10,23 @@ export const quantize = (value: number, step: number): number => {
 /** 夹紧到 [min, max]。 */
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** Half-screen opener: begin near the reading edge, then open in sixteen pixel steps. */
+export function brainRevealProgress(top: number, height: number, viewportHeight: number): number {
+  if (![top, height, viewportHeight].every(Number.isFinite) || height <= 0 || viewportHeight <= 0) return 0;
+  return clamp(quantize((viewportHeight * .8 - top) / height, 1 / 16), 0, 1);
+}
+
+/** Keep the closest record active even while the reading line crosses the gap between cards. */
+export function recordNearestToLine(records: readonly {id:string;top:number;bottom:number}[], line:number): string | undefined {
+  let closest:string|undefined;
+  let distance=Infinity;
+  for(const record of records){
+    const next=Math.max(record.top-line,line-record.bottom,0);
+    if(next<distance){closest=record.id;distance=next;}
+  }
+  return closest;
+}
+
 /**
  * 磁吸偏移：以元素中心为零点，按 ratio 放大指针距离后量化到 2px，夹紧 ±4px。
  * pointer 为指针在轴上的坐标，start / length 为元素在该轴的起点与长度。

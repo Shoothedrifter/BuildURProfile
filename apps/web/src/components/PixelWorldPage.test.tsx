@@ -60,7 +60,7 @@ it("shows one continuous story with ordered project rows, skill and experience c
   expect(rows.map(row => within(row).getByRole("heading").textContent)).toEqual(["无图项目", "第二个项目"]);
   expect(within(rows[0]).queryByRole("img")).toBeNull();
   expect(screen.getByText("数据处理")).toBeVisible();
-  expect(screen.getByText("2025.06—2025.12")).toBeVisible();
+  for (const date of screen.getAllByText("2025.06—2025.12")) expect(date).toBeVisible();
   expect(screen.queryByText("不公开年龄")).toBeNull();
   expect(screen.queryByRole("link", { name: "联系" })).toBeNull();
 

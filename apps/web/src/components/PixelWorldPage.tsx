@@ -10,6 +10,7 @@ import { PixelProjectArchive, PixelProjectDialog, pixelProjectLinkId } from "./P
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
 import { PixelDataCard } from "./PixelDataCard";
 import { PixelHero } from "./PixelHero";
+import { PixelWorkExperience } from "./PixelWorkExperience";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 
 export const pixelDefaultPortrait = "/pixel-world-base.svg";
@@ -48,6 +49,8 @@ function PixelEntry({ item, resolveImage, Title = "h4" }: { item: ResumeDisplayI
 
 function ResumeSection({ section, resolveImage }: { section: VisibleSection; resolveImage: ResumeImageResolver }) {
   const headingId = useId();
+  if (section.kind === 'workExperience') return <PixelWorkExperience items={section.items} title={section.label}
+    renderEntry={item=><PixelEntry item={item} resolveImage={resolveImage} />} />;
   const chronological = ["workExperience", "education", "campusExperience"].includes(section.kind);
   return <section className="pixel-resume-section" aria-labelledby={headingId}>
     <h3 id={headingId}>{section.label}</h3>
