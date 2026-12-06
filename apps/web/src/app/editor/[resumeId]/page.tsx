@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { projectConfirmedResumeV3, RESUME_MODULE_MAPPING } from "../../../../../../packages/contracts/src/resume-draft";
 import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2, ResumeModuleKind } from "../../../../../../packages/contracts/src/resume-draft";
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
@@ -12,6 +13,7 @@ import { applyLocalDelta, getLocalDelta, makeLocalDelta, putLocalDelta, removeLo
 import { AgentChrome } from "../../../components/AgentChrome";
 import { ProofButton, ProofCard, StepHeader } from "../../../components/BuilderChrome";
 import { ConfirmDialog, EntryCard, ModuleCard, ModuleChecklist } from "../../../components/AgentEditor";
+import { SourceColumnResizer, useSourcePanelWidth } from "../../../components/SourceColumnResizer";
 import { mergeResumeItems, moveResumeItem, moveResumeSection, splitResumeItem } from "../../../lib/resumeEdit";
 import { applyManualFact } from "../../../lib/resumeFacts";
 
@@ -65,6 +67,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [sourceTab, setSourceTab] = useState<"pdf" | "images">("pdf");
   const [sourcePage, setSourcePage] = useState<number | null>(null);
   const [activeSourceItem, setActiveSourceItem] = useState<string | null>(null);
+  // 右栏原文面板宽度：拖分割条或按方向键调整并记在本机；null 表示沿用样式表默认宽度
+  const [sourceWidth, changeSourceWidth] = useSourcePanelWidth();
   const [imagesLoading, setImagesLoading] = useState(false);
   const [imagesError, setImagesError] = useState('');
   // 条目图片上传的类型 / 体积校验错误按 itemId 就近显示；服务端错误仍走页面顶部 error
@@ -639,7 +643,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card" />)}</div>
         <div aria-hidden="true" className="proof-skeleton-card proof-skeleton-card--pdf" />
       </div>}
-      {draft && <div className="proof-confirm-layout">
+      {draft && <div className="proof-confirm-layout"
+        style={sourceWidth === null ? undefined : { "--proof-source-width": `${sourceWidth}px` } as CSSProperties}>
         <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
           label: labels[section.kind], pending: section.items.some((item) => item.needsReview),
           pendingCount: section.items.filter((item) => item.needsReview).length }))}
@@ -693,7 +698,9 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
           </ModuleCard>)}
         </div>
         {/* ⑦ 原文面板：页签切换同一块面板的内容；图片区跟随面板在窄屏沉底，data-tab 供 CSS 在图片页签下解除粘性 */}
-        <aside className="proof-pdf-panel" aria-label="原 PDF 预览" data-tab={sourceTab}>
+        <aside className="proof-pdf-panel" id="resume-source-panel" aria-label="原 PDF 预览" data-tab={sourceTab}>
+          {/* 分割条挂在面板左外侧，随面板一起粘在视口内 */}
+          <SourceColumnResizer value={sourceWidth} onChange={changeSourceWidth} controls="resume-source-panel" />
           <div className="proof-source-tabs" role="tablist" aria-label="原文对照">
             <button type="button" role="tab" id="source-tab-pdf" aria-selected={sourceTab === "pdf"} aria-controls="source-panel-pdf" onClick={() => setSourceTab("pdf")}>PDF 原文</button>
             <button type="button" role="tab" id="source-tab-images" aria-selected={sourceTab === "images"} aria-controls="source-panel-images" onClick={() => { setSourceTab("images"); void refreshPendingImages(); }}>作品图库{savedImageCount ? ` (${savedImageCount})` : ""}</button>

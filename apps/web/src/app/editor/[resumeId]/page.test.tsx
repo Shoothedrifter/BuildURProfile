@@ -6,6 +6,7 @@ import { normalizeResumeDraft, projectConfirmedResumeV3 } from "../../../../../.
 import ResumeEditorPage from "./page";
 import { resumeApi } from "../../../lib/resumeApi";
 import * as localDraft from "../../../lib/resumeLocalDraft";
+import { SOURCE_PANEL_WIDTH_KEY } from "../../../components/SourceColumnResizer";
 
 vi.mock("../../../lib/resumeApi", () => ({ resumeApi: {
   read: vi.fn(), save: vi.fn(), remove: vi.fn(), blocks: vi.fn(),
@@ -1244,5 +1245,40 @@ it("lets the author continue to style while suggestions are undecided", async ()
   } finally {
     virtualConsole.removeAllListeners("jsdomError");
     for (const listener of forwarded) virtualConsole.on("jsdomError", listener);
+  }
+});
+
+it("splits the two wide columns with a splitter that resizes the source panel", async () => {
+  localStorage.removeItem(SOURCE_PANEL_WIDTH_KEY);
+  try {
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft: normalizeResumeDraft(fixture), revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    render(<StrictMode><ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} /></StrictMode>);
+    const splitter = await screen.findByRole("separator", { name: "调整原文面板宽度" });
+    const panel = screen.getByRole("complementary", { name: "原 PDF 预览" });
+    expect(splitter).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toContainElement(splitter);
+    expect(panel.previousElementSibling).toHaveClass("proof-editor-column");
+    // jsdom 没有布局：给出右栏 320px、中栏 800px（间距 24px）的矩形
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({ left: 1024, right: 1344, width: 320, top: 0, bottom: 600, height: 600, x: 1024, y: 0 } as DOMRect);
+    vi.spyOn(document.querySelector(".proof-editor-column")!, "getBoundingClientRect")
+      .mockReturnValue({ left: 200, right: 1000, width: 800, top: 0, bottom: 600, height: 600, x: 200, y: 0 } as DOMRect);
+    fireEvent.keyDown(splitter, { key: "ArrowLeft" });
+    expect(panel.closest<HTMLElement>(".proof-confirm-layout")!.style.getPropertyValue("--proof-source-width")).toBe("336px");
+    expect(localStorage.getItem(SOURCE_PANEL_WIDTH_KEY)).toBe("336");
+  } finally {
+    localStorage.removeItem(SOURCE_PANEL_WIDTH_KEY);
+  }
+});
+
+it("reopens the editor at the source panel width the author left it", async () => {
+  localStorage.setItem(SOURCE_PANEL_WIDTH_KEY, "480");
+  try {
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft: normalizeResumeDraft(fixture), revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    render(<StrictMode><ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} /></StrictMode>);
+    const splitter = await screen.findByRole("separator", { name: "调整原文面板宽度" });
+    expect(splitter.closest<HTMLElement>(".proof-confirm-layout")!.style.getPropertyValue("--proof-source-width")).toBe("480px");
+    expect(splitter).toHaveAttribute("aria-valuenow", "480");
+  } finally {
+    localStorage.removeItem(SOURCE_PANEL_WIDTH_KEY);
   }
 });

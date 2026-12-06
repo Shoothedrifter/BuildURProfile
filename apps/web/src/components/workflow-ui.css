@@ -205,13 +205,30 @@
   accent-color: var(--workflow-orange);
 }
 
+/* 三栏：左栏清单收窄一档（卡片内边距同步收紧，见 .proof-module-nav），让出的宽度归编辑区。
+   右栏宽度优先用用户拖出的 --proof-source-width（分割条见 .proof-column-resizer），
+   窗口变窄时按「编辑区至少 360px」封顶，不把中栏挤没 */
 .workflow-ui .proof-confirm-layout {
-  grid-template-columns: clamp(170px, 15vw, 245px) minmax(0, 1fr) clamp(240px, 20vw, 340px);
-  gap: clamp(14px, 1.5vw, 24px);
+  --proof-nav-width: clamp(180px, 12.5vw, 200px);
+  --proof-layout-gap: clamp(14px, 1.5vw, 24px);
+  --proof-source-width: clamp(240px, 20vw, 340px);
+  grid-template-columns: var(--proof-nav-width) minmax(0, 1fr)
+    min(var(--proof-source-width), max(240px, calc(100% - var(--proof-nav-width) - 2 * var(--proof-layout-gap) - 360px)));
+  gap: var(--proof-layout-gap);
+}
+
+/* 左栏收窄后，清单卡片用固定的小内边距：最长的「实习 / 工作经历」与顶部文案在 180px 下仍是单行 */
+.workflow-ui .proof-confirm-layout > .proof-module-nav {
+  padding: 14px;
 }
 
 .workflow-ui :is(.proof-module-nav, .proof-confirm-help, .proof-pdf-panel) {
   top: var(--workflow-sticky-offset);
+}
+
+/* 待确认文案在这个宽度会折成两行，balance 让两行长度接近，不留孤字 */
+.workflow-ui .proof-checklist-head p {
+  text-wrap: balance;
 }
 
 .workflow-ui .proof-module-nav h2 {
@@ -514,9 +531,64 @@
   height: clamp(260px, calc(100dvh - var(--workflow-sticky-offset) - 64px), 760px);
 }
 
-/* 图片页签下面板解除粘性：图片列表可能比视口高，粘住会让底部的图片滚不到 */
+/* 图片页签下面板解除粘性：图片列表可能比视口高，粘住会让底部的图片滚不到。
+   保留 relative 定位，分割条仍以面板为定位基准 */
 .workflow-ui .proof-pdf-panel[data-tab="images"] {
-  position: static;
+  position: relative;
+}
+
+/* 中栏 / 右栏分割条（.proof-column-resizer）：绝对定位挂在面板左外侧，18px 命中区横跨两栏间距的中线；
+   top / bottom 贴满面板，随面板一起粘在视口内。视觉是一条 2px 竖线加居中短手柄，悬停 / 聚焦 / 拖动换成橙色 */
+.workflow-ui .proof-column-resizer {
+  --proof-resizer-line: var(--proof-line);
+  --proof-resizer-grip: #baada1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--proof-layout-gap) / -2 - 9px);
+  width: 18px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.workflow-ui .proof-column-resizer::before,
+.workflow-ui .proof-column-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--proof-resizer-line);
+}
+
+.workflow-ui .proof-column-resizer::before {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.workflow-ui .proof-column-resizer::after {
+  top: 50%;
+  width: 6px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  background: var(--proof-resizer-grip);
+}
+
+.workflow-ui .proof-column-resizer:is(:hover, :focus-visible),
+.workflow-ui .proof-confirm-layout[data-resizing] .proof-column-resizer {
+  --proof-resizer-line: var(--workflow-orange);
+  --proof-resizer-grip: var(--workflow-orange);
+}
+
+/* 拖动中：指针划过 PDF iframe 不断流、不选中文本，全页保持横向拖动光标 */
+.workflow-ui .proof-confirm-layout[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.workflow-ui .proof-confirm-layout[data-resizing] iframe {
+  pointer-events: none;
 }
 
 /* 图片区已是面板内容，不再套一层卡边框与阴影（图库页签下是「作品图库」+「未保存图片」两个分区） */
@@ -625,7 +697,12 @@
 
 @media (max-width: 1100px) {
   .workflow-ui .proof-confirm-layout {
-    grid-template-columns: minmax(155px, 205px) minmax(0, 1fr);
+    grid-template-columns: minmax(140px, 180px) minmax(0, 1fr);
+  }
+
+  /* 原文面板沉底独占一行，与编辑区之间没有可拖的边界 */
+  .workflow-ui .proof-column-resizer {
+    display: none;
   }
 }
 
