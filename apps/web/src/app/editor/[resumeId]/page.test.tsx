@@ -32,6 +32,26 @@ function draftWithProjects(itemCount: number, needsReview = false, sourceBlockId
 // 展开模块一律点左栏清单里的那一项，查找范围限定在清单 nav 内
 const checklist = () => within(screen.getByRole("navigation", { name: "模块核对清单" }));
 
+// 在 draftWithProjects 基础上给第一条项目注入详情原文，使其出现 AI 建议卡；patch 可再覆盖原文、facts 等
+function draftWithSource(patch: Record<string, unknown> = {}) {
+  const draft = draftWithProjects(1);
+  Object.assign(draft.sections.find((section) => section.kind === "projects")!.items[0] as Record<string, unknown>,
+    { sourceText: "PDF 原文第一行\nPDF 原文第二行", ...patch });
+  return draft;
+}
+const SOURCE = "PDF 原文第一行\nPDF 原文第二行";
+
+// 读取给定草稿并展开项目经历，返回第一条条目
+async function openFirstProject(draft: unknown) {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, saved) => ({ draft: saved, revision: 1, expiresAt: "" }));
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  return screen.getByRole("article", { name: "项目经历条目 1" });
+}
+// 第一次保存草稿时，项目经历第一条的实际落盘内容
+const savedProject = () => vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0];
+
 beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(resumeApi.read).mockReset();
@@ -1043,4 +1063,80 @@ it("scrolls to the located entry only after its folded module has rendered it", 
     if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
     else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   }
+});
+
+it("wraps the content of an untouched agent entry in the AI suggestion card", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  expect(within(entry).getByText("AI 建议")).toBeInTheDocument();
+  expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
+  expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
+  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).queryByText(/内容已确认|已改用原文/)).toBeNull();
+  expect(within(entry).queryByRole("button", { name: "撤销" })).toBeNull();
+});
+
+it("keeps the content and marks it confirmed when the suggestion is accepted", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "接受建议" }));
+  expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
+  expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
+  expect(within(entry).getByRole("button", { name: "改用原文" })).toBeInTheDocument();
+  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  expect(savedProject()).toMatchObject({ details: "描述", sourceText: SOURCE, editedFields: ["details"] });
+});
+
+it("fills the content with the source text when the author keeps the source", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue(SOURCE);
+  expect(within(entry).getByText("✓ 已改用原文，作品集将直接展示这段内容")).toBeInTheDocument();
+  expect(within(entry).queryByRole("button", { name: "改用原文" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  expect(savedProject()).toMatchObject({ details: SOURCE, sourceText: SOURCE, editedFields: ["details"] });
+});
+
+it("shows the card as confirmed once the content is edited by hand", async () => {
+  const entry = await openFirstProject(draftWithSource());
+  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "手改后的要点" } });
+  expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
+  expect(within(entry).queryByRole("button", { name: "保留原文" })).toBeNull();
+});
+
+it("hides the card on basic info even with source text", async () => {
+  const draft = draftWithSource();
+  Object.assign(draft.sections[0].items[0], { sourceText: "张三 13800000000" });
+  await openFirstProject(draft);
+  fireEvent.click(checklist().getByRole("button", { name: /基本信息/ }));
+  const basic = screen.getByRole("article", { name: "基本信息条目 1" });
+  expect(within(basic).queryByText("AI 建议")).toBeNull();
+  expect(within(basic).queryByRole("button", { name: "接受建议" })).toBeNull();
+});
+
+it("hides the card on entries the author added", async () => {
+  const entry = await openFirstProject(draftWithSource({ origin: "user" }));
+  expect(within(entry).queryByText("AI 建议")).toBeNull();
+  expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
+  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+});
+
+it("disables keeping the source while an unchecked field value is in it, until the field is checked", async () => {
+  const entry = await openFirstProject(draftWithSource({ sourceText: "联系方式 13800000000",
+    facts: [{ key: "custom-phone", label: "电话", value: "13800000000", included: false }] }));
+  expect(within(entry).getByRole("button", { name: "保留原文" })).toBeDisabled();
+  expect(within(entry).getByText("原文包含未勾选的字段，请先在详情原文中删改。")).toBeInTheDocument();
+  fireEvent.click(within(entry).getByRole("checkbox", { name: "用于网站" }));
+  expect(within(entry).getByRole("button", { name: "保留原文" })).toBeEnabled();
+  expect(within(entry).queryByText("原文包含未勾选的字段，请先在详情原文中删改。")).toBeNull();
+});
+
+it("warns about lengthy source text without disabling the choice", async () => {
+  const lengthy = "字".repeat(481);
+  const entry = await openFirstProject(draftWithSource({ sourceText: lengthy }));
+  expect(within(entry).getByText("原文较长，部分风格会折叠或撑高卡片。")).toBeInTheDocument();
+  expect(within(entry).getByRole("button", { name: "保留原文" })).toBeEnabled();
+  fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
+  expect(within(entry).getByLabelText("内容")).toHaveValue(lengthy);
 });

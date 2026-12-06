@@ -6,6 +6,7 @@ import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2,
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
 import { supportsHighlights } from "../../../../../../packages/contracts/src/presentation-highlights.mjs";
 import { resumeApi, type PendingResumeImage, type ResumeCandidate } from "../../../lib/resumeApi";
+import type { SuggestionAction } from "../../../lib/resumeSuggestion";
 import { createResumeAutosave } from "../../../lib/resumeAutosave";
 import { applyLocalDelta, getLocalDelta, makeLocalDelta, putLocalDelta, removeLocalDelta, type ResumeLocalDelta } from "../../../lib/resumeLocalDraft";
 import { AgentChrome } from "../../../components/AgentChrome";
@@ -233,6 +234,20 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const updateItem = (kind: ResumeModuleKind, itemId: string, change: (item: ResumeDraftItemV2) => ResumeDraftItemV2) =>
     updateSection(kind, (section) => ({ items: section.items.map((item) =>
       item.itemId === itemId ? change(item) : item) }));
+
+  // AI 建议卡的操作。editedFields 只能把键并进去（patchItem），去标记与整体改写都走 updateItem
+  const chooseSuggestion = (kind: ResumeModuleKind, itemId: string, action: SuggestionAction) =>
+    updateItem(kind, itemId, (current) => {
+      const fields = current.editedFields ?? [];
+      switch (action) {
+        // 接受：内容不动，只记上「内容已确认」
+        case "accept": return { ...current, editedFields: [...new Set([...fields, "details"])] };
+        // 保留原文：内容整体换成详情原文，原文本身不动
+        case "useSource": return { ...current, details: current.sourceText ?? "", editedFields: [...new Set([...fields, "details"])] };
+        case "undoAccept":
+        case "undoUseSource": return current;
+      }
+    });
 
   const applyFact = (kind: ResumeModuleKind, itemId: string, fact: DraftFact): string | undefined => {
     const section = draftRef.current?.sections.find(section => section.kind === kind);
@@ -630,6 +645,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
               sourceExcerpt={item.sourceBlockIds.map((id) => blocksById[id])
                 .filter(Boolean)}
               onPatchItem={(patch) => patchItem(section.kind, item.itemId, patch)}
+              onSuggestion={(action) => chooseSuggestion(section.kind, item.itemId, action)}
               onPatchFactValue={(factKey, value) => updateItem(section.kind, item.itemId, (current) => ({ ...current,
                 editedFields:[...new Set([...(current.editedFields ?? []),`fact:${factKey}`])],
                 facts: current.facts.map((fact) => fact.key === factKey ? { ...fact, value } : fact) }))}

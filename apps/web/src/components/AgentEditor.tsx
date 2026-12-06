@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
-import type { ItemSupplements, ResumeDraftItem, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
+import { SuggestionCard } from "./SuggestionCard";
+import { isLengthySource, suggestionState, useSourceBlocker } from "../lib/resumeSuggestion";
+import type { SuggestionAction } from "../lib/resumeSuggestion";
+import type { ItemSupplements, ResumeDraftItem, ResumeDraftItemV2, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
 
 // 左栏模块核对清单：进度环 + 每个模块的 ✓/待确认条数，点击展开对应模块
 export function ModuleChecklist({ entries, activeKind, onSelect }: {
@@ -101,10 +104,10 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active, imageError }: {
+  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active, imageError, onSuggestion, canUndoSuggestion }: {
   kind: ResumeModuleKind;
   label: string;
-  item: ResumeDraftItem;
+  item: ResumeDraftItemV2;
   index: number;
   total: number;
   visible: boolean;
@@ -112,6 +115,10 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   moduleOptions: { kind: ResumeModuleKind; label: string }[];
   sourceExcerpt?: { blockId: string; page: number; text: string }[];
   onPatchItem: (patch: Partial<ResumeDraftItem>) => void;
+  // AI 建议卡的按钮：接受 / 保留（改用）原文 / 撤销，由页面改写条目
+  onSuggestion: (action: SuggestionAction) => void;
+  // 已改用原文时，本页是否有撤销点；缺省即没有（刷新后）
+  canUndoSuggestion?: boolean;
   onPatchFactValue: (factKey: string, value: string) => void;
   onIncludeFact: (factKey: string, included: boolean) => void;
   onAddFact: (label: string, value: string) => string | undefined;
@@ -145,6 +152,11 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   const supplements = item.supplements ?? { text: "", links: [], images: [] };
   const patchSupplements = (patch: Partial<ItemSupplements>) =>
     onPatchItem({ supplements: { ...supplements, ...patch } });
+  // AI 建议卡：内容由 Agent 根据详情原文整理，带原文的 Agent 条目把它显性化为「接受 / 保留原文」的选择
+  const suggestion = suggestionState(item, kind);
+  const contentField = <label className="proof-field"><span>内容</span>
+    <textarea rows={Math.min(9, Math.max(4, item.details.split("\n").length + 1))} value={item.details}
+      onChange={(event) => onPatchItem({ details: event.target.value })} /></label>;
   return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`} data-state={state ?? undefined}
     data-item-id={item.itemId} data-active={active || undefined}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
@@ -189,9 +201,9 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     </div>
     <label className="proof-field"><span>标题</span>
       <input value={item.title} onChange={(event) => onPatchItem({ title: event.target.value })} /></label>
-    <label className="proof-field"><span>内容</span>
-      <textarea rows={Math.min(9, Math.max(4, item.details.split("\n").length + 1))} value={item.details}
-        onChange={(event) => onPatchItem({ details: event.target.value })} /></label>
+    {suggestion === "hidden" ? contentField
+      : <SuggestionCard state={suggestion} canUndo={Boolean(canUndoSuggestion)} blocker={useSourceBlocker(item)}
+          lengthy={isLengthySource(item.sourceText ?? "")} onAction={onSuggestion}>{contentField}</SuggestionCard>}
     {/* 详情原文：Agent 从 PDF 逐字填充的原文摘录，作品集详情展开按此展示，可删改，超 12000 字符截断 */}
     <label className="proof-field"><span>详情原文</span>
       <span className="proof-microcopy">{kind === "basicInfo" ? "基本信息原文仅留在草稿中供核对，不进入作品集。" : "此内容将展示在作品集的详情展开中（来自 PDF 原文，可删改）"}</span>
