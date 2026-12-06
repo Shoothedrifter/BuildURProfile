@@ -156,8 +156,11 @@
 .warm-macaron .macaron-chip[data-tone="sky"] { background: var(--macaron-sky-soft); }
 
 /* ============ 模态四件套：原生 dialog 承载，遮罩半透明加模糊 ============ */
+/* margin: auto 必须显式写出：Tailwind preflight 的 * { margin: 0 } 会覆盖 UA 对 <dialog> 的 margin: auto，
+   四个弹窗的定位全靠 UA 的 inset: 0，少了它 showModal() 后会一起钉在视口左上角而不是居中 */
 .warm-macaron :is(.macaron-case, .macaron-lightbox) {
   border: none;
+  margin: auto;
   padding: 0;
   background: transparent;
   color: var(--macaron-ink);

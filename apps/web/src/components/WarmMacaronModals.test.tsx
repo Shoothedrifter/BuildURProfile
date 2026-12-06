@@ -346,17 +346,30 @@ it("generates offline and share addresses as pure functions", () => {
   expect(macaronAddressFromLocation(model, "export", asLocation({ search: "", hash: "" }))).toEqual({ sectionId: "about" });
 });
 
-it("locks the modal layout guardrails of the macaron stylesheet", () => {
+/** 读取马卡龙样式表源文本：路径按 cwd 是仓库根还是 apps/web 两种情况兜底。 */
+function macaronStylesheet(): string {
   const cssPath = ["apps/web/src/components/WarmMacaronPage.css", "src/components/WarmMacaronPage.css"]
     .map(candidate => resolve(process.cwd(), candidate))
     .find(candidate => existsSync(candidate))!;
-  const css = readFileSync(cssPath, "utf8");
+  return readFileSync(cssPath, "utf8");
+}
+
+it("locks the modal layout guardrails of the macaron stylesheet", () => {
+  const css = macaronStylesheet();
   // 模态遮罩：半透明加模糊（导航与模态遮罩使用半透明加模糊）。
   expect(css).toMatch(/\.warm-macaron :is\(\.macaron-case, \.macaron-lightbox\)::backdrop[^{]*\{[^}]*backdrop-filter/s);
   // 灯箱大图居中呈现。
   expect(css).toMatch(/\.warm-macaron \.macaron-lightbox[^{]*\{[^}]*place-items/s);
   // 轮播主图保留原比例。
   expect(css).toMatch(/\.warm-macaron \.macaron-carousel-figure img[^{]*\{[^}]*object-fit\s*:\s*contain/s);
+});
+
+it("centers every modal dialog against the Tailwind preflight margin reset", () => {
+  // Tailwind preflight 把所有元素的 margin 清零，覆盖了 UA 对 <dialog> 的 margin: auto；
+  // 灯箱、项目详情、作品轮播、联系方式四个弹窗共用这条公共规则，少了 margin: auto，
+  // showModal() 后全部钉在视口左上角。jsdom 不做真实布局，这里静态校验源文本
+  const rule = macaronStylesheet().match(/\.warm-macaron :is\(\.macaron-case, \.macaron-lightbox\)\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(rule).toMatch(/;\s*margin:\s*auto\s*;/);
 });
 
 it("closes the image lightbox with its close button and restores the trigger focus", () => {
