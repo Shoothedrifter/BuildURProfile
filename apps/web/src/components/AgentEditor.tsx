@@ -244,6 +244,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         <ProofButton variant="quiet" disabled={supplements.links.length >= 5}
           onClick={() => patchSupplements({ links: [...supplements.links, { url: "" }] })}>添加链接</ProofButton>
       </div>
+      {kind === 'basicInfo' && <p className="proof-supplement-note">基本信息的补充材料仅保存在草稿。需要在作品集展示的个人主页链接，请添加到「其他内容」等模块并开启显示。</p>}
       {supplements.links.map((link, linkIndex) => <div key={linkIndex} className="proof-supplement-link">
         <label className="proof-field"><span>链接名称 {linkIndex + 1}</span>
           <input value={link.label ?? ""} onChange={(event) => patchSupplements({ links: supplements.links.map((entry, i) => i === linkIndex ? { ...entry, label: [...event.target.value].slice(0,80).join("") } : entry) })} /></label>

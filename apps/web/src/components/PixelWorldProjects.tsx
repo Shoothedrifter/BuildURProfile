@@ -3,6 +3,7 @@ import type { ResumeDisplayItem } from "../../../../packages/contracts/src/confi
 import { isPixelProjectMeta, pixelCaseBody, pixelProjectExcerpt } from "../lib/pixelWorldPresentation";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
+import { PortfolioLinks } from "./PortfolioLinks";
 
 export const pixelProjectTitle = (item: ResumeDisplayItem) => item.title.trim() || "未命名项目";
 export const pixelProjectLinkId = (itemId: string) => `pixel-project-${itemId}`;
@@ -43,6 +44,7 @@ export function PixelProjectArchive({ projects, name, role, homeHref, onHome, ca
                 <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
               <a className="pixel-text-link pixel-label" id={pixelProjectLinkId(item.itemId)} data-pixel-ripple="" aria-haspopup="dialog" aria-label={`进入项目 ${title}`}
                 href={caseHref(item.itemId)} onClick={event => onProject(event, item.itemId)}>进入项目 <span aria-hidden="true">▶</span></a>
+              <PortfolioLinks links={item.supplement.links} />
             </div>
             {cover && <figure className="pixel-project-cover">
               <img loading="lazy" src={resolveImage(cover.imageId)} alt={cover.caption || `${title}封面`} />

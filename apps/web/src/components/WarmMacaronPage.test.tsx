@@ -45,6 +45,17 @@ function makeConfig(sections: readonly Section[] = fullResume, heroPhoto?: HeroP
 
 const resolveImage = () => "/media/synthetic";
 
+it('keeps self-evaluation and job-intent links in their hero context', () => {
+  const sections = fullResume.map(section => ['selfEvaluation','jobIntent'].includes(section.kind)
+    ? {...section,items:section.items.map(item => ({...item,supplement:{...item.supplement,links:[{
+      label:section.kind==='selfEvaluation'?'个人文章':'职业主页', url:`https://example.test/${section.kind}`
+    }]}}))} : section);
+  const {container} = render(<WarmMacaronPage config={makeConfig(sections)} resolveResumeImage={resolveImage} />);
+  const hero = within(container.querySelector<HTMLElement>('#about')!);
+  expect(hero.getByRole('link',{name:'个人文章'})).toBeVisible();
+  expect(hero.getByRole('link',{name:'职业主页'})).toBeVisible();
+});
+
 it("loads the macaron layout and portrait styles without the app-wide stylesheet", () => {
   const { container } = render(<WarmMacaronPage config={makeConfig()} resolveResumeImage={resolveImage} />);
   const root = container.querySelector<HTMLElement>(".warm-macaron")!;

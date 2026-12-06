@@ -22,6 +22,16 @@ function config(images: string[] = []): DesignConfigV4 {
 }
 
 describe("赛博科技固定模板", () => {
+  it('keeps award links visible without expanding supplemental materials', () => {
+    const base = config();
+    render(<ShowcasePage config={{...base,content:{...base.content,resume:{...base.content.resume,sections:[
+      ...base.content.resume.sections,
+      {kind:'awards',order:4,items:[{itemId:'linked-award',order:0,title:'设计奖项',details:'获奖记录',facts:[],
+        supplement:{text:'',images:[],links:[{label:'获奖名单',url:'https://example.test/results'}]}}]}
+    ]}}}} />);
+    expect(screen.getByRole('link',{name:'获奖名单'})).toBeVisible();
+    expect(screen.getByRole('link',{name:'获奖名单'}).closest('details')).toBeNull();
+  });
   it("loads the skills drum geometry with the template even when export decorations are static", () => {
     const base = config();
     const sections = base.content.resume.sections.map(section => section.kind === "skills"

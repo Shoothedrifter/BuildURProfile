@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
-import { validHttpUrl } from "../../../../packages/contracts/src/resume-v2.mjs";
+import { PortfolioLinks } from "./PortfolioLinks";
 import { presentOptionalEntry, type OptionalSectionKind } from "../lib/cyber-optional-content";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 
@@ -18,8 +18,6 @@ function OptionalEntry({ item, kind, resolveResumeImage }: {
   const { summary, period, metadata, highlights, supplementalFacts } = presentOptionalEntry(item, kind);
   const source = item.sourceText?.trim();
   const { text, images } = item.supplement;
-  const links = item.supplement.links.filter(link => validHttpUrl(link.url));
-  const hasEvidence = images.length > 0 || links.length > 0;
 
   return (
     <article className="cyber-optional-entry" data-item-id={item.itemId}>
@@ -42,9 +40,10 @@ function OptionalEntry({ item, kind, resolveResumeImage }: {
         <summary>查看详情</summary>
         <div className="cyber-detail-body"><p>{item.sourceText}</p></div>
       </details>}
-      {hasEvidence && <details className="cyber-text-detail cyber-optional-evidence">
+      <PortfolioLinks links={item.supplement.links} />
+      {images.length > 0 && <details className="cyber-text-detail cyber-optional-evidence">
         <summary>查看补充资料</summary>
-        <ResumeSupplement item={{ ...item, facts: [], supplement: { text: "", links, images } }}
+        <ResumeSupplement item={{ ...item, facts: [], supplement: { text: "", links: [], images } }}
           resolveImage={resolveResumeImage} />
       </details>}
     </article>

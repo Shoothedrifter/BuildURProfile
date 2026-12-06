@@ -4,6 +4,7 @@ import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
 import { buildWarmMacaronModel, GREETING, type WarmMacaronCard, type WarmMacaronModel, type WarmMacaronSection } from "../lib/warmMacaron";
 import type { ResumeImageResolver } from "./ResumeDisplay";
 import { MACARON_NEXT_LABEL, WarmMacaronSections } from "./WarmMacaronSections";
+import { PortfolioLinks } from "./PortfolioLinks";
 import {
   MacaronContactDialog, MacaronDetailDialog, MacaronLightbox, MacaronShowcaseDialog,
   findMacaronDetail, macaronCardSection, macaronAddressFromLocation, macaronAddressHref,
@@ -68,6 +69,10 @@ function MacaronHero({ model, defaultPhotoUrl = "/warm-macaron-default.svg", onO
             <div className="macaron-intro">{introLines.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>}
         </div>}
+        {hero.relatedLinks?.map(group => <div className="macaron-hero-link-group" key={group.itemId}>
+          <p className="macaron-info-label">{group.title} · 相关链接</p>
+          <PortfolioLinks links={group.links} />
+        </div>)}
         {onOpenContact && <div className="macaron-hero-actions">
           <button type="button" className="macaron-contact" onClick={onOpenContact}>联系我</button>
         </div>}

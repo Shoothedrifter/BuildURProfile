@@ -31,6 +31,7 @@ export type WarmMacaronHero = Readonly<{
   role: string;
   intro: string;
   intentFacts?: readonly ResumeFact[];
+  relatedLinks?: readonly { itemId: string; title: string; links: WarmMacaronCard['links'] }[];
   contact: Readonly<{ email?: string; phone?: string }>;
   photo: HeroPhoto | null;
 }>;
@@ -106,6 +107,12 @@ function heroOf(config: DesignConfigV4, resume: StructuredResumeV3): WarmMacaron
     intentFacts: resume.sections.filter(section => section.kind === "jobIntent")
       .flatMap(section => [...section.items].sort((a, b) => a.order - b.order))
       .flatMap(entry => entry.facts).filter(fact => fact.key !== "targetRole" && fact.value.trim()),
+    relatedLinks: resume.sections.filter(section => ['jobIntent', 'selfEvaluation'].includes(section.kind))
+      .flatMap(section => [...section.items].sort((a,b) => a.order - b.order).flatMap(entry => {
+        const links = entry.supplement.links.filter(link => validHttpUrl(link.url));
+        return links.length ? [{itemId:entry.itemId,
+          title:entry.title.trim() || (section.kind === 'jobIntent' ? '求职意向' : '自我评价'), links}] : [];
+      })),
     contact: { ...(email ? { email } : {}), ...(phone ? { phone } : {}) },
     // 经 Agent 序列化的配置可能带 null，与缺失同样归为无照片。
     photo: config.heroPhoto ? { assetUrl: config.heroPhoto.assetUrl, alt: config.heroPhoto.alt } : null

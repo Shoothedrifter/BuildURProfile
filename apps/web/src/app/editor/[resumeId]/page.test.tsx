@@ -593,6 +593,48 @@ it('normalizes empty links but blocks a named link with no URL before PATCH', as
   expect(await screen.findByRole('alert')).toHaveTextContent(/HTTP/);
 });
 
+it.each([
+  ['basicInfo', '基本信息'], ['jobIntent', '求职意向'], ['selfEvaluation', '自我评价'],
+  ['education', '教育背景'], ['workExperience', '实习 / 工作经历'], ['projects', '项目经历'],
+  ['awards', '荣誉奖项'], ['campusExperience', '校园经历'], ['skills', '专业技能'], ['other', '其他内容']
+])('keeps an unfinished link editable across autosaves in %s', async (kind, label) => {
+  const draft = normalizeResumeDraft(fixture);
+  const section = draft.sections.find(section => section.kind === kind)!;
+  section.items = [{ ...structuredClone(draft.sections[0].items[0]), itemId: `link-${kind}` }];
+  // Legacy entries may not have supplements until the first click.
+  delete section.items[0].supplements;
+  vi.mocked(resumeApi.read).mockResolvedValue({draft, revision:1, expiresAt:''});
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({
+    draft: {...next, revision:next.revision + 1}, revision:next.revision + 1, expiresAt:''
+  }));
+  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
+  await screen.findByRole('heading', {name:'基本信息'});
+  fireEvent.click(checklist().getByRole('button', {name:new RegExp(label)}));
+  const entry = within(screen.getByRole('article', {name:`${label}条目 1`}));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(entry.getByRole('button', {name:'添加链接'}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(entry.getByLabelText('相关链接 1')).toHaveValue('');
+    expect(entry.getByText('相关链接 1/5')).toBeInTheDocument();
+    // Saving another field must not discard the link the author is about to fill.
+    fireEvent.change(entry.getByLabelText('补充说明'), {target:{value:'待补充项目链接'}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(entry.getByLabelText('相关链接 1')).toHaveValue('');
+    fireEvent.change(entry.getByLabelText('链接名称 1'), {target:{value:'项目地址'}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(entry.getByLabelText('链接名称 1')).toHaveValue('项目地址');
+    fireEvent.change(entry.getByLabelText('相关链接 1'), {target:{value:'https://example.test/project'}});
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(entry.getByLabelText('相关链接 1')).toHaveValue('https://example.test/project');
+    expect(screen.getByRole('status')).toHaveTextContent(/已.*保存/);
+    const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1];
+    expect(saved.sections.find(section => section.kind === kind)!.items[0].supplements).toMatchObject({
+      text:'待补充项目链接', links:[{label:'项目地址', url:'https://example.test/project'}]
+    });
+  } finally { vi.useRealTimers(); }
+});
+
 it('asks before hiding an unreviewed module and persists the explicit decision', async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({draft:draftWithProjects(1,true) as never,revision:1,expiresAt:''});
   vi.mocked(resumeApi.save).mockImplementation(async (_id,draft)=>({draft,revision:1,expiresAt:''}));

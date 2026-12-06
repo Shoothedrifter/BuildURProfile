@@ -30,6 +30,19 @@ it("uses the supplied base SVG when no private pixel avatar is applied", () => {
   expect(screen.getByRole("img", { name: "像素世界风默认角色" })).toHaveAttribute("src", "/pixel-world-base.svg");
 });
 
+it('offers every project link directly in its archive row before opening details', () => {
+  render(<ShowcasePage config={config([{kind:'projects',order:1,items:[{
+    ...item('linked-project','有链接的项目'), supplement:{text:'',images:[],links:[
+      {label:'在线体验',url:'https://example.test/demo'},
+      {label:'源代码',url:'https://github.com/synthetic/project'}
+    ]}
+  }]}])} />);
+  const archive = within(screen.getByRole('region',{name:'作品档案'}));
+  expect(archive.getByRole('link',{name:'在线体验'})).toBeVisible();
+  expect(archive.getByRole('link',{name:'源代码'})).toHaveAttribute('href','https://github.com/synthetic/project');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
 it("shows one continuous story with ordered project rows, skill and experience chapters", () => {
   render(<ShowcasePage config={config([
     { kind: "projects", order: 5, items: [item("second", "第二个项目", 1), item("first", "无图项目", 0), item("empty", "", 2)] },

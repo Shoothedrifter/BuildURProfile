@@ -10,6 +10,7 @@ import { CyberAwardsSection, CyberCampusSection } from "./CyberOptionalSections"
 import { CyberWorkTimeline } from "./CyberWorkTimeline";
 import { CyberSkillsDrum } from "./CyberSkillsDrum";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
+import { PortfolioLinks } from "./PortfolioLinks";
 
 type Props = {
   config: DesignConfigV4;
@@ -50,13 +51,13 @@ function ProjectCard({ project, resolveResumeImage }: { project: CyberProject; r
   };
   return <article className="cyber-project-card" data-layout={layout}>
     <div className="cyber-project-top"><span>{String(project.index).padStart(2, "0")}</span><h3>{item.title || `项目 ${project.index}`}</h3>
-      {link && <a className="cyber-project-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label || "查看项目"} ↗</a>}</div>
+      {link && <a className="cyber-project-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label.trim() || "查看项目"} <span aria-hidden="true">↗</span></a>}</div>
     <div className={`cyber-project-content${layout === "text" ? " cyber-project-content--text" : ""}`}>
       <div className="cyber-project-copy">
         {item.details && <p className="cyber-preserve-lines">{item.details}</p>}
         {item.supplement.text && <p className="cyber-preserve-lines">{item.supplement.text}</p>}
         {item.facts.length > 0 && <dl>{item.facts.filter(fact => fact.value.trim()).map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
-        {item.supplement.links.length > 1 && <ul>{item.supplement.links.slice(1).map((extra, index) => <li key={`${extra.url}-${index}`}><a href={extra.url} target="_blank" rel="noopener noreferrer">{extra.label || extra.url} ↗</a></li>)}</ul>}
+        <PortfolioLinks links={item.supplement.links.filter(extra => extra !== link)} />
       </div>
       {primary.length > 0 && <div className={`cyber-project-mosaic cyber-project-mosaic--${layout}`}>
         {primary.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}

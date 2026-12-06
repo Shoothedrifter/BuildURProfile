@@ -139,10 +139,15 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   useEffect(()=>{
     if(!resumeId)return;
     const controller=createResumeAutosave<ResumeDraftV2>({
-      save:next=>resumeApi.save(resumeId,normalizeEditorLinks(next)),
+      save:async next=>{
+        const result=await resumeApi.save(resumeId,normalizeEditorLinks(next));
+        // Only the persisted copy drops empty link rows. Keep the editor copy so
+        // an autosave cannot remove a newly added input before it is filled in.
+        return {...result,draft:{...next,revision:result.revision}};
+      },
       onStatus:status=>{if(mounted.current){setSaveStatus(status);if(status==='dirty')setSaveFeedback('');}},
       onSaved:(result,sent)=>{
-        baseDraftRef.current=result.draft;
+        baseDraftRef.current=normalizeEditorLinks(result.draft);
         if(!mounted.current)return;
         setSavedAt(new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}));
         setDraft(current=>{
@@ -240,7 +245,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
 
   const patchItem = (kind: ResumeModuleKind, itemId: string, patch: Partial<ResumeDraftItemV2>) => {
     const previous=draftRef.current?.sections.find(section=>section.kind===kind)?.items.find(item=>item.itemId===itemId)?.supplements;
-    if(patch.supplements && (JSON.stringify(previous?.images)!==JSON.stringify(patch.supplements.images)
+    if(patch.supplements && (JSON.stringify(previous?.images ?? [])!==JSON.stringify(patch.supplements.images)
       || JSON.stringify(previous?.links)!==JSON.stringify(patch.supplements.links)
         && patch.supplements.links.every(link=>validHttpUrl(link.url))))immediateSaveRef.current=true;
     updateSection(kind, (section) => ({

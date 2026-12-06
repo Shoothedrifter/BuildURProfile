@@ -8,6 +8,38 @@ import draftFixture from "../../../../packages/contracts/fixtures/resume-draft.v
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(['cyber-creator-v1', 'pixel-world-v1', 'warm-macaron-v1'] as const)(
+  'keeps confirmed links visible in every public module of an offline %s portfolio', async templateId => {
+    const { buildStaticHtml } = await import('../server/export.mjs');
+    const { templateToConfig } = await import('../../../../packages/skills/src/mapping');
+    const draft = normalizeResumeDraft(draftFixture);
+    const kinds = ['jobIntent','selfEvaluation','education','workExperience','projects','awards','campusExperience','skills','other'];
+    for (const section of draft.sections) {
+      if (!kinds.includes(section.kind)) continue;
+      section.visible = true;
+      section.items = [{...structuredClone(draft.sections[0].items[0]),itemId:`linked-${section.kind}`,
+        title:`合成${section.kind}`,details:'已确认的展示正文',sourceText:'',facts:[],needsReview:false,
+        included:false,supplements:{text:'',images:[],links:[{
+          label:`材料-${section.kind}`,url:`https://example.test/${section.kind}`
+        }]}}];
+    }
+    const config = {...templateToConfig(templateId, 'ui-ux-designer'),content:projectConfirmedResumeV3(draft)};
+    const page = new JSDOM(buildStaticHtml(config),{runScripts:'dangerously',pretendToBeVisual:true});
+    try {
+      await new Promise(resolve => setTimeout(resolve,150));
+      const doc = page.window.document;
+      for (const kind of kinds) {
+        const link = doc.querySelector<HTMLAnchorElement>(`a[href="https://example.test/${kind}"]`)!;
+        expect(link, `${templateId}: ${kind}`).not.toBeNull();
+        expect(link.closest('details:not([open]), dialog:not([open])')).toBeNull();
+        expect(link.textContent).toContain(`材料-${kind}`);
+        expect(link.target).toBe('_blank');
+        expect(link.rel).toContain('noopener');
+      }
+    } finally {page.window.close();}
+  }
+);
+
 it("embeds the cyber drum stylesheet with its 3D geometry in offline HTML", async () => {
   const { buildStaticHtml } = await import("../server/export.mjs");
   const { createDemoShowcaseConfig } = await import("../demo/showcaseDemo");
@@ -91,7 +123,7 @@ it('exports v2 content in separate modules with a usable project deck and packag
   expect(doc.querySelector('.showcase-touch-note')).toBeNull();
   expect(doc.body).toHaveTextContent('项目一');
   expect(doc.querySelector('img[alt="图片说明"]')?.getAttribute('src')).toBe('data:image/png;base64,AQID');
-  expect(doc.querySelector('a[href="https://example.test"]')?.textContent).toBe('作品链接');
+  expect(doc.querySelector('a[href="https://example.test"]')).toHaveAccessibleName('作品链接');
   expect(doc.body).toHaveTextContent('补充正文');
   (doc.querySelector('[aria-label="Next project"]') as HTMLButtonElement).click();
   await new Promise(resolve=>setTimeout(resolve,30));

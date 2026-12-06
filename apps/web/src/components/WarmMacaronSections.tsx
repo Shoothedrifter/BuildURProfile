@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { macaronImageAlt, type WarmMacaronCard, type WarmMacaronModel, type WarmMacaronSection } from "../lib/warmMacaron";
 import type { ResumeImageResolver } from "./ResumeDisplay";
+import { PortfolioLinks } from "./PortfolioLinks";
 
 export const MACARON_NEXT_LABEL = "继续下滑，探索更多";
 
@@ -70,9 +71,7 @@ function SectionContent({ section, resolveResumeImage, onOpenImage, onOpenProjec
         <PanelLabel number="02">相关链接</PanelLabel>
         <div className="macaron-material-groups">{linked.map(card => <div key={card.itemId}>
           {card.title && <p className="macaron-material-context">{card.title}</p>}
-          <ul className="macaron-supp-links">{card.links.map((link, i) => <li key={i}>
-            <a href={link.url} target="_blank" rel="noopener noreferrer">{link.label.trim() || link.url}<span aria-hidden="true"> ↗</span></a>
-          </li>)}</ul>
+          <PortfolioLinks links={card.links} />
         </div>)}</div>
       </aside>}
       {noted.length > 0 && <aside className="macaron-panel">
