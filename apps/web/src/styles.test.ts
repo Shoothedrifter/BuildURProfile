@@ -129,12 +129,6 @@ it("does not declare flex-basis on the disclosure details list", () => {
   expect(list).not.toMatch(/flex-basis/);
 });
 
-// 条目徽标三态里 wait / ok 只换 border-color、auto 写 1px 实线：基类不预留透明边框，切到「已识别」时徽标会长出 2px
-it("reserves the entry badge border so switching states does not change its size", () => {
-  const base = workflowSource.match(/\n\.workflow-ui \.proof-entry-badge\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(base).toMatch(/border:\s*1px solid transparent/);
-});
-
 // upload.html .m-card：右栏卡 20px 内边距；标题到栅格的间距与风格页一致
 it("tightens the upload rules card padding and the heading gap", () => {
   const rules = cssSource.match(/\n\.home-upload \.proof-upload-rules\s*\{[^}]*\}/)?.[0] ?? "";
@@ -180,32 +174,26 @@ it("underlines the danger link used by the delete actions", () => {
   expect(rule).toMatch(/text-decoration:\s*underline/);
 });
 
-// editor.html .ring / .mark / .badge：进度环用浅橙弧，清单与徽标改为柔和的低饱和配色——
-// 已完成浅绿底深绿字、待确认浅橙实底墨字，不再是深色实底白字
-it("softens the progress ring, checklist marks and badges to the editor.html palette", () => {
-  const ring = workflowSource.match(/\n\.workflow-ui \.proof-progress-ring\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(ring).toMatch(/conic-gradient\(var\(--proof-accent\) var\(--proof-progress\),\s*transparent 0\)/);
-  expect(ring).toMatch(/border:\s*2px solid var\(--proof-line\)/);
-  const done = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\[data-done\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(done).toMatch(/background:\s*var\(--workflow-success-soft\)/);
-  expect(done).toMatch(/color:\s*var\(--workflow-success\)/);
-  const pending = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\[data-pending\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(pending).toMatch(/background:\s*var\(--proof-accent\)/);
-  expect(pending).toMatch(/color:\s*var\(--proof-ink\)/);
-  const wait = workflowSource.match(/\n\.workflow-ui :is\(\.proof-module-badge, \.proof-entry-badge\)\[data-state="wait"\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(wait).toMatch(/background:\s*var\(--proof-accent\)/);
-  expect(wait).toMatch(/color:\s*var\(--proof-ink\)/);
-  const ok = workflowSource.match(/\n\.workflow-ui :is\(\.proof-module-badge, \.proof-entry-badge\)\[data-state="ok"\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(ok).toMatch(/background:\s*var\(--workflow-success-soft\)/);
-  expect(ok).toMatch(/color:\s*var\(--workflow-success\)/);
-  expect(ok).toMatch(/border-color:\s*var\(--workflow-success\)/);
+// editor.html .mark：清单标记只表达「有没有识别到内容」——有内容浅绿底深绿 ✓，空板块暖灰实底空圆；
+// 进度环与待确认橙底随强制核对流程一起移除
+it("fills checklist marks green only for modules with extracted content", () => {
+  const mark = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(mark).toMatch(/background:\s*var\(--workflow-idle\)/);
+  const filled = workflowSource.match(/\n\.workflow-ui \.proof-checklist-mark\[data-filled\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(filled).toMatch(/background:\s*var\(--workflow-success-soft\)/);
+  expect(filled).toMatch(/color:\s*var\(--workflow-success\)/);
+  expect(workflowSource).not.toMatch(/proof-checklist-mark\[data-(?:pending|done)\]/);
+  expect(workflowSource).not.toMatch(/proof-progress-ring/);
 });
 
-// editor.html .entry[style*=border-color]：待确认条目整圈橙边，不再只是左侧 3px 线
-it("outlines the whole pending entry instead of only its left edge", () => {
-  const rule = workflowSource.match(/\n\.workflow-ui \.proof-confirm-entry\[data-state="wait"\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(rule).toMatch(/border-color:\s*var\(--workflow-orange\)/);
-  expect(rule).not.toMatch(/border-left/);
+// 模块头的条数徽标是中性信息标签（白底灰字），不再用绿色暗示「已核对」；AI 建议徽标仍是橙色提醒
+it("keeps the item-count badge neutral and the AI suggestion badge orange", () => {
+  const count = workflowSource.match(/\n\.workflow-ui \.proof-module-badge\[data-state="count"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(count).toMatch(/background:\s*var\(--proof-surface\)/);
+  expect(count).toMatch(/color:\s*var\(--proof-muted\)/);
+  const ai = workflowSource.match(/\n\.workflow-ui \.proof-module-badge\[data-state="ai"\]\s*\{[^}]*\}/)?.[0] ?? "";
+  expect(ai).toMatch(/background:\s*var\(--proof-accent-soft\)/);
+  expect(ai).toMatch(/color:\s*var\(--workflow-orange\)/);
 });
 
 // editor.html .module-head：模块头有底部分隔线，标题 15px 与徽标同排；窄屏不再放大回去

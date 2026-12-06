@@ -85,7 +85,7 @@ export function projectConfirmedResume(raw: ResumeDraftV1 | ResumeDraftV2): Resu
         ...section, items: section.items.map(({ editedFields: _editedFields, derivedFromItemId: _derivedFromItemId, ...item }) => item)
       })) })
     : validateShape(raw);
-  if (draft.sections.some(s => s.items.some(i => i.needsReview))) throw new Error('请先完成待核对条目。');
+  // needsReview 只是 Agent 留下的置信度信号：条目去留由模块显示开关与逐条编辑决定，不再拦投影
   const sections = (Object.keys(RESUME_MODULE_MAPPING) as ResumeModuleKind[]).flatMap(kind => {
     const s = draft.sections.find(s => s.kind === kind)!;
     if (!s.visible) return [];

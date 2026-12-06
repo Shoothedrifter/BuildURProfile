@@ -37,7 +37,6 @@ function normalizeEditorLinks(raw:ResumeDraftV2):ResumeDraftV2 {
 type DialogState = null | { kind: "removeResume" }
   | { kind:"reparseCandidate" } | { kind:"applyCandidate" }
   | { kind: "leave"; href:string }
-  | { kind: "hideSection"; sectionKind: ResumeModuleKind }
   | { kind: "removeItem"; sectionKind: ResumeModuleKind; itemId: string }
   | { kind: "splitItem"; sectionKind: ResumeModuleKind; itemId: string }
   | { kind: "mergeItem"; sectionKind: ResumeModuleKind; itemId: string; nextId: string }
@@ -88,7 +87,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     .flatMap((item) => item.facts).filter((fact) => fact.included && fact.value.trim()) : [];
   const hasName = selectedBasicFacts.some((fact) => fact.key === "name");
   const hasContact = selectedBasicFacts.some((fact) => fact.key === "email" || fact.key === "phone");
-  const pendingSections = draft?.sections.filter((section) => section.items.some((item) => item.needsReview)).length ?? 0;
   // 保存状态文案：异常态优先（保存中 / 待保存 / 离线 / 无效 / 冲突），其次手动保存的反馈，默认态给出自动保存时间
   const saveMessage = saveStatus==='saving'?'正在保存…':saveStatus==='dirty'?'待自动保存'
     :saveStatus==='offline'?'保存失败：修改保存在本机，可重试':saveStatus==='invalid'?'链接地址无效，请修改后保存'
@@ -351,8 +349,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const save = async (continueToStyle = false) => {
     if (!draft || !resumeId) return;
     if (uploading.current) { setError("请等待图片上传完成。"); return; }
-    const pending = draft.sections.find(s => s.items.some(i => i.needsReview));
-    if (continueToStyle && pending) { selectModule(pending.kind); setError("请先完成待核对条目。"); return; }
     let normalized:ResumeDraftV2;
     try{normalized=normalizeEditorLinks(draft);}catch{
       const section=draft.sections.find(section=>section.items.some(item=>item.supplements?.links.some(link=>!validHttpUrl(link.url))));
@@ -572,8 +568,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       {draft && <div className="proof-confirm-layout"
         style={sourceWidth === null ? undefined : { "--proof-source-width": `${sourceWidth}px` } as CSSProperties}>
         <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
-          label: labels[section.kind], pending: section.items.some((item) => item.needsReview),
-          pendingCount: section.items.filter((item) => item.needsReview).length }))}
+          label: labels[section.kind], hasContent: section.items.length > 0 }))}
           activeKind={expandedKind} onSelect={selectModule} />
         <div className="proof-editor-column">
           {[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => <ModuleCard key={section.kind} kind={section.kind}
@@ -583,7 +578,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
             onDragStart={() => {dragged.current={kind:'section',section:section.kind};}}
             onDrop={() => dropOnModule(section.kind)}
             onToggleExpand={() => setExpandedKind(expandedKind === section.kind ? null : section.kind)}
-            onVisibleChange={(visible) => { if (!visible && section.items.some(i=>i.needsReview)) setDialog({kind:"hideSection",sectionKind:section.kind}); else updateSection(section.kind, () => ({visible})); }}
+            onVisibleChange={(visible) => updateSection(section.kind, () => ({visible}))}
             onAddItem={() => addItem(section.kind)}>
             {[...section.items].sort((a,b)=>a.order-b.order).map((item, index) => <EntryCard key={item.itemId} kind={section.kind}
               label={labels[section.kind]} item={item} index={index} total={section.items.length} visible={section.visible}
@@ -633,15 +628,9 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
         请在基本信息中勾选姓名，以及邮箱或电话，再继续。<a href="#resume-basicInfo">返回基本信息 ↑</a>
       </p>}
-      {/* ⑨ 底部粘性确认栏：摘要（模块进度 · 保存状态，全页唯一 status）→ 删除 → 主按钮 */}
+      {/* ⑨ 底部粘性确认栏：摘要（保存状态，全页唯一 status）→ 删除 → 主按钮 */}
       <div className="proof-actions proof-confirm-actions">
-        <p className="proof-confirm-summary" role="status">
-          {!draft ? "正在读取草稿…"
-            : pendingSections > 0
-              ? <span data-pending="true">还有 {pendingSections} 个模块待确认</span>
-              : <span>✓ {draft.sections.length - pendingSections} / {draft.sections.length} 模块已核对</span>}
-          {draft ? ` · ${saveMessage}` : ""}
-        </p>
+        <p className="proof-confirm-summary" role="status">{!draft ? "正在读取草稿…" : saveMessage}</p>
         <ProofButton variant="quiet" className="proof-danger-link" disabled={busy}
           onClick={() => setDialog({ kind: "removeResume" })}>删除本次简历</ProofButton>
         <ProofButton variant="primary" disabled={busy || !draft}
@@ -649,9 +638,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
           onClick={() => void save(true)}>确认并选择风格 →</ProofButton>
       </div>
     </section>
-    <ConfirmDialog open={dialog?.kind === "hideSection"} title="隐藏待核对模块"
-      description="确认不展示该模块？内容会保留，待核对标记将清除。" confirmLabel="确认隐藏"
-      onConfirm={() => { if (dialog?.kind === "hideSection") updateSection(dialog.sectionKind, s=>({visible:false,items:s.items.map(i=>({...i,needsReview:false}))})); setDialog(null); }} onClose={() => setDialog(null)} />
     <ConfirmDialog open={dialog?.kind==='reparseCandidate'} title="重新解析原 PDF"
       description={<><p>先保存当前修改，再在同一份简历上创建待审核候选；原草稿会保持可用。</p>
         <label>应用方式<select value={candidateMode} onChange={event=>setCandidateMode(event.target.value as typeof candidateMode)}>
@@ -662,14 +648,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     <ConfirmDialog open={dialog?.kind==='applyCandidate'} title="应用重解析候选"
       description={candidate?.mode==='overwrite'
         ?'将以候选内容及顺序替换当前草稿；当前版本会保留在历史中。'
-        :'只填未编辑的空白字段，新条目会标记待核对；人工修改和补充资产保留。'}
+        :'只填未编辑的空白字段；人工修改和补充资产保留。'}
       confirmLabel="确认应用" busy={busy} onConfirm={()=>void applyCandidate()} onClose={()=>setDialog(null)} />
     <ConfirmDialog open={dialog?.kind === "removeItem"} title="删除条目"
       description="删除该条目及其补充内容？此操作不可撤销。" confirmLabel="确认删除"
       onConfirm={() => { if (dialog?.kind === "removeItem") removeItem(dialog.sectionKind, dialog.itemId); setDialog(null); }}
       onClose={() => setDialog(null)} />
     <ConfirmDialog open={dialog?.kind === 'splitItem'} title="拆分条目" confirmLabel="确认拆分"
-      description={<><p>请选择两段经历之间的边界。第一条保留补充内容，第二条需要重新核对。</p>
+      description={<><p>请选择两段经历之间的边界。第一条保留补充内容，第二条需自行编辑。</p>
         <p>{splitTarget?.details}</p><label>拆分位置<select value={splitBoundary}
           onChange={event=>setSplitBoundary(Number(event.target.value))}>
           {splitParts.slice(1).map((_,index)=><option key={index} value={index+1}>第 {index+1} 段后</option>)}

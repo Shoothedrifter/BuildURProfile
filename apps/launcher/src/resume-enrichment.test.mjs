@@ -106,17 +106,22 @@ test('server projects exact revision, materializes only selected media atomicall
  s.advance();await s.service.cleanupResumeMedia();
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,0);
 });
-test('invalid bytes, per-item limits, review and foreign image references fail without copies',async (t)=>{
+test('invalid bytes, per-item limits and foreign image references fail without copies',async (t)=>{
  const s=await setup(t),item=addSyntheticProject(s.draft);
  await assert.rejects(async ()=>await s.queue.saveImage('owner',s.draft.resumeId,'image/png',Buffer.from('fake'),item.itemId));
  for(let i=0;i<6;i++)await s.queue.saveImage('owner',s.draft.resumeId,'image/png',png,item.itemId);
  await assert.rejects(async ()=>await s.queue.saveImage('owner',s.draft.resumeId,'image/png',png,item.itemId));
- item.needsReview=true;await s.db.prepare('UPDATE resumes SET draft_json=?').run(JSON.stringify(s.draft));
- await assert.rejects(async ()=>await s.service.enqueueResume('owner',s.input),/核对/);
- item.needsReview=false;item.supplements={text:'',links:[],images:[{imageId:'not_owned',caption:''}]};await s.db.prepare('UPDATE resumes SET draft_json=?').run(JSON.stringify(s.draft));
+ item.supplements={text:'',links:[],images:[{imageId:'not_owned',caption:''}]};await s.db.prepare('UPDATE resumes SET draft_json=?').run(JSON.stringify(s.draft));
  await assert.rejects(async ()=>await s.service.enqueueResume('owner',s.input));
  assert.equal((await s.db.prepare('SELECT count(*) n FROM generations').get()).n,0);
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,0);
+});
+test('items flagged for review are enqueued like any other item',async t=>{
+ // needsReview 只是 Agent 的置信度信号：核对页已无「已核对」步骤，服务端不能再据此拒绝入队
+ const s=await setup(t),item=addSyntheticProject(s.draft);item.needsReview=true;
+ await s.db.prepare('UPDATE resumes SET draft_json=?').run(JSON.stringify(s.draft));
+ const task=await s.service.enqueueResume('owner',s.input);
+ assert.equal((await s.db.prepare('SELECT count(*) n FROM generations WHERE id=?').get(task.id)).n,1);
 });
 
 test('successful v3 task creates exactly one unpaid project and retains media beyond PDF expiry',async t=>{

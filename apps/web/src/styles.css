@@ -368,7 +368,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   flex-wrap: wrap;
 }
 .proof-confirm-summary { margin: 0; margin-right: auto; color: var(--proof-muted); }
-.proof-confirm-summary [data-pending] { color: var(--workflow-orange); font-weight: 700; }
 
 .proof-confirm-layout {
   margin-top: 32px;

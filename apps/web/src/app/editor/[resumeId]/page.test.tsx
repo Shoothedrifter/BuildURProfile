@@ -19,7 +19,7 @@ vi.mock("../../../lib/resumeApi", () => ({ resumeApi: {
   imageUrl: (id: string, imageId: string) => `/api/resumes/${id}/images/${imageId}`
 } }));
 
-// 在 fixture 基础上注入若干项目条目，便于验证模块折叠、待确认与条目操作
+// 在 fixture 基础上注入若干项目条目，便于验证模块折叠、低置信度条目与条目操作
 function draftWithProjects(itemCount: number, needsReview = false, sourceBlockIds: string[] = []) {
   const draft = structuredClone(fixture);
   const projects = draft.sections.find((section) => section.kind === "projects")!;
@@ -56,6 +56,29 @@ async function openFirstProject(draft: unknown, { strict = true }: { strict?: bo
 }
 // 第一次保存草稿时，项目经历第一条的实际落盘内容
 const savedProject = () => vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0];
+
+// jsdom 挂在 window 上的虚拟控制台（私有）：只用到接手 jsdomError 所需的三个方法
+type VirtualConsole = {
+  listeners(event: string): ((error: Error) => void)[];
+  removeAllListeners(event: string): unknown;
+  on(event: string, listener: (error: Error) => void): unknown;
+};
+// 「确认并选择风格」会跳转 /style/:id。jsdom 的 location.assign 无法替身（实例上不可重定义），导航只会在
+// 虚拟控制台报「未实现」。run 里触发跳转后，这里既确认页面确实发起了导航，也不让这条消息漏进测试输出
+async function expectNavigation(run: () => Promise<void>) {
+  const virtualConsole = (window as unknown as { _virtualConsole: VirtualConsole })._virtualConsole;
+  const forwarded = virtualConsole.listeners("jsdomError");
+  virtualConsole.removeAllListeners("jsdomError");
+  const jsdomErrors: string[] = [];
+  virtualConsole.on("jsdomError", (error) => jsdomErrors.push(error.message));
+  try {
+    await run();
+    await waitFor(() => expect(jsdomErrors.join("\n")).toMatch(/navigation/));
+  } finally {
+    virtualConsole.removeAllListeners("jsdomError");
+    for (const listener of forwarded) virtualConsole.on("jsdomError", listener);
+  }
+}
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -136,7 +159,8 @@ it('reorders modules and lets the user split a project at a paragraph boundary',
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
   const projectHeading = await screen.findByRole('heading',{name:'项目经历'});
   const projectSection = projectHeading.closest('section')!;
-  fireEvent.click(within(projectSection).getByRole('button',{name:'模块上移'}));
+  // 模块头没有上移 / 下移按钮：排序靠拖动手柄，键盘聚焦后用方向键移动
+  fireEvent.keyDown(within(projectSection).getByRole('button',{name:'拖动模块'}),{key:'ArrowUp'});
   fireEvent.click(checklist().getByRole('button',{name:/项目经历/}));
   fireEvent.click(within(projectSection).getByRole('button',{name:'拆分此条'}));
   const dialog = screen.getByRole('dialog',{name:'拆分条目'});
@@ -301,9 +325,8 @@ it("shows all ten modules, a private PDF preview, and saves manual additions", a
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "校园经历" })).toBeInTheDocument();
-  // 十个模块 + 「确认进度」；原 PDF 面板标题已由页签「PDF 原文」取代，不再单独计数
-  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(11);
-  expect(screen.getByRole("heading", { name: /确认进度/ })).toBeInTheDocument();
+  // 十个模块标题；左栏清单已没有「确认进度」头，原 PDF 面板也没有标题
+  expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(10);
   expect(screen.getAllByRole("img", { name: "BuildURProfile" })).toHaveLength(2);
   expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
   // 模块默认折叠，先通过左栏清单展开「其他内容」再添加
@@ -316,20 +339,26 @@ it("shows all ten modules, a private PDF preview, and saves manual additions", a
     .toBe(true);
 });
 
-it("tracks pending modules in the checklist and expands them on demand", async () => {
+it("marks checklist modules by extracted content and drops the review progress", async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1,
     expiresAt: "2026-12-09T00:00:00Z" });
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  expect(await screen.findByRole("heading", { name: "实习 / 工作经历" })).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "确认进度 9 / 10" })).toBeInTheDocument();
-  // 待确认模块数在底部确认栏摘要里（独立状态行已并入顶栏 / 底栏）
-  expect(within(screen.getByRole("button", { name: "确认并选择风格 →" }).closest<HTMLElement>(".proof-actions")!)
-    .getByText("还有 1 个模块待确认")).toHaveAttribute("data-pending", "true");
-  // 模块默认折叠，只展开基本信息
+  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  await screen.findByRole("heading", { name: "实习 / 工作经历" });
+  // 进度环、「待确认」计数与「模块已核对」摘要一并移除：用户本来就会逐个模块核对，不再有强制核对步骤
+  expect(screen.queryByRole("img", { name: /确认进度/ })).toBeNull();
+  expect(screen.queryByText(/待确认|模块已核对|确认进度/)).toBeNull();
+  // 绿勾 = 识别到了内容；灰圈 = 空板块。低置信度（needsReview）不改变标记
+  expect(within(checklist().getByRole("button", { name: /^✓ 项目经历$/ })).getByText("✓"))
+    .toHaveAttribute("data-filled", "true");
+  const emptyMark = checklist().getByRole("button", { name: "求职意向" }).querySelector(".proof-checklist-mark")!;
+  expect(emptyMark).not.toHaveAttribute("data-filled");
+  expect(emptyMark).toHaveTextContent("");
+  // 模块默认折叠，点清单项照常展开
   expect(screen.queryByRole("button", { name: "添加项目经历" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
+  fireEvent.click(checklist().getByRole("button", { name: /^✓ 项目经历$/ }));
   expect(screen.getByRole("button", { name: "添加项目经历" })).toBeInTheDocument();
   expect(screen.getByText(/AI 识别置信度较低/)).toBeInTheDocument();
+  view.unmount();
 });
 
 it("reorders and deletes entries behind a confirmation dialog", async () => {
@@ -588,19 +617,24 @@ it('automatically saves a changed entry after the debounce window',async()=>{
   expect(screen.getByRole('status')).toHaveTextContent(/草稿已于 \d{2}:\d{2} 自动保存/);
 });
 
-it('requires explicit review, preserves confidence and retains PDF', async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({draft:draftWithProjects(1,true) as never, revision:1,expiresAt:'2026-12-09T00:00:00Z'});
-  vi.mocked(resumeApi.save).mockImplementation(async (_id,draft)=>({draft,revision:1,expiresAt:''}));
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  await screen.findByRole('heading',{name:/确认进度/});
-  fireEvent.click(screen.getByRole('button',{name:'确认并选择风格 →'}));
-  expect(resumeApi.save).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button',{name:'✓ 已核对'}));
-  expect(screen.getByRole('img',{name:'确认进度 10 / 10'})).toBeInTheDocument();
-  expect(screen.getByText(/分类 42%/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
-  await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0]).toMatchObject({needsReview:false,confidence:0.42});
+it('continues to style without an explicit review and keeps the low-confidence signal', async () => {
+  // Agent 条目要引用来源块才过得了确认时的投影校验；改过的草稿须是 v2 形状（服务端落盘的都是 v2）
+  const entry = await openFirstProject(normalizeResumeDraft(draftWithProjects(1,true,['block-1'])));
+  expect(screen.queryByRole('button',{name:'✓ 已核对'})).toBeNull();
+  expect(within(entry).getByText(/AI 识别置信度较低/)).toBeInTheDocument();
+  const confirm=screen.getByRole('button',{name:'确认并选择风格 →'});
+  await waitFor(()=>expect(confirm).toBeEnabled());
+  // 草稿无改动时 flush 不发请求，所以先改标题再确认
+  fireEvent.change(within(entry).getByLabelText('标题'),{target:{value:'低置信度项目'}});
+  fireEvent.click(confirm);
+  // 没有「已核对」步骤：低置信度条目不拦确认，也不弹「请先完成待核对条目」
+  await expectNavigation(async () => {
+    await waitFor(()=>expect(resumeApi.save).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('请先完成待核对条目。')).toBeNull();
+  });
+  // needsReview 与置信度原样留在草稿里：它只是 Agent 的置信度信号，不再要求用户清除
+  expect(savedProject()).toMatchObject({title:'低置信度项目',needsReview:true,confidence:0.42});
   expect(screen.getByTitle('原 PDF 预览')).toBeInTheDocument();
 });
 it('normalizes empty links but blocks a named link with no URL before PATCH', async () => {
@@ -660,18 +694,17 @@ it.each([
   } finally { vi.useRealTimers(); }
 });
 
-it('asks before hiding an unreviewed module and persists the explicit decision', async () => {
+it('hides a module with low-confidence items directly, without a confirmation dialog', async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({draft:draftWithProjects(1,true) as never,revision:1,expiresAt:''});
   vi.mocked(resumeApi.save).mockImplementation(async (_id,draft)=>({draft,revision:1,expiresAt:''}));
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
   fireEvent.click(await screen.findByRole('checkbox',{name:'显示项目经历'}));
-  const dialog=screen.getByRole('dialog',{name:'隐藏待核对模块'});
-  expect(screen.getByRole('img',{name:'确认进度 9 / 10'})).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button',{name:'确认隐藏'}));
-  expect(screen.getByRole('img',{name:'确认进度 10 / 10'})).toBeInTheDocument();
+  // 「显示」开关就是去留决定：不再有「隐藏待核对模块」确认框
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button',{name:'显示模块'})).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
   await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[5]).toMatchObject({visible:false,items:[{needsReview:false,confidence:0.42}]});
+  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[5]).toMatchObject({visible:false});
 });
 
 
@@ -751,21 +784,19 @@ it("jumps the PDF panel to an entry's source page from its excerpt header", asyn
   view.unmount();
 });
 
-it("summarises review progress and autosave time in the sticky confirm bar", async () => {
+it("summarises autosave time in the sticky confirm bar", async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft: { ...draft, revision: 2 }, revision: 2, expiresAt: "" }));
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const bar = (await screen.findByRole("button", { name: "确认并选择风格 →" })).closest<HTMLElement>(".proof-actions")!;
   expect(bar).toHaveClass("proof-confirm-actions");
   // 底部栏在骨架态就已渲染（按钮 disabled），等草稿加载后摘要才出现
-  expect(await within(bar).findByText("还有 1 个模块待确认")).toHaveAttribute("data-pending", "true");
+  expect(await within(bar).findByText(/草稿已保存/)).toBeInTheDocument();
   fireEvent.change(screen.getByRole("textbox", { name: "标题" }), { target: { value: "自动保存的新标题" } });
   await waitFor(() => expect(vi.mocked(resumeApi.save)).toHaveBeenCalledTimes(1));
   await within(bar).findByText(/草稿已于 \d{2}:\d{2} 自动保存/);
-  // 待确认条目在默认折叠的项目经历里，先从清单展开再点「已核对」
-  fireEvent.click(screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
-  fireEvent.click(screen.getByRole("button", { name: "✓ 已核对" }));
-  expect(within(bar).getByText("✓ 10 / 10 模块已核对")).toBeInTheDocument();
+  // 摘要只报保存状态：低置信度模块不再计入「待确认 / 已核对」
+  expect(within(bar).queryByText(/待确认|已核对/)).toBeNull();
   view.unmount();
 });
 
@@ -790,78 +821,44 @@ it("shows a three-column skeleton while reading and retries a failed read", asyn
   view.unmount();
 });
 
-it("shows a progress ring and per-module pending counts in the checklist", async () => {
+it("counts every extracted item in the module badge and drops entry review badges", async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(2, true) as never, revision: 1, expiresAt: "" });
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  await screen.findByRole("heading", { name: /确认进度/ });
-  const ring = screen.getByRole("img", { name: "确认进度 9 / 10" });
-  expect(ring.style.getPropertyValue("--proof-progress")).toBe("90%");
-  // 底部粘性栏摘要（Task 9）与清单头同文案，这里只钉清单头的副文案
-  expect(screen.getByText("还有 1 个模块待确认", { selector: ".proof-microcopy" })).toBeInTheDocument();
-  const projects = screen.getByRole("button", { name: /^1 项目经历 · 1 条待确认$/ });
-  expect(within(projects).getByText("1")).toHaveAttribute("data-pending", "true");
-  expect(within(screen.getByRole("button", { name: /^✓ 校园经历$/ })).getByText("✓")).toHaveAttribute("data-done", "true");
-  view.unmount();
-});
-
-it("marks pending, reviewed and auto-recognized entries with distinct badges", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(2, true) as never, revision: 1, expiresAt: "" });
-  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  fireEvent.click(await screen.findByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   const section = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
-  const [first, second] = within(section).getAllByRole("article");
-  expect(section).toHaveAttribute("data-pending", "true");
-  // 模块徽标计数 = 待确认条数（与左侧清单一致），不是条目总数
-  expect(within(section).getByText("待确认 1 条")).toHaveAttribute("data-state", "wait");
-  expect(first).toHaveAttribute("data-state", "wait");
-  expect(within(first).getByText("待确认")).toHaveAttribute("data-state", "wait");
-  expect(within(second).getByText("已识别")).toHaveAttribute("data-state", "auto");
-  fireEvent.click(within(first).getByRole("button", { name: "✓ 已核对" }));
-  // 按钮消失后同名文字只剩徽标：低置信度且不再待确认 = 已核对
-  expect(within(first).getByText("已核对")).toHaveAttribute("data-state", "ok");
-  expect(within(section).getByText("已识别 2 条")).toHaveAttribute("data-state", "ok");
+  // 徽标只报已识别条数，低置信度条目照常计入：不再有「待确认 N 条」和橙色虚线外框
+  expect(within(section).getByText("已识别 2 条")).toHaveAttribute("data-state", "count");
   expect(section).not.toHaveAttribute("data-pending");
-  view.unmount();
-});
-
-it("hides entry badges inside a hidden module and for user-added entries", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(1, true) as never, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft, revision: 1, expiresAt: "" }));
-  const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  fireEvent.click(await screen.findByRole("checkbox", { name: "显示项目经历" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "隐藏待核对模块" })).getByRole("button", { name: "确认隐藏" }));
-  fireEvent.click(screen.getByRole("button", { name: /^✓ 项目经历$/ }));
-  const section = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
-  // 隐藏清掉了 needsReview 但置信度仍低：不得因此显示「已核对」绿标
+  const [first, second] = within(section).getAllByRole("article");
   expect(section.querySelector(".proof-entry-badge")).toBeNull();
-  fireEvent.click(within(section).getByRole("button", { name: "显示模块" }));
-  expect(within(section).getByText("已核对")).toHaveAttribute("data-state", "ok");
-  fireEvent.click(within(section).getByRole("button", { name: "添加项目经历" }));
-  const [, added] = within(section).getAllByRole("article");
-  expect(added.querySelector(".proof-entry-badge")).toBeNull();
+  expect(screen.queryByRole("button", { name: "✓ 已核对" })).toBeNull();
+  // 条目不再分「待确认 / 已核对 / 已识别」三态；低置信度警示保留，只落在第一条上
+  expect(first).not.toHaveAttribute("data-state");
+  expect(within(first).getByText(/AI 识别置信度较低/)).toBeInTheDocument();
+  expect(within(second).queryByText(/置信度较低|请核对/)).toBeNull();
   view.unmount();
 });
 
-// editor.html .entry：待确认条目里「✓ 已核对」是原文对照下方的主操作（primary 小号），「删除条目」是红字下划线链接
-it("moves the review button below the source excerpt as a primary action and underlines delete", async () => {
-  const draft = draftWithProjects(1, true, ["block-1"]);
+// editor.html .entry：「删除条目」是红字下划线链接，放在原文对照下方，不挤在条目头
+it("underlines the delete action below the source excerpt", async () => {
+  const draft = draftWithProjects(1, false, ["block-1"]);
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [{ blockId: "block-1", page: 1, readingOrder: 1, text: "Urban Commute Service" }] });
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  fireEvent.click(await screen.findByRole("button", { name: /^1 项目经历 · 1 条待确认$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   const entry = screen.getByRole("article", { name: "项目经历条目 1" });
-  const confirm = within(entry).getByRole("button", { name: "✓ 已核对" });
-  expect(confirm).toHaveClass("proof-button--primary", "proof-button--sm");
+  const remove = within(entry).getByRole("button", { name: "删除条目" });
+  expect(remove).toHaveClass("proof-danger-link");
   const source = within(entry).getByRole("button", { name: "原文对照 · PDF 第 1 页" }).closest<HTMLElement>(".proof-entry-source")!;
-  expect(source.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(entry).getByRole("button", { name: "删除条目" })).toHaveClass("proof-danger-link");
-  // 删除不再挤在条目头，头部只留序号、徽标与方块图标
+  expect(source.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // 删除不挤在条目头，头部只留序号与方块图标
   expect(within(entry.firstElementChild as HTMLElement).queryByRole("button", { name: "删除条目" })).not.toBeInTheDocument();
   view.unmount();
 });
 
-// editor.html .entry-top / .module-head .icon-btn：上移下移收起是 26px 方块图标按钮，条目头显示「条目 N」序号
-it("uses square icon buttons for move controls and numbers each entry", async () => {
+// editor.html .entry-top / .module-head .icon-btn：条目上移下移与模块收起是 26px 方块图标按钮，条目头显示「条目 N」序号；
+// 模块头的「模块上移 / 模块下移」按钮已删除，模块排序只靠拖动手柄
+it("uses square icon buttons for entry moves and collapse, numbers each entry, and drops module move buttons", async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithProjects(2) as never, revision: 1, expiresAt: "" });
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
@@ -873,7 +870,11 @@ it("uses square icon buttons for move controls and numbers each entry", async ()
   expect(down).toHaveClass("proof-icon-btn");
   expect(down).toHaveTextContent("↓");
   expect(within(first).getByRole("button", { name: "上移" })).toBeDisabled();
-  expect(within(section).getByRole("button", { name: "模块下移" })).toHaveClass("proof-icon-btn");
+  // 模块头只剩：拖动手柄 · 显示开关 · 收起；没有上移 / 下移按钮
+  const head = within(section.firstElementChild as HTMLElement);
+  expect(head.queryByRole("button", { name: /^模块(上移|下移)$/ })).toBeNull();
+  expect(head.getAllByRole("button").map((button) => button.getAttribute("aria-label")))
+    .toEqual(["拖动模块", "收起项目经历"]);
   const collapse = within(section).getByRole("button", { name: "收起项目经历" });
   expect(collapse).toHaveClass("proof-icon-btn");
   expect(collapse).toHaveAttribute("aria-expanded", "true");
@@ -896,7 +897,6 @@ it("moves save, reparse and back actions into the top bar and drops the status r
   expect(document.querySelector(".proof-status-row")).toBeNull();
   const summary = screen.getByRole("status");
   expect(summary).toHaveClass("proof-confirm-summary");
-  expect(summary).toHaveTextContent(/还有 1 个模块待确认/);
   expect(summary).toHaveTextContent(/草稿已保存|草稿已于 \d{2}:\d{2} 自动保存/);
   // 顶栏的保存按钮仍走原保存流程：未改动时给出「无待保存修改」反馈
   fireEvent.click(save);
@@ -1114,39 +1114,20 @@ it("counts undecided AI suggestions in the module badge until each one is settle
   expect(aiBadge()).toBeNull();
 });
 
-// jsdom 挂在 window 上的虚拟控制台（私有）：只用到接手 jsdomError 所需的三个方法
-type VirtualConsole = {
-  listeners(event: string): ((error: Error) => void)[];
-  removeAllListeners(event: string): unknown;
-  on(event: string, listener: (error: Error) => void): unknown;
-};
-
 it("lets the author continue to style while suggestions are undecided", async () => {
-  // jsdom 的 location.assign 无法替身（实例上不可重定义），导航只会在虚拟控制台报「未实现」。
-  // 临时接手 jsdomError：既确认页面确实发起了跳转，也不让这条消息漏进测试输出
-  const virtualConsole = (window as unknown as { _virtualConsole: VirtualConsole })._virtualConsole;
-  const forwarded = virtualConsole.listeners("jsdomError");
-  virtualConsole.removeAllListeners("jsdomError");
-  const jsdomErrors: string[] = [];
-  virtualConsole.on("jsdomError", (error) => jsdomErrors.push(error.message));
-  try {
-    // 草稿无改动时 flush 不发请求，所以先改一个无关字段再确认。
-    // 改过的草稿须是 v2 形状（服务端落盘的都是 v2）：v1 形状带上 editedFields 过不了确认时的投影校验
-    const entry = await openFirstProject(normalizeResumeDraft(draftWithSource()));
-    const confirm = screen.getByRole("button", { name: "确认并选择风格 →" });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.change(within(entry).getByLabelText("标题"), { target: { value: "改过的项目标题" } });
-    expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
-    vi.mocked(resumeApi.save).mockClear();
-    fireEvent.click(confirm);
+  // 草稿无改动时 flush 不发请求，所以先改一个无关字段再确认。
+  // 改过的草稿须是 v2 形状（服务端落盘的都是 v2）：v1 形状带上 editedFields 过不了确认时的投影校验
+  const entry = await openFirstProject(normalizeResumeDraft(draftWithSource()));
+  const confirm = screen.getByRole("button", { name: "确认并选择风格 →" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.change(within(entry).getByLabelText("标题"), { target: { value: "改过的项目标题" } });
+  expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
+  vi.mocked(resumeApi.save).mockClear();
+  fireEvent.click(confirm);
+  await expectNavigation(async () => {
     await waitFor(() => expect(resumeApi.save).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("请先完成待核对条目。")).toBeNull();
-    await waitFor(() => expect(jsdomErrors.join("\n")).toMatch(/navigation/));
-  } finally {
-    virtualConsole.removeAllListeners("jsdomError");
-    for (const listener of forwarded) virtualConsole.on("jsdomError", listener);
-  }
+  });
 });
 
 it("splits the two wide columns with a splitter that resizes the source panel", async () => {

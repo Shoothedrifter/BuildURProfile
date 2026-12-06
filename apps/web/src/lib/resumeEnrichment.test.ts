@@ -19,10 +19,13 @@ it.each(['text','label','url','caption'])('rejects hidden fact leaked through %s
   i.supplements = {text:field==='text'?'秘密电话':'',links:[{label:field==='label'?'秘密电话':'',url:field==='url'?'https://example.test/秘密电话':'https://example.test'}],images:[{imageId:'img_1',caption:field==='caption'?'秘密电话':''}]};
   expect(() => projectConfirmedResume(d)).toThrow();
 });
-it('blocks pending review and invalid HTTP links', () => {
+it('projects items still flagged for review instead of blocking generation', () => {
+  // 待核对只是 Agent 的置信度信号：去留由「显示」开关与逐条编辑决定，不再拦投影
   const d=draft(), i=d.sections[0].items[0]; i.needsReview=true;
-  expect(()=>projectConfirmedResume(d)).toThrow(/核对/);
-  i.needsReview=false; i.supplements={text:'',links:[{url:'https://'}],images:[]};
+  expect(()=>projectConfirmedResume(d)).not.toThrow();
+});
+it('blocks invalid HTTP links', () => {
+  const d=draft(), i=d.sections[0].items[0]; i.supplements={text:'',links:[{url:'https://'}],images:[]};
   expect(()=>projectConfirmedResume(d)).toThrow();
 });
 it('rejects oversized confirmed content before leaving the review page without truncation', () => {
@@ -38,9 +41,11 @@ it('rejects percent-encoded hidden facts in supplementary URLs', () => {
   item.supplements={text:'',links:[{url:'https://example.test/?email=hidden%40example.test'}],images:[]};
   expect(()=>projectConfirmedResume(d)).toThrow(/未勾选/);
 });
-it('does not bypass review merely because a legacy draft already hides a module', () => {
-  const d=draft();d.sections[0].visible=false;d.sections[0].items[0].needsReview=true;
-  expect(()=>projectConfirmedResume(d)).toThrow(/核对/);
+it('drops a hidden module holding flagged items without demanding review', () => {
+  const d=draft(), projects=d.sections.find(s=>s.kind==='projects')!;
+  projects.visible=false;
+  projects.items=[{...d.sections[0].items[0],itemId:'synthetic_project',order:0,title:'合成项目',details:'合成项目正文',facts:[],needsReview:true}];
+  expect(JSON.stringify(projectConfirmedResume(d))).not.toContain('synthetic_project');
 });
 const displayItem = (overrides: Record<string, unknown> = {}) => ({ itemId: 'p1', title: '作品', details: '总结',
   facts: [], supplement: { text: '', links: [], images: [] }, ...overrides });
