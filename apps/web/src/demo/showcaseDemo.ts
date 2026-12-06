@@ -60,8 +60,17 @@ const entries: Record<Exclude<Section["kind"], "jobIntent">, Entry[]> = {
       [fact("dateRange", "项目时间", "2024.10 — 2025.02"), fact("projectRole", "项目角色", "交互设计 / 设计规范")],
       { text: "把规范写成可直接复用的组件说明，与开发共同验收。", images: [{ imageId: "sample-board", caption: "组件与规范" }] })
   ],
-  awards: [item("demo-award", "校园创意设计奖", "公共服务信息设计作品入选年度校园展。",
-    [fact("year", "年份", "2024"), fact("level", "级别", "校级一等奖")])],
+  // 荣誉奖项按原顺序进入像素模板的档案柜：级别只认明写的字样，最后一条不注明级别，用来演示「其他」筛选
+  awards: [
+    item("demo-award-national", "全国高校信息设计竞赛", "公共导向信息设计作品获评二等奖：为地铁换乘指引完成一套图示系统。",
+      [fact("year", "年份", "2023"), fact("level", "级别", "国家级二等奖")]),
+    item("demo-award-province", "省级高校设计作品展", "信息架构课程作业入选省级高校设计作品展。",
+      [fact("year", "年份", "2022"), fact("level", "级别", "省级优秀作品")]),
+    item("demo-award", "校园创意设计奖", "公共服务信息设计作品入选年度校园展。",
+      [fact("year", "年份", "2024"), fact("level", "级别", "校级一等奖")]),
+    item("demo-award-thon", "校园设计马拉松", "48 小时团队协作，为社区公共空间设计导视方案，获「最具潜力奖」。",
+      [fact("year", "年份", "2024"), fact("organizer", "主办方", "校设计协会")])
+  ],
   campusExperience: [item("demo-campus", "设计协会 · 工作坊组织者", "组织跨专业创意工作坊，协作筹划社团作品展。", [],
     { images: [{ imageId: "sample-notes", caption: "工作坊" }, { imageId: "sample-flow", caption: "年度作品展" }] })],
   // 技能一条一格：像素模板的工具箱、赛博的鼓面与马卡龙的卡片都按条目展示

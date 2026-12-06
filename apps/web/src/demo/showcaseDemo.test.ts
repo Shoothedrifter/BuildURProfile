@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RESUME_KINDS } from "../../../../packages/contracts/src/resume-v2.mjs";
+import { awardMetadata } from "../lib/pixelAwards";
 import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "./showcaseDemo";
 
 describe("sample showcase", () => {
@@ -46,6 +47,22 @@ describe("sample showcase", () => {
       expect(item.title).not.toBe("");
       expect(item.details).not.toBe("");
       expect(item.facts.length).toBeGreaterThan(0);
+    }
+  });
+
+  // 像素模板的荣誉奖项是档案柜：堆叠窗口、切换和级别筛选都要有足够多的记录可切，
+  // 级别只认原文明示的字样，年份只在唯一时显示
+  it("fills the award archive with dated records across several levels", () => {
+    const awards = createDemoShowcaseConfig("pixel-world-v1").content.resume.sections.find(section => section.kind === "awards");
+    const items = awards?.items ?? [];
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(items.map(item => item.itemId)).size).toBe(items.length);
+    const levels = new Set(items.flatMap(item => awardMetadata(item).levels));
+    expect(levels.size).toBeGreaterThanOrEqual(3);
+    for (const item of items) {
+      expect(item.title).not.toBe("");
+      expect(item.details).not.toBe("");
+      expect(awardMetadata(item).year).toMatch(/^\d{4}$/);
     }
   });
 });

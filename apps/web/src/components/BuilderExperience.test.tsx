@@ -129,6 +129,40 @@ describe("BuilderExperience sample page", () => {
     expect(screen.queryByTestId("cyber-creator-page")).not.toBeInTheDocument();
   });
 
+  // 像素样例的荣誉奖项是档案柜：样例要带足记录，堆叠窗口、切换、级别筛选和清单才有内容可演示
+  it("shows a stacked award archive with level filters on the pixel sample", () => {
+    renderStyleStep({ phase: "mock" });
+    fireEvent.click(within(screen.getByRole("group", { name: "样例模板" })).getByRole("button", { name: "像素世界风" }));
+    const region = screen.getByRole("region", { name: "荣誉奖项" });
+    expect(region).toHaveTextContent("4 条荣誉记录");
+    expect(region.querySelectorAll(".pixel-award-window")).toHaveLength(3);
+    const levels = within(region).getByRole("combobox", { name: "筛选荣誉级别" });
+    expect(within(levels).getAllByRole("option").map(option => option.textContent)).toEqual(["全部", "国家级", "省级", "校级", "其他"]);
+    fireEvent.click(within(region).getByRole("button", { name: "下一条荣誉" }));
+    expect(within(region).getByRole("heading", { name: "省级高校设计作品展" })).toBeVisible();
+    fireEvent.change(levels, { target: { value: "国家级" } });
+    expect(within(region).getByRole("heading", { name: "全国高校信息设计竞赛" })).toBeVisible();
+    fireEvent.click(within(region).getByRole("button", { name: "全部记录" }));
+    // 清单跟随当前筛选：国家级只剩 1 条，切回全部才是完整的 4 条
+    expect(region.querySelectorAll(".pixel-award-list > li")).toHaveLength(1);
+    fireEvent.change(levels, { target: { value: "全部" } });
+    expect(region.querySelectorAll(".pixel-award-list > li")).toHaveLength(4);
+  });
+
+  // 同一份荣誉在另外两个模板上完整列出：样例换了模板也不丢记录
+  it("lists every sample award on the cyber and macaron templates", () => {
+    const titles = createDemoShowcaseConfig("pixel-world-v1").content.resume.sections
+      .find(section => section.kind === "awards")?.items.map(item => item.title) ?? [];
+    expect(titles).toHaveLength(4);
+    renderStyleStep({ phase: "mock" });
+    const templates = within(screen.getByRole("group", { name: "样例模板" }));
+    for (const [name, testId] of [["暖调马卡龙", "warm-macaron-page"], ["赛博科技", "cyber-creator-page"]] as const) {
+      fireEvent.click(templates.getByRole("button", { name }));
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+      for (const title of titles) expect(screen.getByRole("heading", { name: title })).toBeVisible();
+    }
+  });
+
   // 从样例幕点进来，返回时落回样例幕，而不是长卷顶部
   it("returns to the homepage sample scene", async () => {
     const { props } = renderStyleStep({ phase: "mock" });
