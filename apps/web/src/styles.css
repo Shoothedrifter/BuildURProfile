@@ -965,7 +965,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-pdf-panel { position: sticky; top: 20px; display: grid; gap: 12px; padding: 20px;
   border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius);
   background: var(--proof-surface); box-shadow: var(--proof-shadow); }
-.proof-pdf-panel h2 { margin: 0; font-size: 16px; }
 .proof-pdf-panel iframe { width: 100%; height: min(74vh, 780px); border: 1px solid var(--proof-line);
   border-radius: var(--proof-radius); background: #fff; }
 .proof-dialog--confirm { width: min(100%, 480px); }

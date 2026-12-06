@@ -217,18 +217,6 @@ it("separates the module head from its body and shrinks its title", () => {
   expect(cssSource).not.toMatch(/\.proof-module-head h2\s*\{\s*font-size:\s*18px/);
 });
 
-// editor.html .src-tabs：右栏页签是有边框、圆角在上的文件夹页签，选中项换成表面色
-it("styles the source tabs as folder tabs", () => {
-  const rule = workflowSource.match(/\n\.workflow-ui \.proof-source-tabs \[role="tab"\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(rule).toMatch(/border:\s*1px solid var\(--proof-line\)/);
-  expect(rule).toMatch(/border-bottom:\s*0/);
-  expect(rule).toMatch(/border-radius:\s*6px 6px 0 0/);
-  expect(rule).toMatch(/background:\s*var\(--proof-accent-soft\)/);
-  const selected = workflowSource.match(/\n\.workflow-ui \.proof-source-tabs \[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(selected).toMatch(/background:\s*var\(--proof-surface\)/);
-  expect(selected).not.toMatch(/box-shadow/);
-});
-
 // editor.html .field-row：基本信息字段行横向排布（88px 标签 + 输入框），窄屏回到纵向
 it("lays out basic-info fact rows horizontally with an 88px label column", () => {
   const row = cssSource.match(/\n\.proof-fact-row\s*\{[^}]*\}/)?.[0] ?? "";

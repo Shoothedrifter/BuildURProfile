@@ -12,7 +12,8 @@ vi.mock("../../../lib/resumeApi", () => ({ resumeApi: {
   read: vi.fn(), save: vi.fn(), remove: vi.fn(), blocks: vi.fn(),
   createCandidate:vi.fn(),candidate:vi.fn(),applyCandidate:vi.fn(),cancelCandidate:vi.fn(),
   versions:vi.fn().mockResolvedValue({versions:[]}),version:vi.fn(),restore:vi.fn(),
-  pendingImages: vi.fn().mockResolvedValue({images:[]}),
+  // 作品图库已下线：保留空替身只为断言页面不再请求未保存图片
+  pendingImages: vi.fn(),
   uploadImage: vi.fn(), deleteImage: vi.fn().mockResolvedValue({ok:true}),
   sourceUrl: (id: string) => `/api/resumes/${id}/source`,
   imageUrl: (id: string, imageId: string) => `/api/resumes/${id}/images/${imageId}`
@@ -69,7 +70,7 @@ beforeEach(() => {
   vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [] });
   vi.mocked(resumeApi.uploadImage).mockReset();
   vi.mocked(resumeApi.deleteImage).mockClear();
-  vi.mocked(resumeApi.pendingImages).mockReset().mockResolvedValue({images:[]});
+  vi.mocked(resumeApi.pendingImages).mockClear();
 });
 
 it("adds a named email, lets the author publish it and preserves it after saving", async () => {
@@ -696,37 +697,34 @@ it.each(['delete', 'move'])('handles a delayed upload after its entry is %s', as
 });
 
 
-it('offers recovery and deletion of images uploaded before an unsaved reload', async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({draft:fixture as never,revision:1,expiresAt:''});
-  vi.mocked(resumeApi.save).mockImplementation(async (_id,draft)=>({draft,revision:1,expiresAt:''}));
-  vi.mocked(resumeApi.pendingImages).mockResolvedValue({images:[
-    {imageId:'recover1',itemId:fixture.sections[0].items[0].itemId,size:100,contentType:'image/png'},
-    {imageId:'recover2',itemId:null,size:100,contentType:'image/png'}
-  ]});
+it('shows only the PDF source in the right column, without the gallery', async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: '' });
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  // 发现孤立图片不自动切页签；未保存计数显示在分区标题，页签只计已保存图片
-  expect(await screen.findByRole("tab", { name: "作品图库" })).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "作品图库" }));
-  const recovery = screen.getByRole("region", { name: "未保存图片" });
-  expect(await within(recovery).findByRole("heading", { name: "未保存图片 (2)" })).toBeInTheDocument();
-  fireEvent.click(within(recovery).getByRole('button',{name:'恢复图片 1'}));
-  expect(await screen.findByRole('img',{name:'补充图片 1'})).toHaveAttribute('src','/api/resumes/resume-1/images/recover1');
-  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
-  await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[0].items[0].supplements?.images[0].imageId).toBe('recover1');
-  fireEvent.click(screen.getByRole('button',{name:'移除图片'}));
-  await waitFor(()=>expect(resumeApi.deleteImage).toHaveBeenCalledWith('resume-1','recover1'));
-  await waitFor(()=>expect(document.querySelector('img[src$="recover1"]')).toBeNull());
-  fireEvent.click(within(recovery).getByRole('button',{name:'删除未保存图片 1'}));
-  await waitFor(()=>expect(resumeApi.deleteImage).toHaveBeenCalledWith('resume-1','recover2'));
+  const panel = await screen.findByRole("complementary", { name: "原 PDF 预览" });
+  expect(within(panel).getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
+  // 作品图库已下线：右栏不再有页签栏，也不再为「未保存图片」发请求
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.queryByText(/作品图库|未保存图片/)).toBeNull();
+  expect(resumeApi.pendingImages).not.toHaveBeenCalled();
 });
 
-it('shows an unchanged save result and opens empty or failed image management without version history', async () => {
+it('releases the uploaded file on the server when an entry image is removed', async () => {
+  const draft = normalizeResumeDraft(fixture);
+  draft.sections[0].items[0].supplements = { text: "", links: [], images: [{ imageId: "recover1", caption: "" }] };
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: '' });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 1, expiresAt: '' }));
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  expect(await screen.findByRole('img', { name: '补充图片 1' })).toHaveAttribute('src', '/api/resumes/resume-1/images/recover1');
+  fireEvent.click(screen.getByRole('button', { name: '移除图片' }));
+  await waitFor(() => expect(resumeApi.deleteImage).toHaveBeenCalledWith('resume-1', 'recover1'));
+  await waitFor(() => expect(document.querySelector('img[src$="recover1"]')).toBeNull());
+  // 引用同时从草稿里移除并立即保存
+  await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([, saved]) =>
+    (saved.sections[0].items[0].supplements?.images ?? []).length === 0)).toBe(true));
+});
+
+it('shows an unchanged save result without version history', async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: '' });
-  vi.mocked(resumeApi.pendingImages).mockResolvedValueOnce({images:[]})
-    .mockResolvedValueOnce({images:[]})
-    .mockRejectedValueOnce(new Error('未保存图片读取失败。'));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: 'resume-1' })} />);
   const save = screen.getByRole('button', {name:'保存草稿'});
   await waitFor(() => expect(save).toBeEnabled());
@@ -736,42 +734,12 @@ it('shows an unchanged save result and opens empty or failed image management wi
   expect(resumeApi.save).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', {name:'版本历史'})).not.toBeInTheDocument();
   expect(resumeApi.versions).not.toHaveBeenCalled();
-  const imagesTab = screen.getByRole("tab", { name: "作品图库" });
-  expect(screen.getByRole("tab", { name: "PDF 原文" })).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(imagesTab);
-  expect(await screen.findByRole("region", { name: "未保存图片" })).toHaveTextContent("暂无未保存图片。");
-  fireEvent.click(imagesTab); // 再次点击即重试
-  expect(await screen.findByRole("alert")).toHaveTextContent("未保存图片读取失败。");
-  fireEvent.click(imagesTab);
-  expect(await screen.findByText("暂无未保存图片。")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "PDF 原文" }));
-  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
-});
-
-it("swaps the source panel content in place when the source tabs change", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.pendingImages).mockResolvedValue({ images: [] });
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const panel = await screen.findByRole("complementary", { name: "原 PDF 预览" });
-  const pdfPanel = () => screen.getByTitle("原 PDF 预览").closest('[role="tabpanel"]');
-  expect(pdfPanel()).not.toHaveAttribute("hidden");
-  fireEvent.click(screen.getByRole("tab", { name: "作品图库" }));
-  // 页签切换的是同一块原文面板：图片区渲染在面板内，而不是页面顶部
-  expect(await within(panel).findByRole("region", { name: "未保存图片" })).toHaveTextContent("暂无未保存图片。");
-  // PDF iframe 只隐藏不卸载，切回时不重新加载
-  expect(pdfPanel()).toHaveAttribute("hidden");
-  expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
-  fireEvent.click(screen.getByRole("tab", { name: "PDF 原文" }));
-  expect(screen.queryByRole("region", { name: "未保存图片" })).not.toBeInTheDocument();
-  expect(pdfPanel()).not.toHaveAttribute("hidden");
 });
 
 it("jumps the PDF panel to an entry's source page from its excerpt header", async () => {
   const draft = draftWithProjects(1, false, ["block-1"]);
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [{ blockId: "block-1", page: 3, readingOrder: 1, text: "Urban Commute Service" }] });
-  vi.mocked(resumeApi.pendingImages).mockResolvedValue({ images: [
-    { imageId: "recover1", itemId: draft.sections[0].items[0].itemId, size: 100, contentType: "image/png" }] });
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   const article = within(screen.getByRole("heading", { name: "项目经历" }).closest("section")!).getByRole("article");
@@ -780,10 +748,6 @@ it("jumps the PDF panel to an entry's source page from its excerpt header", asyn
   expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source#page=3");
   expect(article).toHaveAttribute("data-active", "true");
   expect(within(article).queryByText("第 3 页")).not.toBeInTheDocument();
-  // 从图片页签跳页时自动切回 PDF
-  fireEvent.click(screen.getByRole("tab", { name: "作品图库" }));
-  fireEvent.click(within(article).getByRole("button", { name: "原文对照 · PDF 第 3 页" }));
-  expect(screen.getByRole("tab", { name: "PDF 原文" })).toHaveAttribute("aria-selected", "true");
   view.unmount();
 });
 
@@ -1004,69 +968,6 @@ it("focuses the image upload input from the entry header", async () => {
   const basic = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
   fireEvent.click(within(basic).getByRole("button", { name: "+ 图片" }));
   expect(within(basic).getByLabelText("上传图片")).toHaveFocus();
-});
-
-it("lists saved images in the gallery tab, promotes one to the lead and deletes another", async () => {
-  const draft = normalizeResumeDraft(fixture);
-  const item = draft.sections[0].items[0];
-  item.supplements = { text: "", links: [], images: [{ imageId: "lead", caption: "第一张的说明" }, { imageId: "second", caption: "" }] };
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "作品图库 (2)" }));
-  const gallery = screen.getByRole("region", { name: "作品图库" });
-  expect(within(gallery).getAllByRole("img")).toHaveLength(2);
-  expect(gallery.querySelector("article[data-first]")).not.toBeNull();
-  expect(within(within(gallery).getAllByRole("article")[0]).getByRole("button", { name: "设为首图" })).toBeDisabled();
-  fireEvent.click(within(within(gallery).getAllByRole("article")[1]).getByRole("button", { name: "设为首图" }));
-  await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([, saved]) =>
-    saved.sections[0].items[0].supplements?.images[0].imageId === "second")).toBe(true));
-  fireEvent.click(within(within(gallery).getAllByRole("article")[0]).getByRole("button", { name: "删除图片" }));
-  await waitFor(() => expect(resumeApi.deleteImage).toHaveBeenCalledWith("resume-1", "second"));
-  await waitFor(() => expect(screen.getByRole("tab", { name: "作品图库 (1)" })).toBeInTheDocument());
-  expect(screen.getByRole("region", { name: "作品图库" })).toHaveTextContent("第一张的说明");
-});
-
-it("locates an entry from the gallery without leaving the tab and appends recovered images after the lead", async () => {
-  const draft = draftWithProjects(1);
-  const target = draft.sections.find(s => s.kind === "projects")!.items[0];
-  Object.assign(target, { supplements: { text: "", links: [], images: [{ imageId: "lead", caption: "" }] } });
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
-  vi.mocked(resumeApi.pendingImages).mockResolvedValue({ images: [{ imageId: "orphan", itemId: target.itemId, size: 100, contentType: "image/png" }] });
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "作品图库 (1)" }));
-  fireEvent.click(within(screen.getByRole("region", { name: "作品图库" })).getByRole("button", { name: "定位到条目" }));
-  expect(screen.getByRole("article", { name: "项目经历条目 1" })).toHaveAttribute("data-active", "true");
-  expect(screen.getByRole("tab", { name: "作品图库 (1)" })).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(within(screen.getByRole("region", { name: "未保存图片" })).getByRole("button", { name: "恢复图片 1" }));
-  await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([, saved]) =>
-    saved.sections.find(s => s.kind === "projects")!.items[0].supplements?.images.map(image => image.imageId).join() === "lead,orphan")).toBe(true));
-});
-
-it("scrolls to the located entry only after its folded module has rendered it", async () => {
-  const draft = draftWithProjects(1);
-  const target = draft.sections.find(s => s.kind === "projects")!.items[0];
-  Object.assign(target, { supplements: { text: "", links: [], images: [{ imageId: "lead", caption: "" }] } });
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
-  // 项目经历默认折叠（初始展开的是基本信息），条目此刻不在 DOM 里：同步 querySelector 查不到，
-  // 滚动必须等 React 把模块展开、条目渲染之后再做。jsdom 没有 scrollIntoView，这里记下每次调用的目标元素
-  const scrollIntoView = vi.fn();
-  const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
-  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
-  try {
-    render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "作品图库 (1)" }));
-    expect(screen.queryByRole("article", { name: "项目经历条目 1" })).toBeNull();
-    fireEvent.click(within(screen.getByRole("region", { name: "作品图库" })).getByRole("button", { name: "定位到条目" }));
-    const located = () => scrollIntoView.mock.instances.some(el => el instanceof Element
-      && el.matches(`.proof-confirm-entry[data-item-id="${target.itemId}"]`));
-    await waitFor(() => expect(located()).toBe(true));
-    expect(scrollIntoView.mock.calls.at(-1)?.[0]).toEqual({ block: "center" });
-  } finally {
-    if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
-    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-  }
 });
 
 it("wraps the content of an untouched agent entry in the AI suggestion card", async () => {
