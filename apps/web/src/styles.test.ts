@@ -286,3 +286,13 @@ it("条形图数值列按内容定宽且不折行", () => {
   expect(cssSource).toMatch(/\.pixel-bar\s*\{[^}]*grid-template-columns:\s*4em minmax\(0, 1fr\) max-content/);
   expect(cssSource).toMatch(/\.pixel-bar span:last-child\s*\{[^}]*white-space:\s*nowrap/);
 });
+
+// 条目卡片的原文对照块已删除：跳页按钮样式与「当前定位条目」的左侧橙线一并删除；
+// 作品集成果面板的 PDF 来源摘录仍复用 .proof-entry-source 这组类名，必须保留
+it("drops the PDF jump button and active entry outline but keeps the highlight source excerpt", () => {
+  expect(workflowSource).not.toMatch(/button\.proof-entry-source-head/);
+  expect(workflowSource).not.toMatch(/\.proof-confirm-entry\[data-active\]/);
+  expect(workflowSource).toMatch(/\n\.workflow-ui \.proof-entry-source\s*\{[^}]*\}/);
+  expect(cssSource).not.toMatch(/\.proof-entry-source-page/);
+  expect(cssSource).toMatch(/\n\.proof-entry-source-text\s*\{[^}]*\}/);
+});

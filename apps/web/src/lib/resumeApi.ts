@@ -8,7 +8,7 @@ export type ResumeVersion = { revision:number; createdAt:number };
 export type ResumeCandidate = {taskId:string;resumeId:string;status:string;stage?:string|null;progress?:number;
   errorCode?:string|null;mode:'overwrite'|'fillEmpty';baseRevision:number;appliedRevision?:number|null;
   preview?:{kind:string;items:{itemId:string;title:string;details:string;facts:{key:string;label:string;value:string}[]}[]}[]|null};
-// 原文对照摘录（服务端已裁剪：仅 blockId/page/readingOrder/text）
+// PDF 来源块摘录（服务端已裁剪：仅 blockId/page/readingOrder/text）；解析页只用于核对「作品集成果」的来源，不再逐条展示
 export type SourceBlockExcerpt = { blockId: string; page: number; readingOrder: number; text: string };
 export type SourceBlocks = { blocks: SourceBlockExcerpt[] };
 

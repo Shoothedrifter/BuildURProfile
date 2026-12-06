@@ -14,7 +14,8 @@ const STAGE_STEP: Record<string, 1 | 2 | 3> = {
   classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
   verify_evidence: 3, complete_draft: 3
 };
-const PARSE_STEPS = ["已上传", "文本提取完成", "AI 正在按模块整理", "生成原文对照"] as const;
+// 第 4 步对应 Agent 的 verify_evidence / complete_draft：解析页已不逐条显示原文摘录，这里只说「核对原文依据」
+const PARSE_STEPS = ["已上传", "文本提取完成", "AI 正在按模块整理", "核对原文依据"] as const;
 
 // 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）；
 // 页数 / 体积两条由 rejectTitle 带上实际值，这里的旧句只作兜底
@@ -445,7 +446,7 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
               <ol>
                 {/* 序号只是装饰（upload.html .tip-list .k），读屏按列表语义朗读 */}
                 <li><span className="proof-rule-key" aria-hidden="true">1</span>提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）</li>
-                <li><span className="proof-rule-key" aria-hidden="true">2</span>生成原文对照，每条内容都可回溯到 PDF 页码</li>
+                <li><span className="proof-rule-key" aria-hidden="true">2</span>逐条对照 PDF 原文核验内容</li>
                 <li><span className="proof-rule-key" aria-hidden="true">3</span>显示的模块内全部条目进入作品集，低置信度条目需核对</li>
               </ol>
             </ProofCard>

@@ -300,28 +300,6 @@
   font-weight: 600;
 }
 
-/* ⑦ 跳页高亮：当前定位到 PDF 的条目左侧橙线 */
-.workflow-ui .proof-confirm-entry[data-active] {
-  box-shadow: inset 3px 0 0 var(--workflow-orange);
-}
-
-/* 原文对照标题作为跳页按钮：沿用 p 版本的字号与间距，橙色提示可点 */
-.workflow-ui button.proof-entry-source-head {
-  all: unset;
-  display: inline-block;
-  margin: 0 0 6px;
-  cursor: pointer;
-  color: var(--workflow-orange);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-/* all: unset 会连 UA 的焦点轮廓一起清掉，这里补回 */
-.workflow-ui button.proof-entry-source-head:focus-visible {
-  outline: 2px solid var(--workflow-orange);
-  outline-offset: 2px;
-}
-
 /* editor.html .entry-top：条目工具行占满整行——拖柄 · 序号 · 徽标靠左，拆分 / 合并文字按钮与方块图标靠右 */
 .workflow-ui .proof-entry-tools {
   flex: 1;
@@ -361,7 +339,7 @@
   color: var(--proof-ink);
 }
 
-/* editor.html .entry-actions：原文对照下方一行，放红字下划线的删除链接 */
+/* editor.html .entry-actions：条目头下方一行，放红字下划线的删除链接 */
 .workflow-ui .proof-entry-actions {
   display: flex;
   flex-wrap: wrap;
@@ -374,6 +352,7 @@
   background: #fffaf5;
 }
 
+/* PDF 来源摘录：条目卡片的原文对照块已删除，这组类名现在只出现在「作品集成果」面板的来源证据里 */
 .workflow-ui .proof-entry-source {
   background: #fff1e6;
   border-left-color: var(--workflow-orange);

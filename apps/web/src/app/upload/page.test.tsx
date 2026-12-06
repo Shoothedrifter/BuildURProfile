@@ -306,10 +306,10 @@ it("switches the step bar for a parse resumed after refresh without redirecting"
   const view = render(<UploadPage />);
   await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
   const card = screen.getByRole("status");
-  expect(card).toHaveTextContent("生成原文对照");
+  expect(card).toHaveTextContent("核对原文依据");
   // 刷新后没有文件信息：不显示体积与页数
   expect(card).toHaveTextContent("已上传 PDF（页数未知 · 未加密）");
-  // verify_evidence 是第 3 步「生成原文对照」，前三行均已完成
+  // verify_evidence 是第 3 步「核对原文依据」，前三行均已完成
   const steps = within(card).getAllByRole("listitem");
   expect(steps[1]).toHaveAttribute("data-state", "done");
   expect(steps[2]).toHaveAttribute("data-state", "done");
@@ -318,7 +318,7 @@ it("switches the step bar for a parse resumed after refresh without redirecting"
   // 轮询中任务完成：刷新恢复的任务只给手动入口，仍不自动跳编辑器（下一轮轮询在 1.5s 后）
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "SUCCEEDED" });
   expect(await screen.findByRole("link", { name: /打开编辑器/ }, { timeout: 3000 })).toBeInTheDocument();
-  expect(screen.queryByText("生成原文对照")).not.toBeInTheDocument();
+  expect(screen.queryByText("核对原文依据")).not.toBeInTheDocument();
   expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
   view.unmount();
 });
@@ -438,7 +438,9 @@ it("describes what parsing does with the Mockup copy and the module-level third 
   await screen.findByText("✓ 页数 1 / 20 · 未加密");
   const guide = screen.getByRole("region", { name: "解析会做什么" });
   expect(within(guide).getByText("提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）")).toBeInTheDocument();
-  expect(within(guide).getByText("生成原文对照，每条内容都可回溯到 PDF 页码")).toBeInTheDocument();
+  expect(within(guide).getByText("逐条对照 PDF 原文核验内容")).toBeInTheDocument();
+  // 解析页已不再逐条显示原文摘录，上传页不能再承诺「可回溯到 PDF 页码」
+  expect(within(guide).queryByText(/原文对照/)).toBeNull();
   expect(within(guide).getByText("显示的模块内全部条目进入作品集，低置信度条目需核对")).toBeInTheDocument();
   expect(within(guide).queryByText(/勾选/)).not.toBeInTheDocument();
   view.unmount();

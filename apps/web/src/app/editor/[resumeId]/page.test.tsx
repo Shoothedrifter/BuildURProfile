@@ -403,28 +403,29 @@ it("keeps a hidden module's data with a notice", async () => {
   expect(screen.queryByText(/已隐藏，不进入生成网站/)).not.toBeInTheDocument();
 });
 
-it("shows the original PDF text beside agent entries, not manual ones", async () => {
+it("drops the per-entry source excerpt while still loading the source blocks", async () => {
   const draft = structuredClone(fixture);
   const basicItem = draft.sections.find((section) => section.kind === "basicInfo")!.items[0];
   basicItem.sourceBlockIds = ["block_1", "block_1b"];
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1,
     expiresAt: "2026-12-09T00:00:00Z" });
-  vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [
-    { blockId: "block_1", page: 1, readingOrder: 0, text: "张三 前端工程师" },
-    { blockId: "block_1b", page: 1, readingOrder: 1, text: "zhang@example.com" }
-  ] });
+  // 来源块由测试决定何时返回：确定它已经进入页面后才断言，避免请求未返回时的假绿
+  let resolveBlocks!: () => void;
+  vi.mocked(resumeApi.blocks).mockReturnValue(new Promise((resolve) => {
+    resolveBlocks = () => resolve({ blocks: [
+      { blockId: "block_1", page: 1, readingOrder: 0, text: "张三 前端工程师" },
+      { blockId: "block_1b", page: 1, readingOrder: 1, text: "zhang@example.com" }
+    ] });
+  }) as never);
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const basicSection = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
+  await act(async () => { resolveBlocks(); });
+  // 来源块仍会拉取（作品集成果的 PDF 来源核对要用），但条目卡片不再逐条显示原文摘录
   expect(vi.mocked(resumeApi.blocks)).toHaveBeenCalledWith("resume-1");
-  expect(within(basicSection).getByText(/原文对照/)).toBeInTheDocument();
-  expect(within(basicSection).getByText(/张三 前端工程师/)).toBeInTheDocument();
-  expect(within(basicSection).getByText(/zhang@example.com/)).toBeInTheDocument();
-  // 相邻摘录同处一页时页码只标一次，避免逐行重复的视觉噪音
-  expect(within(basicSection).getAllByText(/第 1 页/)).toHaveLength(1);
-  // 手动新增的条目没有 PDF 来源，不显示原文对照
-  fireEvent.click(within(basicSection).getByRole("button", { name: "添加基本信息" }));
-  const articles = within(basicSection).getAllByRole("article");
-  expect(within(articles[articles.length - 1]).queryByText(/原文对照/)).not.toBeInTheDocument();
+  expect(within(basicSection).queryByText(/原文对照/)).toBeNull();
+  expect(within(basicSection).queryByText(/张三 前端工程师/)).toBeNull();
+  expect(within(basicSection).queryByText(/zhang@example.com/)).toBeNull();
+  expect(within(basicSection).queryByText(/PDF 第/)).toBeNull();
 });
 
 it("keeps editing usable when the source excerpt request fails", async () => {
@@ -432,9 +433,9 @@ it("keeps editing usable when the source excerpt request fails", async () => {
     expiresAt: "2026-12-09T00:00:00Z" });
   vi.mocked(resumeApi.blocks).mockRejectedValue(new Error("网络异常"));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  expect(await screen.findByRole("heading", { name: "基本信息" })).toBeInTheDocument();
+  const basicSection = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
   await waitFor(() => expect(vi.mocked(resumeApi.blocks)).toHaveBeenCalled());
-  expect(screen.queryByText(/原文对照/)).not.toBeInTheDocument();
+  expect(within(basicSection).getByRole("textbox", { name: "呈现内容" })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -468,7 +469,7 @@ it('confirms highlights against their PDF evidence and asks again after a manual
   expect(show).not.toBeChecked();
   fireEvent.click(show);
   expect(row.getByLabelText('预览')).toHaveTextContent('25%');
-  fireEvent.change(entry.getByLabelText('内容'), { target: { value: '粉丝增长30%' } });
+  fireEvent.change(entry.getByLabelText('呈现内容'), { target: { value: '粉丝增长30%' } });
   expect(row.getByText(/与条目中的数值冲突/)).toBeVisible();
   expect(row.getByLabelText('预览')).not.toHaveTextContent('25%');
   fireEvent.change(row.getByLabelText('数值'), { target: { value: '30' } });
@@ -497,7 +498,7 @@ it('can disable the legacy highlight fallback without hiding the awards module',
   fireEvent.click(entry.getByText('作品集成果'));
   fireEvent.click(entry.getByRole('button', { name: '手动管理成果' }));
   expect(screen.getByRole('checkbox', { name: '显示荣誉奖项' })).toBeChecked();
-  expect(entry.getByLabelText('内容')).toHaveValue('共获奖项20项');
+  expect(entry.getByLabelText('呈现内容')).toHaveValue('共获奖项20项');
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
   const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1].sections.find(section => section.kind === 'awards')!;
@@ -769,18 +770,22 @@ it('shows an unchanged save result without version history', async () => {
   expect(resumeApi.versions).not.toHaveBeenCalled();
 });
 
-it("jumps the PDF panel to an entry's source page from its excerpt header", async () => {
+it("keeps the PDF panel on the whole document without per-entry jumping", async () => {
   const draft = draftWithProjects(1, false, ["block-1"]);
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [{ blockId: "block-1", page: 3, readingOrder: 1, text: "Urban Commute Service" }] });
+  // 来源块返回后条目里也不会出现跳页入口，所以确定它已进入页面再断言
+  let resolveBlocks!: () => void;
+  vi.mocked(resumeApi.blocks).mockReturnValue(new Promise((resolve) => {
+    resolveBlocks = () => resolve({ blocks: [{ blockId: "block-1", page: 3, readingOrder: 1, text: "Urban Commute Service" }] });
+  }) as never);
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   const article = within(screen.getByRole("heading", { name: "项目经历" }).closest("section")!).getByRole("article");
-  // editor.html .src-quote .from：标题带首页页码
-  fireEvent.click(within(article).getByRole("button", { name: "原文对照 · PDF 第 3 页" }));
-  expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source#page=3");
-  expect(article).toHaveAttribute("data-active", "true");
-  expect(within(article).queryByText("第 3 页")).not.toBeInTheDocument();
+  await act(async () => { resolveBlocks(); });
+  expect(within(article).queryByRole("button", { name: /原文对照/ })).toBeNull();
+  expect(within(article).queryByText("Urban Commute Service")).toBeNull();
+  expect(article).not.toHaveAttribute("data-active");
+  expect(screen.getByTitle("原 PDF 预览")).toHaveAttribute("src", "/api/resumes/resume-1/source");
   view.unmount();
 });
 
@@ -839,18 +844,28 @@ it("counts every extracted item in the module badge and drops entry review badge
   view.unmount();
 });
 
-// editor.html .entry：「删除条目」是红字下划线链接，放在原文对照下方，不挤在条目头
-it("underlines the delete action below the source excerpt", async () => {
+// editor.html .entry：「删除条目」是红字下划线链接，紧跟条目头，不挤在条目头里
+it("underlines the delete action right below the entry head", async () => {
   const draft = draftWithProjects(1, false, ["block-1"]);
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
-  vi.mocked(resumeApi.blocks).mockResolvedValue({ blocks: [{ blockId: "block-1", page: 1, readingOrder: 1, text: "Urban Commute Service" }] });
+  // 来源块返回后条目里也不再插入原文对照块，所以确定它已进入页面再断言
+  let resolveBlocks!: () => void;
+  vi.mocked(resumeApi.blocks).mockReturnValue(new Promise((resolve) => {
+    resolveBlocks = () => resolve({ blocks: [{ blockId: "block-1", page: 1, readingOrder: 1, text: "Urban Commute Service" }] });
+  }) as never);
   const view = render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   const entry = screen.getByRole("article", { name: "项目经历条目 1" });
+  await act(async () => { resolveBlocks(); });
   const remove = within(entry).getByRole("button", { name: "删除条目" });
   expect(remove).toHaveClass("proof-danger-link");
-  const source = within(entry).getByRole("button", { name: "原文对照 · PDF 第 1 页" }).closest<HTMLElement>(".proof-entry-source")!;
-  expect(source.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // 删除紧跟条目头、排在「标题」输入之前；条目头之后不再有原文对照块
+  const head = within(entry).getByText("条目 1").closest<HTMLElement>(".proof-entry-top")!;
+  const title = within(entry).getByLabelText("标题");
+  const following = Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(head.compareDocumentPosition(remove) & following).toBeTruthy();
+  expect(remove.compareDocumentPosition(title) & following).toBeTruthy();
+  expect(entry.querySelector(":scope > .proof-entry-source")).toBeNull();
   // 删除不挤在条目头，头部只留序号与方块图标
   expect(within(entry.firstElementChild as HTMLElement).queryByRole("button", { name: "删除条目" })).not.toBeInTheDocument();
   view.unmount();
@@ -975,7 +990,7 @@ it("wraps the content of an untouched agent entry in the AI suggestion card", as
   expect(within(entry).getByText("AI 建议")).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
-  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
   expect(within(entry).queryByText(/内容已确认|已改用原文/)).toBeNull();
   expect(within(entry).queryByRole("button", { name: "撤销" })).toBeNull();
 });
@@ -986,7 +1001,7 @@ it("keeps the content and marks it confirmed when the suggestion is accepted", a
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
   expect(within(entry).getByRole("button", { name: "改用原文" })).toBeInTheDocument();
-  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
   expect(savedProject()).toMatchObject({ details: "描述", sourceText: SOURCE, editedFields: ["details"] });
@@ -995,7 +1010,7 @@ it("keeps the content and marks it confirmed when the suggestion is accepted", a
 it("fills the content with the source text when the author keeps the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue(SOURCE);
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(SOURCE);
   expect(within(entry).getByText("✓ 已改用原文，作品集将直接展示这段内容")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "改用原文" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -1005,7 +1020,7 @@ it("fills the content with the source text when the author keeps the source", as
 
 it("shows the card as confirmed once the content is edited by hand", async () => {
   const entry = await openFirstProject(draftWithSource());
-  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "手改后的要点" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "手改后的要点" } });
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "保留原文" })).toBeNull();
 });
@@ -1024,7 +1039,7 @@ it("hides the card on entries the author added", async () => {
   const entry = await openFirstProject(draftWithSource({ origin: "user" }));
   expect(within(entry).queryByText("AI 建议")).toBeNull();
   expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
-  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
 });
 
 it("disables keeping the source while an unchecked field value is in it, until the field is checked", async () => {
@@ -1043,14 +1058,14 @@ it("warns about lengthy source text without disabling the choice", async () => {
   expect(within(entry).getByText("原文较长，部分风格会折叠或撑高卡片。")).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "保留原文" })).toBeEnabled();
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue(lengthy);
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(lengthy);
 });
 
 it("restores the AI summary and drops the mark when keeping the source is undone", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
   expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
@@ -1060,11 +1075,11 @@ it("restores the AI summary and drops the mark when keeping the source is undone
 it("returns to a confirmed entry after undoing a later switch to the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "接受建议" }));
-  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "确认时改过的要点" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "确认时改过的要点" } });
   fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue(SOURCE);
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(SOURCE);
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue("确认时改过的要点");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("确认时改过的要点");
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
 });
 
@@ -1081,12 +1096,12 @@ it("clears the confirmed mark when acceptance is undone", async () => {
 it("forgets the undo point once the content is edited after switching to the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  fireEvent.change(within(entry).getByLabelText("内容"), { target: { value: "在原文基础上清理过的内容" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "在原文基础上清理过的内容" } });
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   // 最初的撤销点已被这一次改用原文覆盖：撤销恢复的是清理过的内容，不是最初的 AI 整理
   fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("内容")).toHaveValue("在原文基础上清理过的内容");
+  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("在原文基础上清理过的内容");
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
 });
 

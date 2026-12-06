@@ -88,11 +88,11 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   </section>;
 }
 
-// 单条经历条目：模块开启即展示，保留低置信度警示、原文对照、内容编辑、补充、排序与删除
+// 单条经历条目：模块开启即展示，保留低置信度警示、内容编辑、补充、排序与删除；原文只看右栏 PDF，卡片内不再逐条摘录
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop, onLocateSource, active, imageError, onSuggestion, canUndoSuggestion }: {
+  onSplit, onMerge, onDragStart, onDrop, imageError, onSuggestion, canUndoSuggestion }: {
   kind: ResumeModuleKind;
   label: string;
   item: ResumeDraftItemV2;
@@ -101,6 +101,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   visible: boolean;
   canAddFacts: boolean;
   moduleOptions: { kind: ResumeModuleKind; label: string }[];
+  // 来源块只供「作品集成果」核对 PDF 来源；条目卡片自身不再显示原文摘录
   sourceExcerpt?: { blockId: string; page: number; text: string }[];
   onPatchItem: (patch: Partial<ResumeDraftItem>) => void;
   // AI 建议卡的按钮：接受 / 保留（改用）原文 / 撤销，由页面改写条目
@@ -124,8 +125,6 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onMerge?: () => void;
   onDragStart?: () => void;
   onDrop?: () => void;
-  onLocateSource?: (page: number) => void;
-  active?: boolean;
 }) {
   // 低置信度只留一条警示提示用户重点看；条目不再有「待确认 / 已核对」状态，去留由显示开关与编辑决定
   const lowConfidence = item.confidence < 0.7 || item.segmentationConfidence < 0.7;
@@ -140,11 +139,12 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     onPatchItem({ supplements: { ...supplements, ...patch } });
   // AI 建议卡：内容由 Agent 根据详情原文整理，带原文的 Agent 条目把它显性化为「接受 / 保留原文」的选择
   const suggestion = suggestionState(item, kind);
-  const contentField = <label className="proof-field"><span>内容</span>
+  // 标签写「呈现内容」而不是「内容」：与上面的「AI 建议」并列时，直说这里是最终进作品集的文字
+  const contentField = <label className="proof-field"><span>呈现内容</span>
     <textarea rows={Math.min(9, Math.max(4, item.details.split("\n").length + 1))} value={item.details}
       onChange={(event) => onPatchItem({ details: event.target.value })} /></label>;
   return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`}
-    data-item-id={item.itemId} data-active={active || undefined}
+    data-item-id={item.itemId}
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-entry-top proof-entry-top--tools">
       {/* editor.html .entry-top：拖柄 · 「条目 N」序号靠左，拆分 / 合并与方块图标靠右 */}
@@ -166,17 +166,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     </div>
     {lowConfidence && <p className="proof-entry-warn">⚠ AI 识别置信度较低，请确认内容与分类
       （分类 {Math.round(item.confidence * 100)}% · 拆条 {Math.round(item.segmentationConfidence * 100)}%）</p>}
-    {!!sourceExcerpt?.length && <div className="proof-entry-source">
-      {/* 可跳页时标题变成按钮：点击让右栏 PDF 跳到首个摘录块所在页，并用左侧橙线标出当前条目 */}
-      {onLocateSource
-        ? <button type="button" className="proof-entry-source-head" onClick={() => onLocateSource(sourceExcerpt[0].page)}>原文对照 · PDF 第 {sourceExcerpt[0].page} 页</button>
-        : <p className="proof-entry-source-head">原文对照 · PDF 第 {sourceExcerpt[0].page} 页</p>}
-      {sourceExcerpt.map((block, blockIndex) => <p key={block.blockId} className="proof-entry-source-text">
-        {/* 首页页码已写进标题；后续摘录换页时才再标一次，避免逐行重复 */}
-        {blockIndex > 0 && sourceExcerpt[blockIndex - 1].page !== block.page &&
-          <span className="proof-entry-source-page">第 {block.page} 页</span>}{block.text}</p>)}
-    </div>}
-    {/* editor.html：删除是原文对照下方的红字下划线链接 */}
+    {/* editor.html：删除是紧跟条目头的红字下划线链接 */}
     <div className="proof-entry-actions">
       <ProofButton variant="quiet" className="proof-danger-link" onClick={onRequestRemove}>删除条目</ProofButton>
     </div>

@@ -60,9 +60,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [savedAt, setSavedAt] = useState("");
   const [saveStatus,setSaveStatus]=useState<'saved'|'dirty'|'saving'|'offline'|'conflict'|'invalid'>('saved');
   const [saveFeedback, setSaveFeedback] = useState('');
-  // 原文面板跳页：记录当前定位的条目用于高亮
-  const [sourcePage, setSourcePage] = useState<number | null>(null);
-  const [activeSourceItem, setActiveSourceItem] = useState<string | null>(null);
   // 右栏原文面板宽度：拖分割条或按方向键调整并记在本机；null 表示沿用样式表默认宽度
   const [sourceWidth, changeSourceWidth] = useSourcePanelWidth();
   // 条目图片上传的类型 / 体积校验错误按 itemId 就近显示；服务端错误仍走页面顶部 error
@@ -164,12 +161,12 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         .catch(()=>{}).finally(()=>{if(active)setLocalReady(true);});
       else setLocalReady(true);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "草稿读取失败。"); });
-    // 原文对照是辅助信息：拉取失败时静默降级为不显示，不阻塞编辑
+    // PDF 来源块只供「作品集成果」核对来源：拉取失败时静默降级为不显示，不阻塞编辑
     void resumeApi.blocks(resumeId).then((result) => {
       if (!active) return;
       setBlocksById(Object.fromEntries(result.blocks.map(({ blockId, page, text }) =>
         [blockId, { blockId, page, text }])));
-    }).catch(() => { /* 原文对照不可用即隐藏 */ });
+    }).catch(() => { /* 来源不可用即不显示 PDF 来源 */ });
     return () => { active = false; };
   }, [resumeId, reloadKey]);
 
@@ -613,16 +610,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 ? () => {setMergeChoice('combine');setDialog({kind:'mergeItem',sectionKind:section.kind,itemId:item.itemId,
                     nextId:[...section.items].sort((a,b)=>a.order-b.order)[index+1].itemId});} : undefined}
               onRequestRemove={() => setDialog({ kind: "removeItem", sectionKind: section.kind, itemId: item.itemId })}
-              onMoveTo={(to) => moveItem(section.kind, item.itemId, to)}
-              onLocateSource={(page) => { setSourcePage(page); setActiveSourceItem(item.itemId); }}
-              active={activeSourceItem === item.itemId} />)}
+              onMoveTo={(to) => moveItem(section.kind, item.itemId, to)} />)}
           </ModuleCard>)}
         </div>
-        {/* ⑦ 原文面板：只放原 PDF 预览（作品图库已下线），窄屏沉到编辑区下方 */}
+        {/* ⑦ 原文面板：只放原 PDF 预览（作品图库已下线，条目也不再触发跳页），窄屏沉到编辑区下方 */}
         <aside className="proof-pdf-panel" id="resume-source-panel" aria-label="原 PDF 预览">
           {/* 分割条挂在面板左外侧，随面板一起粘在视口内 */}
           <SourceColumnResizer value={sourceWidth} onChange={changeSourceWidth} controls="resume-source-panel" />
-          <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId) + (sourcePage ? `#page=${sourcePage}` : "")} />
+          <iframe title="原 PDF 预览" src={resumeApi.sourceUrl(resumeId)} />
         </aside>
       </div>}
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
