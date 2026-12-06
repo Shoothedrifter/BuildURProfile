@@ -5,35 +5,30 @@ import { brainRevealProgress, recordNearestToLine } from '../lib/pixelMotion';
 import { usePixelMotionPreference } from '../lib/usePixelMotion';
 import './PixelWorkExperience.css';
 
-// Original frontal hemispheres: a broad, scalloped outline and branching sulci,
-// with different folds on each side rather than repeated diagonal ribbons.
-const sulci = {
-  left: [
-    'M11 4H15V6H12V8H9V6H6',
-    'M4 9H6V11H4V14H7V12H9',
-    'M17 9H14V11H11V14H14V13H16V11',
-    'M3 18H6V20H9V18H11V16H8',
-    'M16 17V20H13V22H10V24H13',
-    'M13 22H16V24',
-  ],
-  right: [
-    'M10 4V6H7V8H5',
-    'M7 8H10V10H13V7H16',
-    'M3 12H6V15H9V13H11',
-    'M17 12V15H14V17H11V19H8V17H5',
-    'M4 21H7V23H10V25H13',
-    'M16 20H14V23H12',
-  ],
-};
+// Keep the broader second-version silhouette, with the original pixel texture clipped inside it.
+const cortex = [
+  '000001111100','000112222210','001223332221','012233422221',
+  '012334422421','122344222421','123342234221','123422344221',
+  '122422342221','124222342421','124233422421','122334222421',
+  '123342224221','123422344221','122422342221','012222342221',
+  '012233422221','001233222221','001223342210','000122342210',
+  '000012222100','000001111000'
+];
+const brainSurface = 'M10 1H16V2H17V4H18V7H19V22H18V24H16V26H12V27H8V26H5V24H3V22H2V19H1V10H2V7H4V5H6V3H9V2H10Z';
 
-function BrainLobe({ side }: { side: 'left' | 'right' }) {
+function BrainLobe() {
+  const textureClip = useId();
   return <svg viewBox="0 0 20 28" fill="none" shapeRendering="crispEdges" aria-hidden="true">
+    <defs><clipPath id={textureClip}><path d={brainSurface} /></clipPath></defs>
     <path className="pixel-brain-outline" d="M10 0H16V1H18V3H19V6H20V22H19V25H17V27H13V28H8V27H5V25H3V23H2V20H1V17H0V10H1V7H3V5H5V3H8V1H10Z" />
-    <path className="pixel-brain-surface" d="M10 1H16V2H17V4H18V7H19V22H18V24H16V26H12V27H8V26H5V24H3V22H2V19H1V10H2V7H4V5H6V3H9V2H10Z" />
+    <path className="pixel-brain-surface" d={brainSurface} />
     <path className="pixel-brain-volume" d="M18 7H19V22H18V24H16V26H12V27H8V26H13V24H16V21H17V17H18Z" />
-    <path className="pixel-brain-highlight" d="M10 2H14V3H10ZM6 4H9V5H6ZM3 8H4V10H2V13H1V10H2V8ZM2 17H3V20H2ZM5 23H7V25H5Z" />
-    <g className="pixel-brain-folds" strokeWidth="1.25" strokeLinecap="square" strokeLinejoin="miter">
-      {sulci[side].map(path=><path key={path} d={path} />)}
+    <g clipPath={`url(#${textureClip})`}>
+      <g transform="scale(1.6666667 1.2727273)">
+        {cortex.flatMap((row,y)=>Array.from(row).flatMap((color,x)=>color==='3' || color==='4' ? [
+          <rect key={`${x}:${y}`} x={x} y={y} width="1" height="1" className={`pixel-cortex-${color}`} />
+        ] : []))}
+      </g>
     </g>
   </svg>;
 }
@@ -113,8 +108,8 @@ export function PixelWorkExperience({ items, title, renderEntry }: {
       <span className="pixel-brain-eyebrow pixel-label">FROM THOUGHT TO PRACTICE</span>
       <span className="pixel-brain-corner pixel-label" aria-hidden="true">[ {String(items.length).padStart(2,'0')} ]</span>
       <div className="pixel-brain-art" aria-hidden="true">
-        <div className="pixel-brain-lobe pixel-brain-lobe--left"><BrainLobe side="left" /></div>
-        <div className="pixel-brain-lobe pixel-brain-lobe--right"><BrainLobe side="right" /></div>
+        <div className="pixel-brain-lobe pixel-brain-lobe--left"><BrainLobe /></div>
+        <div className="pixel-brain-lobe pixel-brain-lobe--right"><BrainLobe /></div>
       </div>
       <div className="pixel-brain-copy">
         <span className="pixel-brain-signal" aria-hidden="true">✦</span>
