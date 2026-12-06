@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import fixture from "../../../../../../packages/contracts/fixtures/resume-draft.v1.json";
 import { normalizeResumeDraft, projectConfirmedResumeV3 } from "../../../../../../packages/contracts/src/resume-draft";
@@ -42,11 +43,12 @@ function draftWithSource(patch: Record<string, unknown> = {}) {
 }
 const SOURCE = "PDF 原文第一行\nPDF 原文第二行";
 
-// 读取给定草稿并展开项目经历，返回第一条条目
-async function openFirstProject(draft: unknown) {
+// 读取给定草稿并展开项目经历，返回第一条条目。默认按 StrictMode 渲染：npm run dev 就是这个模式，渲染与 updater 会被重复调用
+async function openFirstProject(draft: unknown, { strict = true }: { strict?: boolean } = {}) {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, saved) => ({ draft: saved, revision: 1, expiresAt: "" }));
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  const page = <ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />;
+  render(strict ? <StrictMode>{page}</StrictMode> : page);
   fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   return screen.getByRole("article", { name: "项目经历条目 1" });
 }

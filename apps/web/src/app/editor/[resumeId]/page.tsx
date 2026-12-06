@@ -237,29 +237,32 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
 
   // AI 建议卡的撤销点：改用原文前的内容与当时的标记，只存内存，刷新即失
   const suggestionUndo = useRef(new Map<string, { details: string; hadMark: boolean }>());
-  // AI 建议卡的操作。editedFields 只能把键并进去（patchItem），去标记与整体改写都走 updateItem
-  const chooseSuggestion = (kind: ResumeModuleKind, itemId: string, action: SuggestionAction) =>
-    updateItem(kind, itemId, (current) => {
-      const fields = current.editedFields ?? [];
-      const mark = [...new Set([...fields, "details"])];
-      const unmark = fields.filter((field) => field !== "details");
-      switch (action) {
-        // 接受：内容不动，只记上「内容已确认」
-        case "accept": return { ...current, editedFields: mark };
-        // 保留原文：记下撤销点，内容整体换成详情原文，原文本身不动
-        case "useSource":
-          suggestionUndo.current.set(itemId, { details: current.details, hadMark: fields.includes("details") });
-          return { ...current, details: current.sourceText ?? "", editedFields: mark };
-        case "undoAccept": return { ...current, editedFields: unmark };
-        // 撤销改用原文：内容与标记都回到撤销点；没有撤销点（刷新后）什么都不做
-        case "undoUseSource": {
-          const point = suggestionUndo.current.get(itemId);
-          if (!point) return current;
-          suggestionUndo.current.delete(itemId);
-          return { ...current, details: point.details, editedFields: point.hadMark ? fields : unmark };
-        }
+  // AI 建议卡的操作。撤销点的读写留在 updater 之外：setState 的 updater 必须是纯函数，
+  // StrictMode 与并发渲染会重复调用它，在里头删撤销点会让后一次调用空手而归、撤销丢失
+  const chooseSuggestion = (kind: ResumeModuleKind, itemId: string, action: SuggestionAction) => {
+    const current = draftRef.current?.sections.find((section) => section.kind === kind)?.items.find((item) => item.itemId === itemId);
+    if (!current) return;
+    const mark = (fields: string[]) => [...new Set([...fields, "details"])];
+    const unmark = (fields: string[]) => fields.filter((field) => field !== "details");
+    switch (action) {
+      // 接受：内容不动，只记上「内容已确认」
+      case "accept": updateItem(kind, itemId, (item) => ({ ...item, editedFields: mark(item.editedFields ?? []) })); break;
+      // 保留原文：记下撤销点，内容整体换成详情原文，原文本身不动
+      case "useSource":
+        suggestionUndo.current.set(itemId, { details: current.details, hadMark: (current.editedFields ?? []).includes("details") });
+        updateItem(kind, itemId, (item) => ({ ...item, details: item.sourceText ?? "", editedFields: mark(item.editedFields ?? []) }));
+        break;
+      case "undoAccept": updateItem(kind, itemId, (item) => ({ ...item, editedFields: unmark(item.editedFields ?? []) })); break;
+      // 撤销改用原文：内容与标记都回到撤销点；没有撤销点（刷新后）什么都不做
+      case "undoUseSource": {
+        const point = suggestionUndo.current.get(itemId);
+        if (!point) break;
+        suggestionUndo.current.delete(itemId);
+        updateItem(kind, itemId, (item) => ({ ...item, details: point.details,
+          editedFields: point.hadMark ? item.editedFields ?? [] : unmark(item.editedFields ?? []) }));
       }
-    });
+    }
+  };
 
   const applyFact = (kind: ResumeModuleKind, itemId: string, fact: DraftFact): string | undefined => {
     const section = draftRef.current?.sections.find(section => section.kind === kind);
