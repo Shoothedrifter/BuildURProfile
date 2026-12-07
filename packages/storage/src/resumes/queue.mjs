@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { transaction } from '../database.mjs';
 import { resumeError } from './files.mjs';
 import { validateResumeSource } from '../../../contracts/src/resume-source.ts';
-import { normalizeResumeDraft, validateResumeDraft, validateResumeDraftV2 } from '../../../contracts/src/resume-draft.ts';
+import { normalizeResumeDraft, selectSiteIdentityFacts, validateResumeDraft, validateResumeDraftV2 } from '../../../contracts/src/resume-draft.ts';
 import { highlightIsValid, supportsHighlights as eligibleHighlightModule } from '../../../contracts/src/presentation-highlights.mjs';
 import { draftImageIds, historyImageIds, listVersions, readVersion, reclaimImages, restoreVersion, snapshotPrevious } from './versions.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource, recordDeletedItems } from './candidates.mjs';
@@ -445,6 +445,8 @@ export function createResumeParseQueue({
               || highlight.origin !== 'source' || !highlightIsValid(s.kind, highlight, true))))))) {
           throw resumeError(400, 'INVALID_DRAFT');
         }
+        // Agent 提交的事实一律未勾选：网站身份字段在入库时默认勾选，作者可在编辑页逐项取消
+        const storedDraft = JSON.stringify(selectSiteIdentityFacts(normalizeResumeDraft(cleanDraft)));
         if(task.candidate_id){
           const candidate=await db.prepare('SELECT * FROM resume_reparse_candidates WHERE task_id=? AND resume_id=?').get(id,task.resume_id);
           const current=await owned(task.owner_session_id,task.resume_id);
@@ -453,14 +455,14 @@ export function createResumeParseQueue({
             return {ok:true};
           }
           await db.prepare('UPDATE resume_reparse_candidates SET source_json=?,draft_json=?,updated_at=? WHERE task_id=?')
-            .run(JSON.stringify(cleanSource),JSON.stringify(normalizeResumeDraft(cleanDraft)),now(),id);
+            .run(JSON.stringify(cleanSource),storedDraft,now(),id);
           await db.prepare("UPDATE resume_parse_tasks SET status='SUCCEEDED',stage='complete_draft',progress=100,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(now(),id);
           return {ok:true};
         }
         await db.prepare('DELETE FROM resume_blocks WHERE resume_id=?').run(task.resume_id);
         const insert = db.prepare('INSERT INTO resume_blocks(resume_id,block_id,block_json) VALUES(?,?,?)');
         for (const block of cleanSource.blocks) await insert.run(task.resume_id, block.blockId, JSON.stringify(block));
-        await db.prepare("UPDATE resumes SET draft_json=?,revision=1,status='SUCCEEDED',updated_at=? WHERE id=?").run(JSON.stringify(normalizeResumeDraft(cleanDraft)), now(), task.resume_id);
+        await db.prepare("UPDATE resumes SET draft_json=?,revision=1,status='SUCCEEDED',updated_at=? WHERE id=?").run(storedDraft, now(), task.resume_id);
         await db.prepare("UPDATE resume_parse_tasks SET status='SUCCEEDED',stage='complete_draft',progress=100,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(now(), id);
         return {
           ok: true

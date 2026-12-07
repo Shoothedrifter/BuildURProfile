@@ -33,6 +33,15 @@ export function normalizeResumeDraft(raw: unknown): ResumeDraftV2 {
     ...section, items: section.items.map(item => ({ ...item, editedFields: [] }))
   })) };
 }
+// 网站身份字段：解析草稿入库时默认勾选，作者可在编辑页逐项取消
+export const SITE_IDENTITY_FACT_KEYS: ReadonlySet<string> = new Set(['name', 'email', 'phone']);
+/** 解析草稿入库时给网站身份字段套上默认勾选：只动基本信息里有值且尚未勾选的姓名 / 邮箱 / 电话，不写 editedFields。 */
+export function selectSiteIdentityFacts(draft: ResumeDraftV2): ResumeDraftV2 {
+  return { ...draft, sections: draft.sections.map(section => section.kind !== 'basicInfo' ? section : {
+    ...section, items: section.items.map(item => ({ ...item, facts: item.facts.map(fact =>
+      fact.included || !fact.value.trim() || !SITE_IDENTITY_FACT_KEYS.has(fact.key) ? fact : { ...fact, included: true }) }))
+  }) };
+}
 export function validateResumeDraftV2(raw: unknown, rawSource: unknown): ResumeDraftV2 {
   validateSchema(raw, schemaV2);
   const draft = raw as ResumeDraftV2;
@@ -119,10 +128,11 @@ export function projectConfirmedResume(raw: ResumeDraftV1 | ResumeDraftV2): Resu
 export function projectConfirmedResumeV3(raw: ResumeDraftV2): ResumeContent {
   const draft = normalizeResumeDraft(raw);
   // Site identity is independent of the optional resume-style basic-info module.
-  // Only explicitly selected name and contact facts may enter the public v3 content.
+  // Only name and contact facts selected in the draft may enter the public v3 content;
+  // a fresh parse selects them by default and the author can clear each one.
   const siteDraft = { ...draft, sections: draft.sections.map(section => section.kind === 'basicInfo'
     ? { ...section, visible: true, items: section.items.map(item => ({ ...item,
-      facts: item.facts.map(fact => ({ ...fact, included: fact.included && ['name','email','phone'].includes(fact.key) })),
+      facts: item.facts.map(fact => ({ ...fact, included: fact.included && SITE_IDENTITY_FACT_KEYS.has(fact.key) })),
       supplements: { text: '', links: [], images: [] } })) }
     : section) };
   const previous = projectConfirmedResume(siteDraft);

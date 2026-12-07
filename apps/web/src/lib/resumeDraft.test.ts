@@ -160,6 +160,33 @@ it('keeps selected site identity and contact when the basic module is hidden', (
   expect(JSON.stringify(content)).not.toContain('年龄');
 });
 
+// 解析草稿入库时套用默认勾选：只动基本信息里有值的姓名 / 邮箱 / 电话，其余字段与作者已有的选择原样保留
+it('selects name, email and phone for the site when a parsed draft is stored', () => {
+  const draft = contracts.normalizeResumeDraft(fixture);
+  for (const section of draft.sections) for (const item of section.items) {
+    item.included = false;
+    for (const fact of item.facts) fact.included = false;
+  }
+  const basic = draft.sections.find(section => section.kind === 'basicInfo')!;
+  basic.items[0].facts.push({ key: 'age', label: '年龄', value: '30', included: false },
+    { key: 'wechat', label: '微信', value: '  ', included: false });
+  // 其他模块里的同名字段不是网站身份
+  const projects = draft.sections.find(section => section.kind === 'projects')!;
+  projects.items.push({ ...basic.items[0], itemId: 'project-owner', order: projects.items.length,
+    facts: [{ key: 'name', label: '负责人', value: '合成用户', included: false }] });
+  const selected = (item: { facts: { key: string; included: boolean }[] }) => item.facts.map(fact => [fact.key, fact.included]);
+  const stored = contracts.selectSiteIdentityFacts(draft);
+  expect(selected(stored.sections.find(section => section.kind === 'basicInfo')!.items[0])).toEqual([
+    ['name', true], ['email', true], ['phone', true], ['age', false], ['wechat', false]]);
+  const owners = stored.sections.find(section => section.kind === 'projects')!.items;
+  expect(selected(owners[owners.length - 1])).toEqual([['name', false]]);
+  // 默认勾选不是作者编辑：不写 editedFields、不改条目去留，也不改写入参；重复套用结果不变
+  expect(stored.sections[0].items[0].editedFields).toEqual([]);
+  expect(stored.sections[0].items[0].included).toBe(false);
+  expect(basic.items[0].facts.every(fact => !fact.included)).toBe(true);
+  expect(contracts.selectSiteIdentityFacts(stored)).toEqual(stored);
+});
+
 it('rejects noncontiguous order, duplicate IDs and forged edit fields in v2', () => {
   const draft = contracts.normalizeResumeDraft(fixture);
   draft.sections[0].order = 99;

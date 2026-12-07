@@ -102,6 +102,22 @@ test('reparse candidate keeps current draft live and applies only after revision
  assert.equal((await(await s.request(s.resumeId+'/versions')).json()).versions.length,2);
 });
 
+test('reparse candidates select the identity facts too, so an overwrite keeps the default',async t=>{
+ const s=await readyResume(t),before=await(await s.request(s.resumeId)).json();
+ const created=await(await s.request(s.resumeId+'/reparse-candidates','POST',JSON.stringify({expectedRevision:1,mode:'overwrite',idempotencyKey:'candidate-identity'}),{'content-type':'application/json'})).json();
+ const task=await s.repo.queue.lease('candidate-worker');
+ const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
+ const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(before.draft.fileId);
+ Object.assign(source,{fileId:before.draft.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
+ const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
+ Object.assign(draft,{fileId:before.draft.fileId,resumeId:s.resumeId,revision:1});
+ for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=false;}
+ await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ const applied=await s.request(s.resumeId+'/reparse-candidates/'+created.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}),{'content-type':'application/json'});
+ assert.equal(applied.status,200);
+ assert.deepEqual((await applied.json()).draft.sections[0].items[0].facts.map(fact=>[fact.key,fact.included]),[['name',true],['email',true],['phone',true]]);
+});
+
 test('reparse candidate conflicts after concurrent edit and failed task leaves current draft intact',async t=>{
  const s=await readyResume(t),base=(await(await s.request(s.resumeId)).json()).draft;
  const created=await(await s.request(s.resumeId+'/reparse-candidates','POST',JSON.stringify({expectedRevision:1,mode:'fillEmpty',idempotencyKey:'candidate-two'}),{'content-type':'application/json'})).json();
@@ -206,6 +222,20 @@ test('reparse keeps explicit cleared highlights and demotes confirmed values on 
  assert.equal(rows(overwriteDraft(current, candidate))[0].selected, true);
  incoming.sourceBlockIds.push('new-evidence');
  assert.equal(rows(overwriteDraft(current, candidate))[0].selected, false);
+});
+
+test('fill-empty merge selects a newly found contact fact and keeps the existing choices', () => {
+ const current=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
+ current.version='resume-draft-v2';
+ for(const section of current.sections)for(const item of section.items)item.editedFields=[];
+ // 作者当前的选择原样保留：没勾的姓名与邮箱不会被偷偷勾上
+ current.sections[0].items[0].facts=[{key:'name',label:'name',value:'合成用户',included:false},
+   {key:'email',label:'email',value:'synthetic@example.test',included:false}];
+ const candidate=structuredClone(current);
+ candidate.sections[0].items[0].facts=[...structuredClone(current.sections[0].items[0].facts),
+   {key:'phone',label:'phone',value:'新解析出的电话',included:false},{key:'age',label:'年龄',value:'30',included:false}];
+ const merged=mergeEmptyDraft(current,candidate).sections[0].items[0].facts;
+ assert.deepEqual(merged.map(fact=>[fact.key,fact.included]),[['name',false],['email',false],['phone',true],['age',false]]);
 });
 
 test('fill-empty candidate matches stable source, adds reviewed item and never changes edited text',async t=>{
@@ -501,6 +531,44 @@ test('new parse completions preserve private unchecked candidates and reject use
  const saved=(await(await s.request(parsed.resumeId)).json()).draft;
  assert.deepEqual(saved.sections.find(section=>section.kind==='awards').items[0].presentationHighlights,[candidate]);
  assert.equal('presentationHighlights' in saved.sections[0].items[0],false);
+});
+
+test('parse completion selects name, email and phone for the site by default',async t=>{
+ const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
+ const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'identity'}))).json();
+ const task=await s.repo.queue.lease('worker');
+ const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
+ const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
+ Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
+ const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
+ Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
+ // Agent 提交的事实一律未勾选；年龄不是网站身份，必须保持私有
+ for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=false;}
+ draft.sections[0].items[0].facts.push({key:'age',label:'年龄',value:'30',included:false});
+ assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,source,draft)).ok,true);
+ const saved=(await(await s.request(parsed.resumeId)).json()).draft;
+ const identity=draft=>draft.sections[0].items[0].facts.map(fact=>[fact.key,fact.included]);
+ assert.deepEqual(identity(saved),[['name',true],['email',true],['phone',true],['age',false]]);
+ assert.equal(saved.sections[0].items[0].included,false);assert.deepEqual(saved.sections[0].items[0].editedFields,[]);
+ // 默认值只在入库时套一次：作者取消电话后保存，不会被重新勾选
+ saved.sections[0].items[0].facts.find(fact=>fact.key==='phone').included=false;
+ const update=await s.request(parsed.resumeId,'PATCH',JSON.stringify({revision:1,draft:saved}),{'content-type':'application/json'});
+ assert.equal(update.status,200);assert.deepEqual(identity((await update.json()).draft),[['name',true],['email',true],['phone',false],['age',false]]);
+});
+
+test('parse completion still rejects a worker draft that publishes private facts itself',async t=>{
+ const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
+ const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'worker-claim'}))).json();
+ const task=await s.repo.queue.lease('worker');
+ const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
+ const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
+ Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
+ const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
+ Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
+ for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=true;}
+ // 被拒后任务仍留在租约中等 Agent 改稿重提，不会被结算成完成
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,draft),error=>error.status===400);
+ assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'RUNNING');
 });
 
 test('owner can read trimmed source blocks for original-text cross-check after completion',async t=>{

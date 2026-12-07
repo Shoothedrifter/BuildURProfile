@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SITE_IDENTITY_FACT_KEYS } from '../../../contracts/src/resume-draft.ts';
 import { highlightIsPrivate } from '../../../contracts/src/presentation-highlights.mjs';
 
 const overlap=(a,b)=>a.sourceBlockIds.some(id=>b.sourceBlockIds.includes(id));
@@ -32,7 +33,8 @@ export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),all
       for(const fact of entry.facts){
         const existing=original.facts.find(value=>value.key===fact.key);
         if(!existing){
-          original.facts.push({...clone(fact),included:false});changed=true;
+          // 新补进来的有值网站身份字段默认勾选，与解析入库一致；已有字段保持作者的选择
+          original.facts.push({...clone(fact),included:SITE_IDENTITY_FACT_KEYS.has(fact.key)&&Boolean(fact.value.trim())});changed=true;
         }else if(!existing.value.trim()&&!original.editedFields.includes(`fact:${fact.key}`)&&fact.value.trim()){
           existing.value=fact.value;changed=true;
         }
