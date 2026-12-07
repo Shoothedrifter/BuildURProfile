@@ -6,7 +6,21 @@ import { join } from 'node:path';
 import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createResumeRepository } from '../../../packages/storage/src/resumes/repository.mjs';
 import { createRequestHandler, dispatchWebRequest } from '../../web/src/server/http.mjs';
-import { planFromPages } from '../../web/src/server/resume-plan.mjs';
+import { planFromPages, planFromPdf } from '../../web/src/server/resume-plan.mjs';
+import { twoColumnResumePdf } from './test-fixtures/two-column-resume.mjs';
+
+test('two-column PDF keeps identity separate and preserves both compact-date projects', async () => {
+  const plan = await planFromPdf(twoColumnResumePdf());
+  const basic = plan.anchors.find(anchor => anchor.kind === 'basicInfo');
+  assert.ok(basic.text.includes('林青'));
+  assert.ok(basic.text.includes('13924681357'));
+  assert.ok(basic.text.includes('sample@example.test'));
+  const projects = plan.anchors.filter(anchor => anchor.kind === 'projects');
+  assert.equal(projects.length, 2);
+  assert.ok(projects[0].text.includes('测试工具开发'));
+  assert.ok(projects[1].text.includes('示例小程序'));
+  assert.ok(projects.every(anchor => !/sample@|13924681357|林青/.test(anchor.text)));
+});
 
 test('segmented phone and PDF-spaced email both reach the basic information anchor', () => {
   const contact = '139-2468-1357 | sample2042@example. test';

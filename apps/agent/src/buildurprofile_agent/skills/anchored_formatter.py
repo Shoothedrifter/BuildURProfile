@@ -23,9 +23,9 @@ FORMAT_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "it
     "additionalProperties": False}}}, "required": ["items"], "additionalProperties": False}
 
 SECTION_HEADINGS = frozenset({
-    "基本信息", "个人信息", "求职意向", "求职目标", "自我评价", "个人评价",
+    "基本信息", "个人信息", "联系方式", "求职意向", "求职目标", "自我评价", "个人评价",
     "教育背景", "教育经历", "获奖经历", "荣誉奖项", "项目实践", "项目经历",
-    "项目经验", "专业技能", "相关技能", "工作经历", "实习经历",
+    "项目经验", "专业技能", "相关技能", "个人技能", "荣誉&证书", "荣誉证书", "工作经历", "实习经历",
     "实习工作经历", "职业经历", "校园经历", "校园工作", "校园活动",
     "校园实践", "校内经历", "校内实践", "学生工作", "学生工作经历",
     "学生干部经历", "社团经历", "其他内容", "其他经历", "自媒体经历", "创业经历",
@@ -35,6 +35,13 @@ SECTION_HEADINGS = frozenset({
 def _canonical(value: str) -> str:
     return "".join(char.lower() for char in unicodedata.normalize("NFKC", value)
                    if char.isalnum())
+
+
+def _section_heading(value: str) -> bool:
+    text = unicodedata.normalize("NFKC", value).strip()
+    text = re.sub(r"^[•●·\uf000-\uf8ff]\s*", "", text).rstrip(":").strip()
+    text = re.sub(r"^([\u3400-\u9fff\s&]{2,})\s*[A-Za-z][A-Za-z\s&/-]*$", r"\1", text)
+    return re.sub(r"\s", "", text) in SECTION_HEADINGS
 
 
 def _match_score(block: str, anchor: str) -> float:
@@ -89,17 +96,20 @@ def align_anchors(source: ResumeSourceV1 | dict, plan: dict) -> list[dict]:
     scores: list[float] = [0.0] * len(source.blocks)
     for position, block in enumerate(source.blocks):
         block_text = _canonical(block.text)
-        ranked = sorted(((_match_score(block_text, normalized[index]), index)
+        # An extracted contact can also occur inside a broader section anchor.
+        # Prefer the more specific anchor on equal scores instead of whichever
+        # happened to be appended last to the browser plan.
+        ranked = sorted(((_match_score(block_text, normalized[index]), -len(normalized[index]), index)
                          for index in by_page[block.page]), reverse=True)
         if ranked and ranked[0][0] >= .72:
-            scores[position], assignments[position] = ranked[0]
+            scores[position], _, assignments[position] = ranked[0]
 
     # PDF.js and pdfplumber may wrap a line differently. Attach unmatched lines
     # to the nearest matched item on the same page; never create a model-made item.
     for position, block in enumerate(source.blocks):
         if assignments[position] is not None:
             continue
-        heading = _canonical(block.text) in SECTION_HEADINGS
+        heading = _section_heading(block.text)
         candidates = [(abs(position - other), assignments[other])
                       for other, matched in enumerate(source.blocks)
                       if matched.page == block.page and assignments[other] is not None]
@@ -126,7 +136,7 @@ def align_anchors(source: ResumeSourceV1 | dict, plan: dict) -> list[dict]:
         if getattr(block, "sourceType", None) == "ocr" and block.ocrConfidence < .8:
             anchors[index]["needsReview"] = True
             anchors[index]["confidence"] = min(anchors[index]["confidence"], block.ocrConfidence)
-        if scores[position] < .72 and _canonical(block.text) not in SECTION_HEADINGS:
+        if scores[position] < .72 and not _section_heading(block.text):
             anchors[index]["needsReview"] = True
             anchors[index]["confidence"] = min(anchors[index]["confidence"], .7)
     resolved = [anchor for anchor in anchors if anchor["sourceBlockIds"]]

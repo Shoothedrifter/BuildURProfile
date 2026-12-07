@@ -63,6 +63,38 @@ ARM 体系结构及编程、嵌入式 Linux 系统设计
 • 哈尔滨理工大学百度飞桨领航团 社团长`;
 
 describe("resume parser", () => {
+  it.each(["• 项目经历 PROJECT EXPERIENCE", "项目经历 PROJECT EXPERIENCE："])(
+    "recognizes a decorated bilingual heading: %s", heading => {
+      const draft = parseResumePages([`林青\n${heading}\n2026.01-02: 测试工具开发\n完成接口测试。`]);
+      expect(draft.projects.map(item => item.value)).toEqual(["2026.01-02: 测试工具开发\n完成接口测试。"]);
+    });
+
+  it("recognizes bilingual sidebar sections without putting contacts in projects", () => {
+    const draft = parseResumePages([`林青
+个人信息 PERSONAL INFO
+手 机： 13924681357
+联系方式 CONTACT INFO
+邮 箱： sample@example.test
+项目经验 PROJECT EXPERIENCE
+2026.01-02: 测试工具开发
+完成服务监控。
+2024.09-12: 示例小程序
+实现页面与接口。
+荣誉&证书
+校级创新奖
+自我评价 SELF EVALUATION
+重视团队协作。`]);
+    expect(draft.name.value).toBe("林青");
+    expect(draft.email.value).toBe("sample@example.test");
+    expect(draft.basicInfo.some(field => field.fieldKey === "phone")).toBe(true);
+    expect(draft.projects.map(item => item.value)).toEqual([
+      "2026.01-02: 测试工具开发\n完成服务监控。",
+      "2024.09-12: 示例小程序\n实现页面与接口。"
+    ]);
+    expect(draft.awards.map(item => item.value)).toEqual(["校级创新奖"]);
+    expect(draft.selfEvaluation.map(item => item.value)).toEqual(["重视团队协作。"]);
+  });
+
   it.each(["|", "｜", " "])("recognizes PDF-spaced contacts separated by %s", separator => {
     const contact = `139-2468-1357 ${separator} sample2042@example. test`;
     const draft = parseResumePages([`林青\n${contact}\n教育背景\n2020.09 - 2024.06 示例大学`]);

@@ -51,7 +51,8 @@ export async function planFromPdf(pdfBytes) {
     const pages = [];
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
       const page = await document.getPage(pageNumber);
-      pages.push(normalizePdfTextItems((await page.getTextContent()).items));
+      pages.push(normalizePdfTextItems((await page.getTextContent()).items,
+        page.getViewport({ scale: 1 }).width));
       page.cleanup();
     }
     return planFromPages(pages);

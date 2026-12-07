@@ -11,6 +11,50 @@ from test_resume_parse import pdf_at
 from test_resume_parse import pdf_pages
 from types import SimpleNamespace
 import subprocess
+import base64
+import json
+from pathlib import Path
+
+
+@pytest.mark.asyncio
+async def test_two_column_pdf_crosses_web_plan_and_agent_graph_without_losing_identity():
+    root = Path(__file__).resolve().parents[3]
+    result = subprocess.run(['node', '--experimental-transform-types', '--input-type=module', '-e', '''
+import { twoColumnResumePdf } from './apps/launcher/src/test-fixtures/two-column-resume.mjs';
+import { planFromPdf } from './apps/web/src/server/resume-plan.mjs';
+const pdf = twoColumnResumePdf();
+console.log(JSON.stringify({pdf: pdf.toString('base64'), plan: await planFromPdf(pdf)}));
+'''], cwd=root, capture_output=True, text=True, check=True, timeout=20)
+    fixture = json.loads(result.stdout)
+
+    class Client(FakeClient):
+        async def resume_plan(self, task):
+            return fixture['plan']
+
+    class Model:
+        async def generate_json(self, name, schema, prompt):
+            anchors = json.loads(prompt.split('\n', 1)[1])
+            return {'items': [{'anchorId': anchor['anchorId'], 'kind': anchor['kind'],
+                              'title': '合成条目', 'details': '保留原文用于核对。',
+                              'confidence': .95} for anchor in anchors]}
+
+    task = ResumeParseTask('task-columns', 'lease-1', 'resume-parse-v4', 'resume-columns', 'file-1', 1,
+                           '2026-11-09T00:00:00Z', '2026-12-09T00:00:00Z')
+    client = Client(base64.b64decode(fixture['pdf']))
+    run = build_resume_parse_graph(task, client, Model())
+    await run.graph.ainvoke({'task_id': task.id, 'file_id': task.file_id, 'resume_id': task.resume_id,
+                            'workflow_version': task.workflow_version, 'stage': 'queued'})
+    assert client.stages[-1] == 'complete_draft'
+    sections = {section.kind: section for section in run.draft.sections}
+    facts = {fact.key: fact.value for item in sections['basicInfo'].items for fact in item.facts}
+    assert facts['name'] == '林青'
+    assert facts['email'] == 'sample@example.test'
+    assert facts['phone'] == '13924681357'
+    assert len(sections['projects'].items) == 2
+    assert all('sample@' not in item.sourceText for item in sections['projects'].items)
+    covered = [block_id for section in run.draft.sections for item in section.items
+               for block_id in item.sourceBlockIds]
+    assert len(covered) == len(set(covered)) == len(run.source.blocks)
 
 
 class FakeClient:

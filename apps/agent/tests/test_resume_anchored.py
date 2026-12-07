@@ -143,6 +143,33 @@ def test_browser_anchor_without_pdfplumber_evidence_cannot_disappear_silently():
         align_anchors(raw, plan)
 
 
+@pytest.mark.parametrize("contact_first", [True, False])
+def test_shared_contact_evidence_prefers_the_specific_anchor_regardless_of_plan_order(contact_first):
+    raw = source("邮箱：sample@example.test", "完成合成项目开发")
+    contact = {"anchorId": "a0", "kind": "basicInfo", "page": 1,
+               "text": "sample@example.test"}
+    project = {"anchorId": "a1", "kind": "projects", "page": 1,
+               "text": "完成合成项目开发\nsample@example.test"}
+    plan = {"version": "resume-parse-plan-v1",
+            "anchors": [contact, project] if contact_first else [project, contact]}
+    anchors = {anchor["anchorId"]: anchor for anchor in align_anchors(raw, plan)}
+    assert anchors["a0"]["sourceBlockIds"] == ["p1_b0"]
+    assert anchors["a1"]["sourceBlockIds"] == ["p1_b1"]
+
+
+@pytest.mark.parametrize("heading", ["项目经验 PROJECT EXPERIENCE", "• 项目经验 PROJECT EXPERIENCE："])
+def test_bilingual_section_heading_belongs_to_the_following_anchor(heading):
+    raw = source("个人简介样例", heading, "完成合成项目开发")
+    plan = {"version": "resume-parse-plan-v1", "anchors": [
+        {"anchorId": "a0", "kind": "basicInfo", "page": 1, "text": "个人简介样例"},
+        {"anchorId": "a1", "kind": "projects", "page": 1, "text": "完成合成项目开发"},
+    ]}
+    anchors = align_anchors(raw, plan)
+    assert anchors[0]["sourceBlockIds"] == ["p1_b0"]
+    assert anchors[1]["sourceBlockIds"] == ["p1_b1", "p1_b2"]
+    assert not any(anchor["needsReview"] for anchor in anchors)
+
+
 class FakeModel:
     def __init__(self, answer: dict):
         self.answer = answer

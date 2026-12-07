@@ -10,15 +10,16 @@ const dateAtStart = new RegExp(`^${dateRange}`, "iu");
 const dateAtEnd = new RegExp(`${dateRange}$`, "iu");
 const dateAnywhere = new RegExp(dateRange, "iu");
 const dateOnly = new RegExp(`^${dateRange}$`, "iu");
+const compactProjectDate = /^\d{4}[./]\d{1,2}\s*[-–—~至]\s*\d{1,2}\s*[:：]\s*\S/u;
 const skillHeading = /^(?:[•●·\uF000-\uF8FF]\s*)?(编程与数据|模型训练与\s*NLP|智能体开发|模型推理与部署|工程化开发)\s*[:：]/;
 const bulletOnly = /^[•●·\uF000-\uF8FF\s]+$/;
 const bulletStart = /^[•●·\uF000-\uF8FF]\s*/;
 type Section = "basic" | "education" | "awards" | "projects" | "skills" | "work" | "campus" | "jobIntent" | "selfEvaluation" | "other";
 const sectionNames: Record<string, Section> = {
-  基本信息: "basic", 个人信息: "basic",
+  基本信息: "basic", 个人信息: "basic", 联系方式: "basic",
   求职意向: "jobIntent", 求职目标: "jobIntent", 自我评价: "selfEvaluation", 个人评价: "selfEvaluation",
   教育背景: "education", 教育经历: "education",
-  获奖经历: "awards", 荣誉奖项: "awards",
+  获奖经历: "awards", 荣誉奖项: "awards", "荣誉&证书": "awards", 荣誉证书: "awards",
   项目实践: "projects", 项目经历: "projects", 项目经验: "projects",
   专业技能: "skills", 相关技能: "skills", 个人技能: "skills",
   工作经历: "work", 实习经历: "work", 实习工作经历: "work", 职业经历: "work",
@@ -39,8 +40,9 @@ const emailPattern = /[A-Za-z0-9_.+-]+\s*@\s*[A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9
 function labeledFields(lines: string[], page: number, labels: Record<string, string>, included: boolean): DraftField[] {
   return lines.flatMap((line) => {
     const match = /^([^:：]{2,8})\s*[:：]\s*(.+)$/.exec(line);
-    if (!match || !labels[match[1].trim()]) return [];
-    return [{ ...field([line], page), label: match[1].trim(), fieldKey: labels[match[1].trim()], included }];
+    const label = match?.[1].replace(/\s/g, "");
+    if (!label || !labels[label]) return [];
+    return [{ ...field([line], page), label, fieldKey: labels[label], included }];
   });
 }
 
@@ -91,7 +93,10 @@ function splitBlocks(lines: string[], starts: number[], page: number): DraftFiel
 }
 
 function sectionOf(line: string): Section | undefined {
-  const title = line.normalize("NFKC").replace(/\s/g, "").replace(/^[•●·\uF000-\uF8FF]/, "").replace(/[：:]$/, "");
+  const title = line.normalize("NFKC").trim()
+    .replace(/^[•●·\uF000-\uF8FF]\s*/, "").replace(/[：:]$/, "").trim()
+    .replace(/^([\p{Script=Han}\s&]{2,})\s*[A-Za-z][A-Za-z\s&/-]*$/u, "$1")
+    .replace(/\s/g, "");
   return sectionNames[title] ?? (/^[\p{Script=Han}]{2,12}(?:经历|奖项|技能|评价)$/u.test(title) ? "other" : undefined);
 }
 
@@ -182,7 +187,8 @@ function parseNamedSections(pages: string[][], firstHeading: number): Pick<Resum
     } else if (section.kind === "projects") {
       const entries = splitAt(lines, section.page, (line) =>
         // Undated title rows in the supplied Word PDF end with a parenthesized project role.
-        dateAtEnd.test(line) && !dateOnly.test(line) || campusRoleLine.test(line) && !/[：:。；，,]$/.test(line) ||
+        (dateAtStart.test(line) || dateAtEnd.test(line)) && !dateOnly.test(line) || compactProjectDate.test(line) ||
+        campusRoleLine.test(line) && !/[：:。；，,]$/.test(line) ||
         (!bulletStart.test(line) && !/[：:。；，,]$/.test(line) && /[（(][^）)]{2,}[）)]$/.test(line)));
       for (const entry of entries) {
         if (looksLikeCampusEntry(entry)) campusExperience.push(...splitExperience(entry.source.split("\n"), section.page, true));
