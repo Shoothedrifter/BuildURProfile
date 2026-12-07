@@ -25,6 +25,8 @@ import { pixelAvatarUnavailableMessage, usePixelAvatarAvailability } from "./lib
 import { resumeApi } from "./lib/resumeApi";
 
 const workflowSkills = createDefaultSkillRegistry();
+// 用户没选风格时的默认模板：与首页样例的默认模板一致
+const DEFAULT_TEMPLATE_ID: TemplateId = "warm-macaron-v1";
 const agentStatusText = (status: GenerationStatus): string => status === "QUEUED"
   ? "作品已排队，等待 Agent 工作流…"
   : status === "CANCELLING" ? "正在取消任务；已发出的图像请求可能无法撤回。" : "Agent 工作流正在生成作品…";
@@ -70,6 +72,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const role: JobRole = "frontend-creative-developer";
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateId | null>(null);
+  // 用户主动选过的模板优先；已确认简历的新流程还没选风格时回落到默认模板（暖调马卡龙）。
+  // 旧浏览器流程的模板由测评答案决定，不设默认，未选时生成按钮仍保持禁用
+  const activeTemplateId = selectedTemplate ?? (agentDraft ? DEFAULT_TEMPLATE_ID : null);
   const [generated, setGenerated] = useState<DesignConfig | null>(null);
   const [resultResumeId, setResultResumeId] = useState<string | null>(null);
   const [isTouch, setIsTouch] = useState(false);
@@ -485,16 +490,16 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   };
 
   const generate = async () => {
-    if ((!draft && !agentDraft) || !selectedTemplate || (!agentDraft && !isAssessmentComplete(answers))) return;
+    if ((!draft && !agentDraft) || !activeTemplateId || (!agentDraft && !isAssessmentComplete(answers))) return;
     // 暖调马卡龙支持照片直出：上传即入私有资产区直接展示，不受肖像生成门控限制。
-    const macaronDirect = selectedTemplate === "warm-macaron-v1";
-    const cyber = Boolean(agentDraft && selectedTemplate === "cyber-creator-v1");
+    const macaronDirect = activeTemplateId === "warm-macaron-v1";
+    const cyber = Boolean(agentDraft && activeTemplateId === "cyber-creator-v1");
     const portrait = macaronDirect && photoDataUrl ? { dataUrl: photoDataUrl } : undefined;
-    if (photoDataUrl && selectedTemplate === "pixel-world-v1" && pixelAvatarAvailability !== "enabled") {
+    if (photoDataUrl && activeTemplateId === "pixel-world-v1" && pixelAvatarAvailability !== "enabled") {
       setError(pixelAvatarUnavailableMessage(pixelAvatarAvailability));
       return;
     }
-    if (photoDataUrl && selectedTemplate !== "pixel-world-v1" && !macaronDirect && !cyber) {
+    if (photoDataUrl && activeTemplateId !== "pixel-world-v1" && !macaronDirect && !cyber) {
       setError("当前模板暂不支持照片生成，请移除照片后重试。");
       return;
     }
@@ -513,7 +518,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     const content = confirmation.content;
-    const avatarPhoto = cyber || selectedTemplate === "pixel-world-v1" ? photoDataUrl : null;
+    const avatarPhoto = cyber || activeTemplateId === "pixel-world-v1" ? photoDataUrl : null;
     const sourcePhoto = portrait || avatarPhoto ? photoDataRef.current : null;
     const version = ++generationVersion.current;
     void generationApi.cancelSavedGeneration();
@@ -523,7 +528,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     let avatarController: AbortController | null = null;
     try {
       const result = await generationApi.generatePortfolio(agentDraft
-        ? { resumeId: agentDraft.resumeId, revision: agentDraft.revision, role, templateId: selectedTemplate }
+        ? { resumeId: agentDraft.resumeId, revision: agentDraft.revision, role, templateId: activeTemplateId }
         : { role, answers, content },
         portrait,
         (status) => {
@@ -873,7 +878,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     styleResumeId={styleResumeId}
     resultResumeId={resultResumeId}
     role={role}
-    selectedTemplate={selectedTemplate}
+    selectedTemplate={activeTemplateId}
     generated={generated}
     projectId={projectId}
     projectPaid={projectPaid}

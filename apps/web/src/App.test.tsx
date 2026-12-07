@@ -321,8 +321,9 @@ describe("showcase builder", () => {
     try {
       render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
       await screen.findByRole("heading", { name: "挑选风格与头像" });
-      expect(screen.getByText("合成用户 / 个人作品集")).toBeInTheDocument();
+      // 未选风格时样张默认是马卡龙；点赛博后换成赛博样张，已确认简历的姓名照常进入
       fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
+      expect(screen.getByText("合成用户 / 个人作品集")).toBeInTheDocument();
       expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
         .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
       // 风格页没有偏好问卷，也不再出现「展示方向」选择：生成固定按默认方向
@@ -334,6 +335,34 @@ describe("showcase builder", () => {
       expect(vi.mocked(generationApi.generatePortfolio).mock.calls[0][0]).toEqual({
         resumeId: "resume_synthetic", revision: 1,
         role: "frontend-creative-developer", templateId: "cyber-creator-v1"
+      });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // 用户没选风格时的默认模板是暖调马卡龙：样张与生成请求都跟着默认值走，用户仍可点别的模板
+  it("preselects warm macaron for a confirmed resume so it is the default showcase", async () => {
+    window.history.replaceState(null, "", "/style/resume_synthetic");
+    const nextDraft = { ...normalizeResumeDraft(resumeDraftFixture), revision: 1 };
+    vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft: nextDraft,
+      revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    const confirmed = projectConfirmedResumeV3(nextDraft);
+    vi.mocked(generationApi.generatePortfolio).mockResolvedValueOnce({ config: {
+      ...rawConfig, templateId: "warm-macaron-v1", content: confirmed
+    } as DesignConfigV4 });
+    try {
+      render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
+      await screen.findByRole("heading", { name: "挑选风格与头像" });
+      // 不点任何模板：马卡龙卡片已选中，样张就是马卡龙的真实首屏
+      expect(screen.getByRole("button", { name: /暖调马卡龙/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("macaron-template-preview")).toBeInTheDocument();
+      // 不选风格也能直接生成，请求里带的就是默认模板
+      fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+      await screen.findByTestId("warm-macaron-page");
+      expect(vi.mocked(generationApi.generatePortfolio).mock.calls[0][0]).toEqual({
+        resumeId: "resume_synthetic", revision: 1,
+        role: "frontend-creative-developer", templateId: "warm-macaron-v1"
       });
     } finally {
       window.history.replaceState(null, "", "/");
