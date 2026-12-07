@@ -139,8 +139,9 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     onPatchItem({ supplements: { ...supplements, ...patch } });
   // AI 建议卡：内容由 Agent 根据详情原文整理，带原文的 Agent 条目把它显性化为「接受 / 保留原文」的选择
   const suggestion = suggestionState(item, kind);
-  // 标签写「呈现内容」而不是「内容」：与上面的「AI 建议」并列时，直说这里是最终进作品集的文字
-  const contentField = <label className="proof-field"><span>呈现内容</span>
+  // 标签写「呈现内容（可编辑）」而不是「内容」：与上面的「AI 建议」并列时，直说这里是最终进作品集的文字，
+  // 括号提醒用户这段文字可以直接改，不必只依赖 AI 建议
+  const contentField = <label className="proof-field"><span>呈现内容（可编辑）</span>
     <textarea rows={Math.min(9, Math.max(4, item.details.split("\n").length + 1))} value={item.details}
       onChange={(event) => onPatchItem({ details: event.target.value })} /></label>;
   return <article className="proof-confirm-entry" aria-label={`${label}条目 ${index + 1}`}

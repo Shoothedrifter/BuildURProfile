@@ -437,7 +437,7 @@ it("keeps editing usable when the source excerpt request fails", async () => {
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const basicSection = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
   await waitFor(() => expect(vi.mocked(resumeApi.blocks)).toHaveBeenCalled());
-  expect(within(basicSection).getByRole("textbox", { name: "呈现内容" })).toBeInTheDocument();
+  expect(within(basicSection).getByRole("textbox", { name: "呈现内容（可编辑）" })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -471,7 +471,7 @@ it('confirms highlights against their PDF evidence and asks again after a manual
   expect(show).not.toBeChecked();
   fireEvent.click(show);
   expect(row.getByLabelText('预览')).toHaveTextContent('25%');
-  fireEvent.change(entry.getByLabelText('呈现内容'), { target: { value: '粉丝增长30%' } });
+  fireEvent.change(entry.getByLabelText('呈现内容（可编辑）'), { target: { value: '粉丝增长30%' } });
   expect(row.getByText(/与条目中的数值冲突/)).toBeVisible();
   expect(row.getByLabelText('预览')).not.toHaveTextContent('25%');
   fireEvent.change(row.getByLabelText('数值'), { target: { value: '30' } });
@@ -500,7 +500,7 @@ it('can disable the legacy highlight fallback without hiding the awards module',
   fireEvent.click(entry.getByText('作品集成果'));
   fireEvent.click(entry.getByRole('button', { name: '手动管理成果' }));
   expect(screen.getByRole('checkbox', { name: '显示荣誉奖项' })).toBeChecked();
-  expect(entry.getByLabelText('呈现内容')).toHaveValue('共获奖项20项');
+  expect(entry.getByLabelText('呈现内容（可编辑）')).toHaveValue('共获奖项20项');
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
   const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1].sections.find(section => section.kind === 'awards')!;
@@ -992,7 +992,7 @@ it("wraps the content of an untouched agent entry in the AI suggestion card", as
   expect(within(entry).getByText("AI 建议")).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "保留原文" })).toBeInTheDocument();
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("描述");
   expect(within(entry).queryByText(/内容已确认|已改用原文/)).toBeNull();
   expect(within(entry).queryByRole("button", { name: "撤销" })).toBeNull();
 });
@@ -1003,7 +1003,7 @@ it("keeps the content and marks it confirmed when the suggestion is accepted", a
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
   expect(within(entry).getByRole("button", { name: "改用原文" })).toBeInTheDocument();
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("描述");
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
   expect(savedProject()).toMatchObject({ details: "描述", sourceText: SOURCE, editedFields: ["details"] });
@@ -1012,7 +1012,7 @@ it("keeps the content and marks it confirmed when the suggestion is accepted", a
 it("fills the content with the source text when the author keeps the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(SOURCE);
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue(SOURCE);
   expect(within(entry).getByText("✓ 已改用原文，作品集将直接展示这段内容")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "改用原文" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -1022,7 +1022,7 @@ it("fills the content with the source text when the author keeps the source", as
 
 it("shows the card as confirmed once the content is edited by hand", async () => {
   const entry = await openFirstProject(draftWithSource());
-  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "手改后的要点" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容（可编辑）"), { target: { value: "手改后的要点" } });
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   expect(within(entry).queryByRole("button", { name: "保留原文" })).toBeNull();
 });
@@ -1041,7 +1041,7 @@ it("hides the card on entries the author added", async () => {
   const entry = await openFirstProject(draftWithSource({ origin: "user" }));
   expect(within(entry).queryByText("AI 建议")).toBeNull();
   expect(within(entry).queryByRole("button", { name: "接受建议" })).toBeNull();
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("描述");
 });
 
 it("disables keeping the source while an unchecked field value is in it, until the field is checked", async () => {
@@ -1060,14 +1060,14 @@ it("warns about lengthy source text without disabling the choice", async () => {
   expect(within(entry).getByText("原文较长，部分风格会折叠或撑高卡片。")).toBeInTheDocument();
   expect(within(entry).getByRole("button", { name: "保留原文" })).toBeEnabled();
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(lengthy);
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue(lengthy);
 });
 
 it("restores the AI summary and drops the mark when keeping the source is undone", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("描述");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("描述");
   expect(within(entry).getByRole("button", { name: "接受建议" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
@@ -1077,11 +1077,11 @@ it("restores the AI summary and drops the mark when keeping the source is undone
 it("returns to a confirmed entry after undoing a later switch to the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "接受建议" }));
-  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "确认时改过的要点" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容（可编辑）"), { target: { value: "确认时改过的要点" } });
   fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue(SOURCE);
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue(SOURCE);
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("确认时改过的要点");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("确认时改过的要点");
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
 });
 
@@ -1098,12 +1098,12 @@ it("clears the confirmed mark when acceptance is undone", async () => {
 it("forgets the undo point once the content is edited after switching to the source", async () => {
   const entry = await openFirstProject(draftWithSource());
   fireEvent.click(within(entry).getByRole("button", { name: "保留原文" }));
-  fireEvent.change(within(entry).getByLabelText("呈现内容"), { target: { value: "在原文基础上清理过的内容" } });
+  fireEvent.change(within(entry).getByLabelText("呈现内容（可编辑）"), { target: { value: "在原文基础上清理过的内容" } });
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
   // 最初的撤销点已被这一次改用原文覆盖：撤销恢复的是清理过的内容，不是最初的 AI 整理
   fireEvent.click(within(entry).getByRole("button", { name: "改用原文" }));
   fireEvent.click(within(entry).getByRole("button", { name: "撤销" }));
-  expect(within(entry).getByLabelText("呈现内容")).toHaveValue("在原文基础上清理过的内容");
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue("在原文基础上清理过的内容");
   expect(within(entry).getByText("✓ 内容已确认")).toBeInTheDocument();
 });
 
