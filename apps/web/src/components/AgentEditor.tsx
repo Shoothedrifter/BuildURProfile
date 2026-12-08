@@ -366,7 +366,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
       <ProofButton variant="quiet" onClick={() => {setAddingFact(false);setFactLabel("");setFactValue("");setFactError("");}}>取消添加</ProofButton>
     </fieldset>}
     {factError && <p className="proof-inline-error" role="alert">{factError}</p>}
-    {(kind === "campusExperience" || kind === "awards" || Boolean(item.presentationHighlights?.length)) && <EntryHighlights kind={kind} item={item}
+    {kind !== "awards" && (kind === "campusExperience" || Boolean(item.presentationHighlights?.length)) && <EntryHighlights kind={kind} item={item}
       visible={visible} sourceExcerpt={sourceExcerpt}
       onChange={(presentationHighlights) => onPatchItem({ presentationHighlights })} />}
     <details className="proof-supplement-disclosure" ref={supplementDetails}>
@@ -427,7 +427,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
       </div>
     </details>
     {imageError && <p className="proof-inline-error" role="alert">{imageError}</p>}
-    {Boolean(item.presentationHighlights?.length) && <p className="proof-microcopy">
+    {kind !== "awards" && Boolean(item.presentationHighlights?.length) && <p className="proof-microcopy">
       移动到其他模块后，请按新模块重新核对成果。
     </p>}
   </article>;

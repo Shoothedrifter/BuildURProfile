@@ -77,13 +77,14 @@ export function EntryHighlights({ kind, item, sourceExcerpt, visible, onChange }
             移除成果
           </ProofButton>;
           if (!compatible) {
-            const target = highlight.type === "campus-metric" ? "校园经历" : "荣誉奖项";
             return <fieldset key={highlight.id} className="proof-highlight-row">
               <legend>成果 {index + 1} · 待核对</legend>
               <p>{`${highlight.label || "未命名成果"} ${highlight.value}${highlight.unit}`}</p>
               {evidence}
               <div className="proof-highlights-actions">
-                <p className="proof-microcopy">移至{target}后可编辑和勾选。</p>{remove}
+                <p className="proof-microcopy">{highlight.type === "campus-metric"
+                  ? "移至校园经历后可编辑和勾选。"
+                  : "奖项成果请在荣誉奖项条目的正文中填写。"}</p>{remove}
               </div>
             </fieldset>;
           }
