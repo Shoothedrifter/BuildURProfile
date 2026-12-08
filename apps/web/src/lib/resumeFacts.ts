@@ -1,7 +1,7 @@
 import { readSiteIdentityFacts, SITE_IDENTITY_FIELDS } from "../../../../packages/contracts/src/resume-draft";
 import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, SiteIdentityKey } from "../../../../packages/contracts/src/resume-draft";
 
-export function editBasicInfo(section: ResumeDraftSectionV2, field: SiteIdentityKey | "title" | "details",
+export function editBasicInfo(section: ResumeDraftSectionV2, field: SiteIdentityKey,
   value: string, newItemId: string): ResumeDraftSectionV2 {
   const first = [...section.items].sort((a, b) => a.order - b.order)[0];
   const primary: ResumeDraftItemV2 = first ?? {
@@ -9,10 +9,6 @@ export function editBasicInfo(section: ResumeDraftSectionV2, field: SiteIdentity
     confidence: 1, segmentationConfidence: 1, needsReview: false, included: false, origin: "user", editedFields: []
   };
   const items = first ? section.items : [primary];
-  if (field === "title" || field === "details") {
-    return { ...section, items: items.map(item => item.itemId === primary.itemId
-      ? { ...item, [field]: value, editedFields: [...new Set([...(item.editedFields ?? []), field])] } : item) };
-  }
   const target = readSiteIdentityFacts(section).get(field)?.itemId ?? primary.itemId;
   const nextFact = { key: field, label: SITE_IDENTITY_FIELDS[field], value, included: Boolean(value.trim()) };
   return { ...section, items: items.map(item => {

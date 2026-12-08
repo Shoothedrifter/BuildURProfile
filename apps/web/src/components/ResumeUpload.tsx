@@ -359,20 +359,6 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
             {/* upload.html .icon-btn：26px 方形图标按钮，名字由 aria-label 提供 */}
             <button type="button" className="proof-icon-button" disabled={busy} aria-label="移除文件" onClick={remove}>✕</button>
           </div>}
-          {/* 数据与保留说明跟在拖拽框 / chip 之后（upload.html .privacy）：保留期限写在右侧规则卡，其余细节内联折叠；
-              解析中已上传，不再显示 */}
-          {!parsing && <div className="proof-privacy">
-            <details>
-              <summary>查看数据与保留说明</summary>
-              <ul>
-                <li>原件与草稿保留 30 天，可随时提前删除</li>
-                <li>作品集会附上原简历 PDF，访客可直接下载；作品附件独立于私有原件的 30 天期限</li>
-                <li>供应商只接收逐条格式化的必要文字</li>
-                <li>照片只在主动提交后交给图像供应商</li>
-                <li>到期自动删除</li>
-              </ul>
-            </details>
-          </div>}
           {/* 解析进行中与校验失败态都不渲染操作区：前者取消入口在解析卡，后者出口在红框内 */}
           {!parsing && !validationFailed && <div className="proof-actions">
             {/* 选了新文件要等预检通过才能上传（预检本身没跑起来时放行，交给服务端）；刷新恢复的 fileId 没有本地文件，直接可重试 */}
@@ -439,16 +425,21 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
                 <li><span className="proof-rule-key" aria-hidden="true">3</span>显示的模块内全部条目进入作品集，低置信度条目需核对</li>
               </ol>
             </ProofCard>
-            : <ProofCard as="section" className="proof-upload-rules" aria-label="上传规则">
-              <h3>上传规则</h3>
-              <ul>
+            : null}
+          {!parsing && <ProofCard as="section" className="proof-upload-rules" aria-labelledby="proof-upload-notice">
+            <h3 id="proof-upload-notice">{file ? "数据与保留说明" : "上传须知"}</h3>
+            <ul>
+              {!file && <>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>仅 PDF · 单次 1 个文件</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–20 页</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>扫描版 PDF 解析失败后可尝试本机 OCR</li>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>原件与草稿保留 30 天，可随时提前删除</li>
-              </ul>
-            </ProofCard>}
+              </>}
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>私有原件与草稿保留 30 天，到期自动删除，也可随时提前删除。网站附件独立于此 30 天期限。</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>供应商只接收逐条格式化的必要文字；照片只在主动提交后交给图像供应商</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</li>
+            </ul>
+          </ProofCard>}
         </aside>
       </div>
   </section>;

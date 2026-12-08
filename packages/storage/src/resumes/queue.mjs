@@ -462,7 +462,8 @@ export function createResumeParseQueue({
         const sectionRank = section => section.kind === 'basicInfo' ? 0 : section.items.length ? 1 : 2;
         const sections = [...parsedDraft.sections]
           .sort((a, b) => sectionRank(a) - sectionRank(b) || a.order - b.order)
-          .map((section, order) => ({ ...section, order }));
+          .map((section, order) => ({ ...section, order,
+            visible: section.kind === 'basicInfo' ? section.visible : section.items.length > 0 }));
         const storedDraft = JSON.stringify({ ...parsedDraft, sections });
         await db.prepare('DELETE FROM resume_blocks WHERE resume_id=?').run(task.resume_id);
         const insert = db.prepare('INSERT INTO resume_blocks(resume_id,block_id,block_json) VALUES(?,?,?)');

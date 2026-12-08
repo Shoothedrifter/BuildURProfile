@@ -56,6 +56,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [ocrAvailable,setOcrAvailable]=useState(false);
   const [blocksById, setBlocksById] = useState<Record<string, { blockId: string; page: number; text: string }>>({});
   const uploading = useRef(false);
+  const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [busy, setBusy] = useState(false);
@@ -224,7 +225,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     updateSection(kind, (section) => ({ items: section.items.map((item) =>
       item.itemId === itemId ? change(item) : item) }));
 
-  const updateBasicInfo = (field: SiteIdentityKey | "title" | "details", value: string) => {
+  const updateBasicInfo = (field: SiteIdentityKey, value: string) => {
     const newItemId = `manual-${crypto.randomUUID()}`;
     updateSection("basicInfo", section => editBasicInfo(section, field, value, newItemId));
   };
@@ -396,6 +397,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     if (file.size > 5 * 1024 * 1024) { setImageErrors(prev => ({ ...prev, [itemId]: "每张图片不超过 5MB。" })); return; }
     try {
       uploading.current = true;
+      setUploadingItemId(itemId);
       const { imageId } = await resumeApi.uploadImage(resumeId, file, itemId);
       if(!mounted.current) { releaseImage(imageId); return; }
       const target = draftRef.current?.sections.find(section => section.items.some(entry => entry.itemId === itemId));
@@ -408,7 +410,10 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       setImageErrors(prev => { const next = { ...prev }; delete next[itemId]; return next; });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "图片上传失败。");
-    } finally { uploading.current = false; }
+    } finally {
+      uploading.current = false;
+      if (mounted.current) setUploadingItemId(null);
+    }
   };
 
   // 删除简历：确认弹窗后执行，成功即回上传页
@@ -593,7 +598,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
             }}
             onAddItem={() => addItem(section.kind)}>
             {section.kind === "basicInfo" ? <BasicInfoEntry
-              item={[...section.items].sort((a, b) => a.order - b.order)[0]}
               values={Object.fromEntries([...identity].map(([key, entry]) => [key, entry.fact.value]))}
               onEdit={updateBasicInfo} />
               : [...section.items].sort((a,b)=>a.order-b.order).map((item, index) => <EntryCard key={item.itemId} kind={section.kind}
@@ -616,6 +620,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 return fact ? applyFact(section.kind,item.itemId,{...fact,label}) : "字段不存在，请刷新草稿。";
               }}
               onUploadImage={(file) => { void uploadSupplementImage(section.kind, item.itemId, file); }}
+              uploadingItemId={uploadingItemId}
               imageError={imageErrors[item.itemId]}
               invalidLink={invalidLink?.itemId === item.itemId ? invalidLink : undefined}
               onRemoveImage={(imageId) => removeImage(section.kind, item.itemId, imageId)}

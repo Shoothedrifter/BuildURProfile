@@ -71,9 +71,7 @@ it("keeps the retention notice before uploading, then queues Agent parse", async
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
   const view = render(<ResumeUpload />);
-  // 上传前仍能看到保留期限：规则卡一条、披露行的折叠细节一条
-  expect(within(screen.getByRole("region", { name: "上传规则" })).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
-  expect(screen.getByText("查看数据与保留说明")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "上传须知" })).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
   expect(screen.queryByText(/本机 OCR 只在你主动选择后处理无文字页/)).not.toBeInTheDocument();
   expect(screen.getByText("仅 PDF · 单次 1 个文件")).toBeInTheDocument();
   expect(screen.getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeInTheDocument();
@@ -155,33 +153,29 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
   view.unmount();
 });
 
-it("lists five upload rules and folds the data details behind an inline link", async () => {
+it("shows upload requirements and data disclosures together", () => {
   const view = render(<ResumeUpload />);
-  const rules = screen.getByRole("region", { name: "上传规则" });
-  expect(within(rules).getAllByRole("listitem")).toHaveLength(5);
+  const rules = screen.getByRole("region", { name: "上传须知" });
+  expect(within(rules).getAllByRole("listitem")).toHaveLength(8);
   expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
   expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
   expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
   expect(within(rules).getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeVisible();
-  expect(within(rules).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
-  // 披露行只剩内联折叠的细节入口；期限在规则卡，细节默认折叠
-  const privacy = screen.getByText("查看数据与保留说明").closest("details")!;
-  expect(privacy).not.toHaveAttribute("open");
-  expect(within(privacy).queryByText("供应商只接收逐条格式化的必要文字")).not.toBeVisible();
-  fireEvent.click(screen.getByText("查看数据与保留说明"));
-  expect(within(privacy).getByText("原件与草稿保留 30 天，可随时提前删除")).toBeVisible();
-  expect(within(privacy).getByText("供应商只接收逐条格式化的必要文字")).toBeVisible();
-  expect(within(privacy).getByText("照片只在主动提交后交给图像供应商")).toBeVisible();
-  expect(within(privacy).getByText("到期自动删除")).toBeVisible();
+  expect(within(rules).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
+  expect(within(rules).getByText("生成的网站会附上个人简历，可自由下载")).toBeVisible();
+  expect(within(rules).getByText(/到期自动删除，也可随时提前删除。网站附件独立于此 30 天期限/)).toBeVisible();
+  expect(within(rules).getByText("供应商只接收逐条格式化的必要文字")).toBeVisible();
+  expect(within(rules).getByText("照片只在主动提交后交给图像供应商")).toBeVisible();
+  expect(screen.queryByText("查看数据与保留说明")).not.toBeInTheDocument();
   // 框内文案
   expect(screen.getByText("或按 Enter 选择文件")).toBeInTheDocument();
   expect(screen.queryByText("支持键盘 Enter 选择文件")).not.toBeInTheDocument();
-  // 选中文件后右侧换成「解析会做什么」，上传规则卡不再同时出现（三条文案由后续用例覆盖）
+  // 选中文件后右侧换成「解析会做什么」，上传须知卡不再同时出现（三条文案由后续用例覆盖）
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
   expect(screen.getByRole("region", { name: "解析会做什么" })).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "上传规则" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "上传须知" })).not.toBeInTheDocument();
   view.unmount();
 });
 
@@ -663,22 +657,20 @@ it("lets the server validate when the preflight itself cannot run", async () => 
   view.unmount();
 });
 
-// upload.html：披露行（.privacy）跟在拖拽框 / chip 之后，解析中不再出现
-it("places the data notice below the drop zone and hides it once parsing starts", async () => {
+it("keeps the data notice in the sidebar until parsing starts", async () => {
   vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2 });
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "classify_sections", progress: 45 });
   const view = render(<ResumeUpload />);
-  const zone = document.querySelector(".proof-upload-card")!;
-  const notice = screen.getByText("查看数据与保留说明").closest(".proof-privacy")!;
-  expect(zone.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const sidebar = screen.getByRole("complementary");
+  expect(within(sidebar).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
   choosePdf("synthetic.pdf");
   await screen.findByText(/✓ 页数/);
-  const chip = document.querySelector(".proof-file-chip")!;
-  expect(chip.compareDocumentPosition(document.querySelector(".proof-privacy")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const notice = within(sidebar).getByRole("region", { name: "数据与保留说明" });
+  expect(within(notice).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   await screen.findByText(/已上传 synthetic\.pdf/);
-  expect(document.querySelector(".proof-privacy")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "数据与保留说明" })).not.toBeInTheDocument();
   view.unmount();
 });
 
@@ -698,9 +690,9 @@ it("moves the validation-failure actions inside the red drop zone", async () => 
 // upload.html .tip-list：每条规则前带装饰性 ✓，三条「解析会做什么」前带序号
 it("leads each rule with a decorative key", async () => {
   const view = render(<ResumeUpload />);
-  const rules = screen.getByRole("region", { name: "上传规则" });
+  const rules = screen.getByRole("region", { name: "上传须知" });
   const checks = rules.querySelectorAll(".proof-rule-key");
-  expect(checks).toHaveLength(5);
+  expect(checks).toHaveLength(8);
   expect(checks[0]).toHaveAttribute("aria-hidden", "true");
   expect(checks[0]).toHaveTextContent("✓");
   choosePdf("synthetic.pdf");
@@ -741,13 +733,11 @@ it("uses a small solid button and a square icon button in the file chip", async 
   view.unmount();
 });
 
-// 上传前不再写明交给哪家模型供应商：拖拽框下只剩内联折叠的「查看数据与保留说明」
-it("no longer names the model provider under the drop zone", async () => {
+it("describes supplier access without naming providers", () => {
   const view = render(<ResumeUpload />);
-  expect(await screen.findByText("查看数据与保留说明")).toBeVisible();
   expect(screen.queryByText(/模型供应商处理/)).toBeNull();
-  const notice = document.querySelector(".proof-privacy")!;
-  expect(notice).toHaveTextContent(/^查看数据与保留说明/);
+  const notice = screen.getByRole("region", { name: "上传须知" });
+  expect(notice).toHaveTextContent("供应商只接收逐条格式化的必要文字");
   expect(notice.textContent).not.toMatch(/OpenAI|智谱|硅基流动/);
   view.unmount();
 });

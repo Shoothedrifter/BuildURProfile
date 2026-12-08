@@ -7,7 +7,7 @@ import "./workflow-ui.css";
 
 export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result" | "delivery" | "mock";
 
-const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成完成"] as const;
+const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成网站"] as const;
 const phaseStep: Record<Exclude<WorkflowPhase, "landing" | "mock">, number> = {
   upload: 1,
   confirm: 2,

@@ -272,7 +272,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-three-grid .proof-card.is-current { background: var(--proof-accent-soft); }
 .proof-faq { display: grid; gap: 16px; }
 
-/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
+/* 上传页两栏：左主列（拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
 .proof-upload-layout {
   display: grid;
   grid-template-columns: 1.6fr .9fr;
@@ -310,10 +310,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
 .proof-upload-rules h3 { margin: 0; font-size: 18px; }
 .proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
-/* 披露行：供应商句与「查看数据与保留说明」内联排布；细节 ul 在 <details> 内（不是本容器的 flex 子项），展开后自然独占一行 */
-.proof-privacy { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13px; color: var(--proof-muted); }
-.proof-privacy summary { cursor: pointer; color: var(--workflow-orange); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.proof-privacy ul { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;
@@ -860,7 +856,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .home-upload .proof-upload-layout { margin-top: 12px; }
 .home-upload .proof-upload-main { gap: 14px; }
 .home-upload .proof-actions { margin-top: 0; gap: 12px; }
-.home-upload .proof-privacy { font-size: 12.5px; }
 /* 拖拽框：300px 高的虚线框（upload.html .dropzone）。只改线宽与线型、不写颜色：
    基础规则已给 --proof-line，这里若用 border 简写会同特异性后置压掉悬停实线与校验失败的红边 */
 .home-upload .proof-upload-card { min-height: 300px; padding: 34px 24px; gap: 14px; border-width: 1.5px; border-style: dashed; }
@@ -928,9 +923,13 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-supplement-disclosure { padding: 0 14px; border: 1px dashed #e0d2c8; border-radius: var(--proof-radius); min-width: 0; }
 .proof-supplement-head { padding-block: 10px; font-size: 13px; font-weight: 600; color: var(--proof-ink); cursor: pointer; }
 .proof-supplement-body { display: grid; gap: 10px; padding-bottom: 12px; }
+.proof-supplement-section { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px dashed #e0d2c8;
+  border-radius: var(--proof-radius); }
+.proof-supplement-title { margin: 0; color: var(--proof-ink); font-size: 14px; font-weight: 700; }
+.proof-supplement-title small { color: var(--proof-muted); font-size: 12px; font-weight: 500; }
 .proof-supplement-count { margin: -6px 0 0; font-size: 12px; color: var(--proof-muted); text-align: right; }
 .proof-supplement-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  font-size: 13px; color: var(--proof-muted); }
+  font-size: 13px; color: var(--proof-muted); font-variant-numeric: tabular-nums; }
 .proof-supplement-image { display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px; align-items: end; }
 .proof-supplement-link { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 10px; align-items: end; }
@@ -939,11 +938,16 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (max-width: 700px) {
   .proof-supplement-link { grid-template-columns: minmax(0, 1fr); }
 }
-.proof-supplement-upload { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px;
-  border: 1.5px dashed var(--proof-accent); border-radius: 999px; color: var(--proof-accent);
-  font-size: 13px; cursor: pointer; }
+.proof-supplement-upload { position: relative; display: grid; place-items: center; min-height: 64px; padding: 10px 12px;
+  border: 1px dashed #baada1; border-radius: var(--proof-radius); color: var(--proof-ink);
+  font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+.proof-supplement-upload:not([data-disabled]):is(:hover, [data-dragging]) {
+  border-color: var(--workflow-orange); background: var(--proof-accent-soft);
+}
+.proof-supplement-upload[data-disabled] { color: var(--proof-muted); cursor: default; }
 .proof-supplement-upload input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .proof-supplement-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
+.proof-button.proof-supplement-add-link { justify-self: start; border: 1px dashed #baada1; border-radius: 999px; }
 .proof-supplement-note { margin: 0; font-size: 12px; color: var(--proof-muted); }
 .proof-supplement-image img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
   border: 1px solid #e0d2c8; justify-self: start; align-self: end; }

@@ -558,7 +558,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           photoDataUrl={photoDataUrl} photoName={photoName}
           generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
         {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
-        <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p>
+        {/* <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p> */}
         <section className="proof-style-generate">
           {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
             : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}

@@ -123,12 +123,6 @@ it("lets a drag hover override the validation-failure tint on the upload drop zo
   expect(hover).toMatch(/cursor:\s*pointer/);
 });
 
-// 展开后的细节 ul 在 <details> 里，不是 .proof-privacy 的 flex 子项：flex-basis 对它无效，别再写回去
-it("does not declare flex-basis on the disclosure details list", () => {
-  const list = cssSource.match(/\n\.proof-privacy ul\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(list).not.toMatch(/flex-basis/);
-});
-
 // upload.html .m-card：右栏卡 20px 内边距；标题到栅格的间距与风格页一致
 it("tightens the upload rules card padding and the heading gap", () => {
   const rules = cssSource.match(/\n\.home-upload \.proof-upload-rules\s*\{[^}]*\}/)?.[0] ?? "";

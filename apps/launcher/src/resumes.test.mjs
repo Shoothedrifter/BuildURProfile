@@ -34,7 +34,7 @@ async function readyResume(t, configureDraft = () => {}) {
  return {...s,resumeId:parsed.resumeId};
 }
 
-test('first completion puts nonempty modules first and subsequent saves keep the chosen order', async t => {
+test('first completion shows nonempty modules and later saves keep the chosen order and visibility', async t => {
  const s = await readyResume(t, draft => {
   const basic = draft.sections.find(section => section.kind === 'basicInfo');
   const [item] = basic.items.splice(0);
@@ -52,16 +52,18 @@ test('first completion puts nonempty modules first and subsequent saves keep the
  ]);
  assert.deepEqual(stored.sections.map(section => section.order), stored.sections.map((_, index) => index));
  assert.deepEqual(stored.sections[0].items, []);
- assert.equal(stored.sections[2].visible, false);
+ assert.deepEqual(stored.sections.slice(1).map(section => section.visible), [true, true, false, false, false, false, false, false, false]);
  assert.deepEqual(stored.sections[2].items.map(item => item.itemId), ['project_one', 'project_two']);
  const [basic] = stored.sections;
  const other = stored.sections.find(section => section.kind === 'other');
  [basic.order, other.order] = [other.order, basic.order];
+ stored.sections[2].visible = false;
  const update = await s.request(s.resumeId, 'PATCH', JSON.stringify({ revision: stored.revision, draft: stored }));
  assert.equal(update.status, 200);
  const reopened = (await (await s.request(s.resumeId)).json()).draft;
  assert.equal(reopened.sections.find(section => section.order === 0).kind, 'other');
  assert.equal(reopened.sections.find(section => section.kind === 'projects').order, 2);
+ assert.equal(reopened.sections.find(section => section.kind === 'projects').visible, false);
 });
 
 test('resume history is bounded, owner-only and restoring creates a new revision',async t=>{
@@ -125,6 +127,7 @@ test('reparse candidate keeps current draft live and applies only after revision
  draft.sections.find(section => section.kind === 'projects').items = [
   {...draft.sections[0].items[0], itemId:'candidate_order_project', facts:[]}
  ];
+ draft.sections.find(section => section.kind === 'projects').visible = false;
  await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,before.draft.sections[0].items[0].title);
  const status=await(await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId)).json();
@@ -134,6 +137,7 @@ test('reparse candidate keeps current draft live and applies only after revision
  const appliedDraft = await applied.json();
  assert.equal(appliedDraft.revision,2);
  assert.equal(appliedDraft.draft.sections.find(section => section.kind === 'projects').order,5);
+ assert.equal(appliedDraft.draft.sections.find(section => section.kind === 'projects').visible,false);
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,'新解析标题');
  assert.equal((await(await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}),{'content-type':'application/json'})).json()).revision,2);
  assert.equal((await(await s.request(s.resumeId+'/versions')).json()).versions.length,2);
@@ -277,6 +281,7 @@ test('fill-empty merge selects a newly found contact fact and keeps the existing
 
 test('fill-empty candidate matches stable source, adds reviewed item and never changes edited text',async t=>{
  const s=await readyResume(t),current=(await(await s.request(s.resumeId)).json()).draft;
+ current.sections.find(section => section.kind === 'projects').visible = true;
  current.sections[0].items[0].title='人工标题';
  current.sections[0].items[0].editedFields=['title'];
  current.sections[0].items[0].details='';
@@ -303,6 +308,7 @@ test('fill-empty candidate matches stable source, adds reviewed item and never c
  assert.equal(merged.sections[0].items[0].details,'模型正文');
  assert.equal(merged.sections[5].items[0].needsReview,true);
  assert.equal(merged.sections[5].items[0].included,false);
+ assert.equal(merged.sections[5].visible,true);
  assert.equal((await(await s.request(s.resumeId+'/status')).json()).status,'SUCCEEDED');
 });
 
@@ -393,6 +399,8 @@ test('OCR lease accepts only versioned source and plan POST stays private',async
  assert.equal(saved.sections[0].items[0].needsReview,true);
  assert.equal(saved.sections[1].kind,'projects');
  assert.equal(saved.sections[1].order,1);
+ assert.equal(saved.sections[1].visible,true);
+ assert.equal(saved.sections[2].visible,false);
 });
 test('mixed PDF OCR uses an independent candidate while current draft remains available',async t=>{
  const s=await setup(t),file=await(await s.request('upload','POST',pdf(2,[true,false]))).json();

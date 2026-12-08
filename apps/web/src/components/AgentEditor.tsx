@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
 import { EntryHighlights } from "./EntryHighlights";
 import { SuggestionCard } from "./SuggestionCard";
@@ -127,20 +127,12 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   </section>;
 }
 
-export function BasicInfoEntry({ item, values, onEdit }: {
-  item?: ResumeDraftItemV2;
+export function BasicInfoEntry({ values, onEdit }: {
   values: Partial<Record<SiteIdentityKey, string>>;
-  onEdit: (field: SiteIdentityKey | "title" | "details", value: string) => void;
+  onEdit: (field: SiteIdentityKey, value: string) => void;
 }) {
   return <article className="proof-confirm-entry" aria-label="基本信息条目">
-    <p className="proof-module-identity-note">标题与呈现内容仅保存在草稿。填写的姓名用于作品集首屏，邮箱和电话用于联系信息。</p>
-    <label className="proof-field"><span>标题</span>
-      <input value={item?.title ?? ""} onChange={event => onEdit("title", event.target.value)} />
-    </label>
-    <label className="proof-field"><span>呈现内容（可编辑）</span>
-      <textarea rows={Math.min(9, Math.max(4, (item?.details ?? "").split("\n").length + 1))}
-        value={item?.details ?? ""} onChange={event => onEdit("details", event.target.value)} />
-    </label>
+    <p className="proof-module-identity-note">姓名用于作品集首屏，邮箱和电话用于联系信息。</p>
     {(Object.keys(SITE_IDENTITY_FIELDS) as SiteIdentityKey[]).map(key =>
       <label className="proof-field" key={key}><span>{SITE_IDENTITY_FIELDS[key]}</span>
         <input value={values[key] ?? ""} inputMode={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
@@ -149,6 +141,66 @@ export function BasicInfoEntry({ item, values, onEdit }: {
       </label>)}
     <p className="proof-microcopy">姓名必填，邮箱和电话至少填写一项。</p>
   </article>;
+}
+
+function SupplementImageUpload({ atLimit, status, onUpload }: {
+  atLimit: boolean;
+  status: "idle" | "uploading" | "busy";
+  onUpload: (file: File) => void;
+}) {
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const [dropError, setDropError] = useState("");
+  const disabled = atLimit || status !== "idle";
+  const acceptUpload = (files: FileList) => {
+    if (disabled || files.length === 0) return;
+    if (files.length > 1) {
+      setDropError("请逐张上传图片。");
+      return;
+    }
+    setDropError("");
+    onUpload(files[0]);
+  };
+  const acceptFileDrag = (event: DragEvent<HTMLLabelElement>) => {
+    if (!event.dataTransfer.types.includes("Files") && !event.dataTransfer.files.length) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
+  return <>
+    <label className="proof-supplement-upload" data-dragging={(!disabled && dragging) || undefined}
+      data-disabled={disabled || undefined}
+      onDragEnter={event => {
+        if (!acceptFileDrag(event)) return;
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={event => {
+        if (acceptFileDrag(event)) event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+      }}
+      onDragLeave={event => {
+        if (!acceptFileDrag(event)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={event => {
+        if (!acceptFileDrag(event)) return;
+        dragDepth.current = 0;
+        setDragging(false);
+        acceptUpload(event.dataTransfer.files);
+      }}>
+      <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传图片" disabled={disabled}
+        onChange={event => {
+          if (event.target.files) acceptUpload(event.target.files);
+          event.target.value = "";
+        }} />
+      <span aria-live="polite">{status === "uploading" ? "正在上传图片…"
+        : status === "busy" ? "请等待当前图片上传完成"
+          : atLimit ? "已达本条图片上限" : "点击或拖拽图片上传"}</span>
+    </label>
+    {dropError && <p className="proof-inline-error" role="alert">{dropError}</p>}
+  </>;
 }
 
 function EntryMoveControl({ label, options, onMove }: {
@@ -189,7 +241,7 @@ function EntryMoveControl({ label, options, onMove }: {
 export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
-  onSplit, onMerge, onDragStart, onDrop, imageError, onSuggestion, canUndoSuggestion, invalidLink }: {
+  onSplit, onMerge, onDragStart, onDrop, imageError, uploadingItemId, onSuggestion, canUndoSuggestion, invalidLink }: {
   kind: ResumeModuleKind;
   label: string;
   item: ResumeDraftItemV2;
@@ -213,6 +265,7 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   onRemoveImage: (imageId: string) => void;
   // 该条目最近一次图片校验错误（类型 / 体积 / 数量），就近渲染；缺省即无错误
   imageError?: string;
+  uploadingItemId: string | null;
   invalidLink?: { itemId: string; linkIndex: number };
   imageUrl: (imageId: string) => string;
   onMoveUp: () => void;
@@ -319,56 +372,58 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
     <details className="proof-supplement-disclosure" ref={supplementDetails}>
       <summary className="proof-supplement-head">补充内容（单击以收缩/展开）</summary>
       <div className="proof-supplement-body">
-        <label className="proof-field"><span>补充说明</span>
-          <textarea rows={3}  value={supplements.text}
-            placeholder="可补充说明该经历的细节、成果或背景…"
-            onChange={(event) => patchSupplements({ text: [...event.target.value].slice(0, 500).join("") })} /></label>
-        <p className="proof-supplement-count">{[...supplements.text].length}/500</p>
-        <div className="proof-supplement-row">
-          <span>相关链接 {supplements.links.length}/5</span>
-          <ProofButton variant="quiet" disabled={supplements.links.length >= 5}
-            onClick={() => patchSupplements({ links: [...supplements.links, { url: "" }] })}>添加链接</ProofButton>
-        </div>
-        {supplements.links.map((link, linkIndex) => <div key={linkIndex} className="proof-supplement-link">
-          <label className="proof-field"><span>链接名称 {linkIndex + 1}</span>
-            <input value={link.label ?? ""} onChange={(event) => patchSupplements({ links: supplements.links.map((entry, i) => i === linkIndex ? { ...entry, label: [...event.target.value].slice(0,80).join("") } : entry) })} /></label>
-          <label className="proof-field"><span>相关链接 {linkIndex + 1}</span>
-            <input data-link-index={linkIndex} placeholder="粘贴相关链接（作品、GitHub、文章等）" value={link.url}
-              onChange={(event) => patchSupplements({ links:
-                supplements.links.map((entry, i) => i === linkIndex ? { ...entry, url: event.target.value } : entry) })} /></label>
-          <ProofButton variant="quiet" onClick={() => patchSupplements({ links:
-            supplements.links.filter((_, i) => i !== linkIndex) })}>移除链接</ProofButton>
-        </div>)}
-        <div className="proof-supplement-row">
-          <span>图片 {supplements.images.length}/6</span>
-          <label className="proof-supplement-upload">
-            <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传图片" disabled={supplements.images.length >= 6}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) onUploadImage(file);
-              }} />
-            + 上传图片
-          </label>
-        </div>
-        <p className="proof-supplement-note">每条最多 6 张，整份最多 24 张 / 50 MiB；单张最多 5 MiB、1–8000 像素，说明不超过 80 字</p>
-        {supplements.images.map((image, imageIndex) => <div key={image.imageId} className="proof-supplement-image">
-          <img src={imageUrl(image.imageId)} alt={`补充图片 ${imageIndex + 1}`} />
-          {/* 数组顺序即展示顺序（第一张是首图）：↑↓ 只交换相邻两项，再整体写回 images */}
-          <div className="proof-supplement-image-tools">
-            <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === 0} aria-label={`上移图片 ${imageIndex + 1}`}
-              onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
-                i === imageIndex - 1 ? [supplements.images[imageIndex], entry] : i === imageIndex ? [] : [entry]) })}>↑</ProofButton>
-            <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === supplements.images.length - 1} aria-label={`下移图片 ${imageIndex + 1}`}
-              onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
-                i === imageIndex ? [supplements.images[imageIndex + 1], entry] : i === imageIndex + 1 ? [] : [entry]) })}>↓</ProofButton>
+        <section className="proof-supplement-section" aria-label="图片">
+          <div className="proof-supplement-row">
+            <h3 className="proof-supplement-title">图片 <small>（可选，最多 6 张）</small></h3>
+            <span>{supplements.images.length}/6</span>
           </div>
-          <label className="proof-field"><span>图片说明</span>
-            <input value={image.caption}
-              onChange={(event) => patchSupplements({ images:
-                supplements.images.map((entry, i) => i === imageIndex ? { ...entry, caption: [...event.target.value].slice(0,80).join("") } : entry) })} /></label>
-          <ProofButton variant="quiet" onClick={() => onRemoveImage(image.imageId)}>移除图片</ProofButton>
-        </div>)}
+          <SupplementImageUpload atLimit={supplements.images.length >= 6}
+            status={uploadingItemId === item.itemId ? "uploading" : uploadingItemId ? "busy" : "idle"}
+            onUpload={onUploadImage} />
+          <p className="proof-supplement-note">单张最多 5 MiB、1–8000 像素，说明不超过 80 字。整份简历最多 24 张 / 50 MiB。</p>
+          {supplements.images.map((image, imageIndex) => <div key={image.imageId} className="proof-supplement-image">
+            <img src={imageUrl(image.imageId)} alt={`补充图片 ${imageIndex + 1}`} />
+            {/* 数组顺序即展示顺序（第一张是首图）：↑↓ 只交换相邻两项，再整体写回 images */}
+            <div className="proof-supplement-image-tools">
+              <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === 0} aria-label={`上移图片 ${imageIndex + 1}`}
+                onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
+                  i === imageIndex - 1 ? [supplements.images[imageIndex], entry] : i === imageIndex ? [] : [entry]) })}>↑</ProofButton>
+              <ProofButton variant="quiet" className="proof-icon-btn" disabled={imageIndex === supplements.images.length - 1} aria-label={`下移图片 ${imageIndex + 1}`}
+                onClick={() => patchSupplements({ images: supplements.images.flatMap((entry, i) =>
+                  i === imageIndex ? [supplements.images[imageIndex + 1], entry] : i === imageIndex + 1 ? [] : [entry]) })}>↓</ProofButton>
+            </div>
+            <label className="proof-field"><span>图片说明</span>
+              <input value={image.caption}
+                onChange={(event) => patchSupplements({ images:
+                  supplements.images.map((entry, i) => i === imageIndex ? { ...entry, caption: [...event.target.value].slice(0,80).join("") } : entry) })} /></label>
+            <ProofButton variant="quiet" onClick={() => onRemoveImage(image.imageId)}>移除图片</ProofButton>
+          </div>)}
+        </section>
+        <section className="proof-supplement-section" aria-label="文字补充">
+          <label className="proof-field"><span className="proof-supplement-title">文字补充 <small>（可选，最多 500 字）</small></span>
+            <textarea rows={4} value={supplements.text}
+              placeholder="可补充说明该经历的细节、成果或背景…"
+              onChange={(event) => patchSupplements({ text: [...event.target.value].slice(0, 500).join("") })} /></label>
+          <p className="proof-supplement-count">{[...supplements.text].length}/500</p>
+        </section>
+        <section className="proof-supplement-section" aria-label="相关链接">
+          <div className="proof-supplement-row">
+            <h3 className="proof-supplement-title">相关链接 <small>（可选，最多 5 条）</small></h3>
+            <span>{supplements.links.length}/5</span>
+          </div>
+          {supplements.links.map((link, linkIndex) => <div key={linkIndex} className="proof-supplement-link">
+            <label className="proof-field"><span>链接名称 {linkIndex + 1}</span>
+              <input value={link.label ?? ""} onChange={(event) => patchSupplements({ links: supplements.links.map((entry, i) => i === linkIndex ? { ...entry, label: [...event.target.value].slice(0,80).join("") } : entry) })} /></label>
+            <label className="proof-field"><span>相关链接 {linkIndex + 1}</span>
+              <input data-link-index={linkIndex} placeholder="粘贴相关链接（作品、GitHub、文章等）" value={link.url}
+                onChange={(event) => patchSupplements({ links:
+                  supplements.links.map((entry, i) => i === linkIndex ? { ...entry, url: event.target.value } : entry) })} /></label>
+            <ProofButton variant="quiet" onClick={() => patchSupplements({ links:
+              supplements.links.filter((_, i) => i !== linkIndex) })}>移除链接</ProofButton>
+          </div>)}
+          <ProofButton variant="quiet" className="proof-supplement-add-link" disabled={supplements.links.length >= 5}
+            onClick={() => patchSupplements({ links: [...supplements.links, { url: "" }] })}>添加链接</ProofButton>
+        </section>
       </div>
     </details>
     {imageError && <p className="proof-inline-error" role="alert">{imageError}</p>}
