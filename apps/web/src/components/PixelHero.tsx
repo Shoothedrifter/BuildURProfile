@@ -1,9 +1,10 @@
+import {PixelPointerTrail} from "./PixelPointerTrail";
 import {usePixelFont} from "../lib/usePixelFont";
 import {pixelFontHeadingText} from "../lib/pixelFontLabels.mjs";
 import { useRef, useState, type ReactNode } from "react";
 import { PixelEnglishLabel } from "./PixelEnglishLabel";
 import { PixelGazePortrait } from "./PixelGazePortrait";
-import { usePixelParallax } from "../lib/usePixelMotion";
+import { usePixelMotionPreference, usePixelParallax } from "../lib/usePixelMotion";
 import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
 
 export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, children, gazeDisabled = false, parallaxEnabled = false }: {
@@ -40,8 +41,10 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
 /** The template picker shares the real hero, with no uploaded photo or project body. */
 export function PixelTemplatePreview({ name, role, intro }: { name: string; role: string; intro: string }) {
   const displayName = name.trim() || "你的名字";
+  const motion=usePixelMotionPreference();
   usePixelFont(pixelFontHeadingText({content:{profile:{name:displayName}}}));
   return <div className="pixel-world pixel-template-preview" data-testid="pixel-template-preview">
+    <PixelPointerTrail enabled={motion.fine && !motion.reduced}/>
     <div className="pixel-header"><div className="pixel-header-inner pixel-width">
       <span className="pixel-brand pixel-label"><span aria-hidden="true" />{displayName}</span>
       <span className="pixel-label">PIXEL WORLD</span>

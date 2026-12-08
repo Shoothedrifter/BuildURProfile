@@ -1554,6 +1554,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   --pixel-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --pixel-font: "FusionPixel", var(--pixel-mono);
   container: pixel-world / inline-size;
+  isolation: isolate;
   min-height: 100svh;
   overflow-wrap: anywhere;
   background: var(--pixel-page);
@@ -1562,6 +1563,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   color-scheme: dark;
   position: relative;
 }
+
+/* Cursor decoration stays beneath all content; protected text/image rectangles are excluded by the component. */
+.pixel-pointer-trail { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
+.pixel-pointer-cell { position: absolute; width: 24px; height: 24px; background: var(--pixel-accent); animation: pixel-pointer-fade 1000ms steps(5, end) both; }
+@keyframes pixel-pointer-fade { from { opacity: .72; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse) { .pixel-pointer-trail { display: none; } }
 
 /* 像素字体标签层：固定 UI 文案与姓名走 FusionPixel 子集，正文保持现代无衬线。
    Fusion Pixel 按 12px em 网格设计：字号必须取 12/24px 整数倍，且禁用伪粗与平滑，

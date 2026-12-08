@@ -1,0 +1,96 @@
+import {StrictMode} from 'react';
+import {act,fireEvent,render} from '@testing-library/react';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {PixelPointerTrail} from './PixelPointerTrail';
+
+const rectangle=(left:number,top:number,width:number,height:number)=>({left,top,width,height,right:left+width,bottom:top+height,x:left,y:top,toJSON:()=>({})});
+function Surface({enabled=true}:{enabled?:boolean}) {
+ return <div className="pixel-world" data-testid="surface"><PixelPointerTrail enabled={enabled}/><h1>像素作品集</h1><button>打开作品</button><span>每一段经历</span></div>;
+}
+function pointer(node:Element,x:number,y:number,pointerType='mouse') {
+ const event=new MouseEvent('pointermove',{bubbles:true,clientX:x,clientY:y});
+ Object.defineProperty(event,'pointerType',{value:pointerType});fireEvent(node,event);
+}
+function setup(enabled=true){
+ const view=render(<StrictMode><Surface enabled={enabled}/></StrictMode>);
+ const root=view.getByTestId('surface');
+ vi.spyOn(root,'getBoundingClientRect').mockReturnValue(rectangle(100,200,320,500));
+ return {...view,root,cells:()=>[...root.querySelectorAll<HTMLElement>('.pixel-pointer-cell')],tick:()=>act(()=>vi.advanceTimersByTime(17))};
+}
+beforeEach(()=>vi.useFakeTimers({toFake:['setTimeout','clearTimeout','requestAnimationFrame','cancelAnimationFrame']}));
+afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();});
+
+it('draws one grid-aligned staircase within the offset preview and expires it after one second',()=>{
+ const {root,cells,tick}=setup();pointer(root,113,229);tick();
+ expect(cells()).toHaveLength(1);expect(cells()[0].style.left).toBe('0px');expect(cells()[0].style.top).toBe('24px');
+ pointer(root,185,277);tick();
+ expect(cells().length).toBeGreaterThan(3);
+ for(const cell of cells()){expect(parseFloat(cell.style.left)%24).toBe(0);expect(parseFloat(cell.style.top)%24).toBe(0);}
+ act(()=>vi.advanceTimersByTime(1001));expect(cells()).toHaveLength(0);
+});
+it('avoids text rectangles along fast pointer paths and leaves buttons operable',()=>{
+ const {root,cells,tick,getByText}=setup();
+ vi.spyOn(getByText('像素作品集'),'getBoundingClientRect').mockReturnValue(rectangle(140,220,48,48));
+ pointer(root,108,232);tick();pointer(root,230,232);tick();
+ expect(cells().length).toBeGreaterThan(0);
+ expect(cells().every(cell=>{const x=parseFloat(cell.style.left);return x+24<=36||x>=92;})).toBe(true);
+ const button=getByText('打开作品');const click=vi.fn();button.addEventListener('click',click);
+ pointer(button,120,250);tick();fireEvent.click(button);expect(click).toHaveBeenCalledTimes(1);
+ const layer=root.querySelector('.pixel-pointer-trail');expect(layer).toHaveAttribute('aria-hidden','true');
+});
+it('coalesces motion and caps live cells even after repeated fast sweeps',()=>{
+ const {root,cells,tick}=setup();vi.spyOn(root,'getBoundingClientRect').mockReturnValue(rectangle(0,0,4000,2000));
+ for(let y=24;y<1200;y+=24){pointer(root,12,y);pointer(root,3800,y);tick();}
+ expect(cells().length).toBeGreaterThan(0);expect(cells().length).toBeLessThanOrEqual(64);
+});
+it('ignores touch input and removes trails on preference changes, scrolling, blur and unmount',()=>{
+ const {root,cells,tick,rerender,unmount}=setup();
+ pointer(root,110,230,'touch');tick();expect(cells()).toHaveLength(0);
+ for(const event of ['scroll','resize','blur']){
+  pointer(root,110,230);tick();expect(cells()).toHaveLength(1);fireEvent(window,new Event(event));expect(cells()).toHaveLength(0);
+ }
+ pointer(root,110,230);tick();rerender(<StrictMode><Surface enabled={false}/></StrictMode>);expect(cells()).toHaveLength(0);
+ pointer(root,160,250);tick();expect(cells()).toHaveLength(0);
+ rerender(<StrictMode><Surface/></StrictMode>);pointer(root,110,230);tick();expect(cells()).toHaveLength(1);
+ unmount();expect(vi.getTimerCount()).toBe(0);
+});
+it('clears when leaving the surface or hiding the document, without bridging to an old point',()=>{
+ const {root,cells,tick}=setup();pointer(root,110,230);tick();fireEvent(root,new Event('pointerleave'));expect(cells()).toHaveLength(0);
+ pointer(root,300,500);tick();expect(cells()).toHaveLength(1);
+ vi.spyOn(document,'hidden','get').mockReturnValue(true);fireEvent(document,new Event('visibilitychange'));expect(cells()).toHaveLength(0);
+});
+
+it('converts scaled template samples into their own CSS pixel grid',()=>{
+ const {root,cells,tick}=setup();
+ Object.defineProperty(root,'offsetWidth',{value:640,configurable:true});
+ Object.defineProperty(root,'offsetHeight',{value:1000,configurable:true});
+ pointer(root,137,250);tick();
+ expect(cells()).toHaveLength(1);expect(cells()[0].style.left).toBe('72px');expect(cells()[0].style.top).toBe('96px');
+});
+
+it('refreshes a fading cell when the mouse crosses it again',()=>{
+ const {root,cells,tick}=setup();pointer(root,110,230);tick();
+ act(()=>vi.advanceTimersByTime(600));pointer(root,210,230);tick();pointer(root,110,230);tick();
+ act(()=>vi.advanceTimersByTime(450));
+ expect(cells().some(cell=>cell.style.left==='0px' && cell.style.top==='24px')).toBe(true);
+ act(()=>vi.advanceTimersByTime(600));expect(cells()).toHaveLength(0);
+});
+
+it('keeps nested black scenes independent without painting a duplicate trail behind them',()=>{
+ const view=render(<StrictMode><div className="pixel-world" data-testid="outer"><PixelPointerTrail enabled/><div className="pixel-brain-stage" data-testid="inner"><PixelPointerTrail enabled/></div></div></StrictMode>);
+ const outer=view.getByTestId('outer'),inner=view.getByTestId('inner');
+ vi.spyOn(outer,'getBoundingClientRect').mockReturnValue(rectangle(0,0,1000,2000));
+ vi.spyOn(inner,'getBoundingClientRect').mockReturnValue(rectangle(100,200,320,500));
+ pointer(inner,113,229);act(()=>vi.advanceTimersByTime(17));
+ expect(inner.querySelectorAll('.pixel-pointer-cell')).toHaveLength(1);
+ expect(outer.querySelector(':scope > .pixel-pointer-trail')?.children).toHaveLength(0);
+});
+
+
+it('protects plain span text such as brain subtitles and footer names',()=>{
+ const {root,cells,tick,getByText}=setup();
+ vi.spyOn(getByText('每一段经历'),'getBoundingClientRect').mockReturnValue(rectangle(140,220,48,48));
+ pointer(root,108,232);tick();pointer(root,230,232);tick();
+ expect(cells().length).toBeGreaterThan(0);
+ expect(cells().every(cell=>{const x=parseFloat(cell.style.left);return x+24<=36||x>=92;})).toBe(true);
+});

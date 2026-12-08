@@ -1,3 +1,4 @@
+import {PixelPointerTrail} from "./PixelPointerTrail";
 import {useEffect,useId,useRef} from 'react';
 import {brainRevealProgress} from '../lib/pixelMotion';
 import {usePixelMotionPreference} from '../lib/usePixelMotion';
@@ -63,6 +64,7 @@ export function PixelExperienceIntro({recordCount,onContinue}:{recordCount:numbe
   },[motion.reduced,recordCount]);
   return (
     <div ref={scene} className="pixel-brain-intro" data-reduced={motion.reduced || undefined}><div className="pixel-brain-stage">
+      <PixelPointerTrail enabled={motion.fine && !motion.reduced}/>
       <span className="pixel-brain-eyebrow pixel-label">FROM THOUGHT TO PRACTICE</span>
       <span className="pixel-brain-corner pixel-label" aria-hidden="true">[ {String(recordCount).padStart(2,'0')} ]</span>
       <div className="pixel-brain-art" aria-hidden="true">
