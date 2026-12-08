@@ -121,6 +121,12 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
   const hasAbout = view.sections.some(section => section.kind === "selfEvaluation");
   const hasSkills = view.sections.some(section => section.kind === "skills");
   const hasProjects = view.projects.length > 0;
+  const heroIntro = previewHeadline?.trim()
+    || view.sections.find(section => section.kind === "selfEvaluation")?.items
+      .map(item => item.details.trim() || (item.title.trim() !== "自我评价" ? item.title.trim() : "")).filter(Boolean).join(" ")
+    || view.sections.find(section => section.kind === "skills")?.items.map(item => item.title.trim()).filter(Boolean).slice(0, 4).join(" · ")
+    || [profile.role, profile.location].filter(Boolean).join(" · ");
+  const exploreSection = view.sections.find(section => section.kind !== "basicInfo" && section.kind !== "jobIntent");
   const hasArtwork = safeArtwork(config.heroArtwork?.assetUrl);
   const [cutoutFailed, setCutoutFailed] = useState(false);
   const hasCutout = hasArtwork && safeArtwork(config.heroArtwork?.cutoutAssetUrl) && !cutoutFailed;
@@ -162,8 +168,13 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
           ? <img src={hasCutout ? config.heroArtwork?.cutoutAssetUrl : config.heroArtwork?.assetUrl} alt={config.heroArtwork?.alt || "用户肖像"}
               onError={hasCutout ? () => setCutoutFailed(true) : undefined} />
           : !defaultPortraitFailed && <img src={defaultPortraitUrl} alt="赛博科技默认中性动漫形象" onError={() => setDefaultPortraitFailed(true)} />}</div>
-        <div className="cyber-hero-bottom"><p>{previewHeadline ?? ([profile.role, profile.location].filter(Boolean).join(" · ") || profile.summary || "")}</p>
-          <div className="cyber-hero-actions">{hasContact && <a href="#contact" className="cyber-contact-button">联系我 ↗</a>}<ResumeDownload resume={config.publicResume} className="cyber-contact-button"/></div></div>
+        <div className="cyber-hero-bottom">{heroIntro && <p>{heroIntro}</p>}
+          <div className="cyber-hero-actions">
+            {hasProjects ? <a href="#projects" className="cyber-contact-button cyber-hero-primary">查看项目 ↗</a>
+              : exploreSection && <a href={`#${exploreSection.kind}`} className="cyber-contact-button cyber-hero-primary">探索作品集 ↓</a>}
+            {hasContact && <a href="#contact" className="cyber-contact-button">联系我 ↗</a>}
+            <ResumeDownload resume={config.publicResume} className="cyber-contact-button"/>
+          </div></div>
         <span className="cyber-hero-side">SCROLL TO EXPLORE ↓</span>
       </section>
 

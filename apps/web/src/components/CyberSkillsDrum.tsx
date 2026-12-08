@@ -87,13 +87,15 @@ export function CyberSkillsDrum({ items, animate, resolveResumeImage }: {
     wakeSpring.current();
   };
   return <div className="cyber-skills-layout" data-drum={animate && items.length > 1 ? "true" : undefined}>
-    <div className="cyber-skills-copy">
+    <div className="cyber-skills-heading">
       <h2>能力与专长</h2>
       {animate && items.length > 1 && <p className="cyber-skills-hint">滚动探索 · 拖动卡片切换</p>}
       <div className="cyber-skills-tabs" role="group" aria-label="选择专业技能">
         {items.map((entry, index) => <button type="button" key={entry.itemId}
           aria-pressed={activeIndex === index} onClick={() => select(index)}>{entry.title || `技能 ${index + 1}`}</button>)}
       </div>
+    </div>
+    <div className="cyber-skills-copy">
       <article className="cyber-entry cyber-skill-detail" aria-live="polite">
         <h3>{item.title}</h3>
         {item.details && <p className="cyber-preserve-lines">{item.details}</p>}
