@@ -1564,10 +1564,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   position: relative;
 }
 
-/* Cursor decoration stays beneath all content; protected text/image rectangles are excluded by the component. */
-.pixel-pointer-trail { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
+/* Difference blending lets the two-cell brush cross typography while component rectangles stay clear. */
+.pixel-pointer-trail { position: absolute; inset: 0; z-index: 1; mix-blend-mode: difference; overflow: clip; pointer-events: none; }
 .pixel-pointer-cell { position: absolute; width: 24px; height: 24px; background: var(--pixel-accent); animation: pixel-pointer-fade 1000ms steps(5, end) both; }
-@keyframes pixel-pointer-fade { from { opacity: .72; } to { opacity: 0; } }
+@keyframes pixel-pointer-fade { from { opacity: .9; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse) { .pixel-pointer-trail { display: none; } }
 
 /* 像素字体标签层：固定 UI 文案与姓名走 FusionPixel 子集，正文保持现代无衬线。

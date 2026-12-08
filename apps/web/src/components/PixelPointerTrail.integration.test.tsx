@@ -18,7 +18,7 @@ it.each(['preview','share','export','picker'] as const)('includes the same mouse
  media(true);
  const view=render(<StrictMode>{mode==='picker'?<PixelTemplatePreview name="合成用户" role="" intro=""/>:<ShowcasePage config={config()} preserveShareHash={mode==='share'} staticDecorations={mode==='export'}/>}</StrictMode>);
  const surface=view.container.querySelector('.pixel-world')!;move(surface);
- expect(surface.querySelectorAll('.pixel-pointer-cell')).toHaveLength(1);
+ expect(surface.querySelectorAll('.pixel-pointer-cell')).toHaveLength(4);
 });
 it.each([[false,false],[true,true]])('does not draw for fine=%s, reduced=%s',(fine,reduced)=>{
  media(fine,reduced);const view=render(<StrictMode><ShowcasePage config={config()}/></StrictMode>);

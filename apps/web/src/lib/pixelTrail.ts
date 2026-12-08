@@ -30,3 +30,19 @@ export function pixelTrailCells(from: PixelTrailPoint | null, to: PixelTrailPoin
   }
   return cells.reverse();
 }
+
+export function pixelTrailBrushCells(from: PixelTrailPoint | null, to: PixelTrailPoint): PixelTrailPoint[] {
+  const cells = new Map<string, PixelTrailPoint>();
+  for (const point of pixelTrailCells(from, to)) {
+    for (let dx = 0; dx < 2; dx++) {
+      for (let dy = 0; dy < 2; dy++) {
+        const cell = { x: point.x + dx * PIXEL_TRAIL_CELL, y: point.y + dy * PIXEL_TRAIL_CELL };
+        const key = `${cell.x},${cell.y}`;
+        // Refresh overlaps so clipping retains the cells nearest the endpoint in either direction.
+        cells.delete(key);
+        cells.set(key, cell);
+      }
+    }
+  }
+  return [...cells.values()].slice(-128);
+}
