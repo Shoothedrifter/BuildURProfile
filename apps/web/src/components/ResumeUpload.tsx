@@ -438,11 +438,9 @@ export function ResumeUpload({ renderLayout }: {
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>仅 PDF · 单次 1 个文件</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–20 页</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>扫描版 PDF 解析失败后可尝试本机 OCR</li>
               </>}
-              <li><span className="proof-rule-key" aria-hidden="true">✓</span>私有原件与草稿保留 30 天，到期自动删除，也可随时提前删除。网站附件独立于此 30 天期限。</li>
-              <li><span className="proof-rule-key" aria-hidden="true">✓</span>供应商只接收逐条格式化的必要文字；照片只在主动提交后交给图像供应商</li>
-              <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>私有原件与草稿保留 30 天，到期自动删除。</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。</li>
             </ul>
           </ProofCard>}
         </aside>

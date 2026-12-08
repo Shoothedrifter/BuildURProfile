@@ -74,7 +74,6 @@ it("keeps the retention notice before uploading, then queues Agent parse", async
   expect(within(screen.getByRole("region", { name: "上传须知" })).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
   expect(screen.queryByText(/本机 OCR 只在你主动选择后处理无文字页/)).not.toBeInTheDocument();
   expect(screen.getByText("仅 PDF · 单次 1 个文件")).toBeInTheDocument();
-  expect(screen.getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
@@ -156,16 +155,12 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
 it("shows upload requirements and data disclosures together", () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
-  expect(within(rules).getAllByRole("listitem")).toHaveLength(7);
+  expect(within(rules).getAllByRole("listitem")).toHaveLength(5);
   expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
   expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
   expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
-  expect(within(rules).getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeVisible();
-  expect(within(rules).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
-  expect(within(rules).getByText(/作品集会附上已上传的原简历，HR 可直接下载/)).toBeVisible();
-  expect(within(rules).getByText(/到期自动删除，也可随时提前删除。网站附件独立于此 30 天期限/)).toBeVisible();
-  expect(within(rules).getByText(/供应商只接收逐条格式化的必要文字/)).toBeVisible();
-  expect(within(rules).getByText(/照片只在主动提交后交给图像供应商/)).toBeVisible();
+  expect(within(rules).getByText("私有原件与草稿保留 30 天，到期自动删除。")).toBeVisible();
+  expect(within(rules).getByText("作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。")).toBeVisible();
   expect(screen.queryByText("查看数据与保留说明")).not.toBeInTheDocument();
   // 框内文案
   expect(screen.getByText("或按 Enter 选择文件")).toBeInTheDocument();
@@ -691,7 +686,7 @@ it("leads each rule with a decorative key", async () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
   const checks = rules.querySelectorAll(".proof-rule-key");
-  expect(checks).toHaveLength(7);
+  expect(checks).toHaveLength(5);
   expect(checks[0]).toHaveAttribute("aria-hidden", "true");
   expect(checks[0]).toHaveTextContent("✓");
   choosePdf("synthetic.pdf");
@@ -732,11 +727,11 @@ it("uses a small solid button and a square icon button in the file chip", async 
   view.unmount();
 });
 
-it("describes supplier access without naming providers", () => {
+it("omits the removed OCR and supplier hints from the upload notice", () => {
   const view = render(<ResumeUpload />);
   expect(screen.queryByText(/模型供应商处理/)).toBeNull();
   const notice = screen.getByRole("region", { name: "上传须知" });
-  expect(notice).toHaveTextContent("供应商只接收逐条格式化的必要文字");
+  expect(notice.textContent).not.toMatch(/本机 OCR|供应商|网站附件独立|HR 可直接下载|随时提前删除/);
   expect(notice.textContent).not.toMatch(/OpenAI|智谱|硅基流动/);
   view.unmount();
 });
