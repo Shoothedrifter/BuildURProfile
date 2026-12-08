@@ -15,7 +15,11 @@ const STAGE_STEP: Record<string, 1 | 2 | 3> = {
   verify_evidence: 3, complete_draft: 3
 };
 // 第 4 步对应 Agent 的 verify_evidence / complete_draft：解析页已不逐条显示原文摘录，这里只说「核对原文依据」
-const PARSE_STEPS = ["已上传", "文本提取完成", "AI 正在按模块整理", "核对原文依据"] as const;
+const PARSE_STEPS = ["文本提取", "按模块整理", "核对原文依据"] as const;
+const ACTIVE_STAGE_LABEL: Record<string, string> = {
+  queued: "等待解析", validate_source: "检查 PDF", extract_layout: "提取文本", ocr_pages: "识别扫描页文字",
+  classify_sections: "识别简历模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
+};
 
 // 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）；
 // 页数 / 体积两条由 rejectTitle 带上实际值，这里的旧句只作兜底
@@ -27,6 +31,7 @@ const REJECT_COPY: Record<string, string> = {
   OCR_UNAVAILABLE: "本机 OCR 服务未安装，请联系管理员。",
   OCR_LANGUAGE_MISSING: "本机 OCR 缺少中文或英文语言包，请联系管理员。",
   OCR_TIMEOUT: "本机 OCR 处理超时，可重试。",
+  PARSE_TIMEOUT: "简历解析超时，可重试。",
   OCR_NO_TEXT: "OCR 未能识别出文字，请检查 PDF 清晰度。",
   OCR_FAILED: "OCR 处理失败，可重试或更换 PDF。",
   FILE_TYPE_INVALID: "请选择 PDF 文件。",
@@ -388,13 +393,13 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
           {parsing ? <div className="proof-parse-card" role="status">
             <ol className="proof-parse-steps">
               <li data-state="done"><span className="proof-step-dot" aria-hidden="true">✓</span>{firstLine}</li>
-              {PARSE_STEPS.slice(1).map((label, index) => {
+              {PARSE_STEPS.map((label, index) => {
                 // row 是该行在后三步中的序号，与 STAGE_STEP 的步骤号对齐
                 const row = index + 1;
                 const state = row < activeStep ? "done" : row === activeStep ? "active" : "";
                 return <li key={label} data-state={state || undefined}>
                   <span className="proof-step-dot" aria-hidden="true">{state === "done" ? "✓" : state === "active" ? "◌" : row + 1}</span>
-                  {label}{state === "active" ? "…" : ""}
+                  {state === "active" ? `${ACTIVE_STAGE_LABEL[stage ?? ""] ?? label}…` : state === "done" ? `${label}完成` : label}
                 </li>;
               })}
             </ol>

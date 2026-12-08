@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from difflib import SequenceMatcher
 import json
 import re
 import unicodedata
 
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING, ResumeDraftV1, ResumeSourceV1, ResumeSourceV2
+from buildurprofile_agent.layout_contracts import ResumeSourceV3
 from buildurprofile_agent.providers.text_model import FormattedOutputError
 from .item_splitter import _facts
 from .presentation_highlights import extract_presentation_highlights
@@ -57,7 +59,11 @@ def _match_score(block: str, anchor: str) -> float:
 
 
 def _source_model(source: ResumeSourceV1 | ResumeSourceV2 | dict):
+    if isinstance(source, ResumeSourceV3):
+        return source
     raw = source.model_dump() if isinstance(source, ResumeSourceV1) else source
+    if raw.get("version") == "resume-source-v3":
+        return ResumeSourceV3.model_validate(raw)
     return (ResumeSourceV2 if raw.get("version") == "resume-source-v2" else ResumeSourceV1).model_validate(raw)
 
 
@@ -187,7 +193,7 @@ def _grounded_output(item: dict, anchor: dict) -> bool:
 
 async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], model) -> list[dict]:
     """Require exactly one compact, source-grounded formatted item per anchor."""
-    _source_model(source)
+    canonical = isinstance(_source_model(source), ResumeSourceV3)
     if not anchors:
         raise ValueError("PARSE_FAILED: no browser anchors")
 
@@ -246,14 +252,18 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
             seen.add(anchor_id)
             anchor = by_id[anchor_id]
             kind, confidence = item["kind"], item["confidence"]
-            if (kind not in RESUME_MODULE_MAPPING or
-                    (kind != anchor["kind"] and (anchor["kind"] != "other" or
-                                                    isinstance(confidence, bool) or confidence < .9)) or
-                    isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+            if (not isinstance(kind, str) or kind not in RESUME_MODULE_MAPPING
+                    or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
                     or not 0 <= confidence <= 1 or not isinstance(item["title"], str)
                     or not item["title"].strip() or len(item["title"]) > 300
                     or not isinstance(item["details"], str) or len(item["details"]) > 12000):
                 raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
+            if kind != anchor["kind"]:
+                if anchor["kind"] != "other" or (not canonical and confidence < .9):
+                    raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
+                if canonical and (kind == "basicInfo" or min(anchor["confidence"], confidence) < .9):
+                    item["kind"] = "other"
+                    anchor["needsReview"] = True
             if (len(item["details"]) > detail_limit(anchor)
                     or len(anchor["text"]) > 300 and len(item["details"]) > 140 and
                        "\n" not in item["details"]
@@ -271,8 +281,46 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
     return await _format_once(model)
 
 
+async def format_canonical(source, anchors, model):
+    if not isinstance(_source_model(source), ResumeSourceV3):
+        raise ValueError("PARSE_FAILED")
+    results = {}
+    batches = []
+    batch = []
+    size = 0
+    for anchor in anchors:
+        key = anchor["anchorId"]
+        if anchor["kind"] == "basicInfo":
+            results[key] = dict(anchorId=key, kind="basicInfo", title="基本信息", details="", confidence=1)
+            continue
+        length = len(anchor["text"])
+        if batch and (len(batch) == 8 or size + length > 12000):
+            batches.append(batch)
+            batch, size = [], 0
+        batch.append(anchor)
+        size += length
+    if batch:
+        batches.append(batch)
+    pending = iter(batches)
+
+    async def worker():
+        for group in pending:
+            items = await format_anchors(source, group, model)
+            results.update((item["anchorId"], item) for item in items)
+
+    workers = [asyncio.create_task(worker()) for _ in range(min(3, len(batches)))]
+    try:
+        await asyncio.gather(*workers)
+    finally:
+        for task in workers:
+            task.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
+    return [results[a["anchorId"]] for a in anchors]
+
+
 def make_anchored_draft(source: ResumeSourceV1 | dict, resume_id: str, anchors: list[dict],
-                        formatted: list[dict], *, include_highlights: bool = False) -> ResumeDraftV1:
+                        formatted: list[dict], *, include_highlights: bool = False,
+                        facts_by_anchor: dict | None = None) -> ResumeDraftV1:
     source = _source_model(source)
     if len(anchors) != len(formatted) or {item["anchorId"] for item in formatted} != {
             anchor["anchorId"] for anchor in anchors}:
@@ -301,7 +349,8 @@ def make_anchored_draft(source: ResumeSourceV1 | dict, resume_id: str, anchors: 
             items.append({"itemId": f"{kind}-{index}", "order": index,
                           "title": output["title"], "details": output["details"],
                           "sourceText": "" if over_limit else source_text,
-                          "facts": _facts(kind, anchor["text"]),
+                          "facts": (_facts(kind, anchor["text"]) if facts_by_anchor is None else
+                                    facts_by_anchor.get(anchor["anchorId"], [])),
                           "sourceBlockIds": anchor["sourceBlockIds"],
                           "confidence": min(anchor["confidence"], output["confidence"]),
                           "segmentationConfidence": anchor["confidence"],

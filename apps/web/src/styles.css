@@ -1539,7 +1539,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .resume-image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}
 .resume-image-grid figure{margin:0}.resume-image-grid img{display:block;max-width:100%;height:auto;border-radius:12px}.resume-image-grid figcaption{margin-top:8px;overflow-wrap:anywhere}
 
-.proof-module-identity-note { margin: 0 24px 18px; color: var(--proof-muted); font-size: 13px; line-height: 1.55; }
+.proof-module-identity-note { margin: 0; color: var(--proof-muted); font-size: 13px; line-height: 1.55; }
 .proof-fact-private { align-self: center; color: var(--proof-muted); font-size: 12px; }
 
 .pixel-world {

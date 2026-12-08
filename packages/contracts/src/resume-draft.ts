@@ -33,8 +33,22 @@ export function normalizeResumeDraft(raw: unknown): ResumeDraftV2 {
     ...section, items: section.items.map(item => ({ ...item, editedFields: [] }))
   })) };
 }
-// 网站身份字段：解析草稿入库时默认勾选，作者可在编辑页逐项取消
-export const SITE_IDENTITY_FACT_KEYS: ReadonlySet<string> = new Set(['name', 'email', 'phone']);
+export const SITE_IDENTITY_FIELDS = { name: '姓名', email: '邮箱', phone: '电话' } as const;
+export type SiteIdentityKey = keyof typeof SITE_IDENTITY_FIELDS;
+export const SITE_IDENTITY_FACT_KEYS: ReadonlySet<string> = new Set(Object.keys(SITE_IDENTITY_FIELDS));
+
+/** 旧草稿可能在多条记录里保存同一字段。编辑器和投影按同一顺序选择首个公开的非空值。 */
+export function readSiteIdentityFacts(section: ResumeDraftSection | undefined) {
+  const selected = new Map<string, { itemId: string; fact: DraftFact }>();
+  for (const item of [...(section?.items ?? [])].sort((a, b) => a.order - b.order)) {
+    for (const fact of item.facts) {
+      if (fact.included && fact.value.trim() && SITE_IDENTITY_FACT_KEYS.has(fact.key) && !selected.has(fact.key)) {
+        selected.set(fact.key, { itemId: item.itemId, fact });
+      }
+    }
+  }
+  return selected;
+}
 /** 解析草稿入库时给网站身份字段套上默认勾选：只动基本信息里有值且尚未勾选的姓名 / 邮箱 / 电话，不写 editedFields。 */
 export function selectSiteIdentityFacts(draft: ResumeDraftV2): ResumeDraftV2 {
   return { ...draft, sections: draft.sections.map(section => section.kind !== 'basicInfo' ? section : {
@@ -128,11 +142,11 @@ export function projectConfirmedResume(raw: ResumeDraftV1 | ResumeDraftV2): Resu
 export function projectConfirmedResumeV3(raw: ResumeDraftV2): ResumeContent {
   const draft = normalizeResumeDraft(raw);
   // Site identity is independent of the optional resume-style basic-info module.
-  // Only name and contact facts selected in the draft may enter the public v3 content;
-  // a fresh parse selects them by default and the author can clear each one.
+  // Keep the draft's existing privacy choices and project the same values as the editor.
+  const identity = readSiteIdentityFacts(draft.sections.find(section => section.kind === 'basicInfo'));
   const siteDraft = { ...draft, sections: draft.sections.map(section => section.kind === 'basicInfo'
     ? { ...section, visible: true, items: section.items.map(item => ({ ...item,
-      facts: item.facts.map(fact => ({ ...fact, included: fact.included && SITE_IDENTITY_FACT_KEYS.has(fact.key) })),
+      facts: item.facts.map(fact => ({ ...fact, included: identity.get(fact.key)?.fact === fact })),
       supplements: { text: '', links: [], images: [] } })) }
     : section) };
   const previous = projectConfirmedResume(siteDraft);

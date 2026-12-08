@@ -274,23 +274,25 @@ export async function dispatchWebRequest(request, handler) {
   const isPdfUpload = request.method === "POST" && route === "api/resumes/upload";
   const isImageUpload = request.method === "POST" && /^api\/resumes\/[^/]+\/images$/.test(route);
   const isResumeUpload = isPdfUpload || isImageUpload;
+  const isLayoutPlan = request.method === "POST" && /^_internal\/agent\/resume-tasks\/[^/]+\/layout-plan$/.test(route);
+  const streamBody = isResumeUpload || isLayoutPlan;
   const uploadLimit = isPdfUpload ? PDF_MAX_BYTES : 5 * 1024 * 1024;
   if (isResumeUpload && headers["content-length"] && (!/^\d+$/.test(headers["content-length"]) || Number(headers["content-length"]) > uploadLimit)) {
     await request.body?.cancel();
     return Response.json({errorCode:isPdfUpload?"FILE_TOO_LARGE":"IMAGE_TOO_LARGE",error:isPdfUpload?"FILE_TOO_LARGE":"IMAGE_TOO_LARGE"},{status:413,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
   }
   let binaryBuffer = Buffer.alloc(0);
-  if (!isResumeUpload && !["GET", "HEAD"].includes(request.method)) {
+  if (!streamBody && !["GET", "HEAD"].includes(request.method)) {
     const ab = await request.arrayBuffer();
     binaryBuffer = Buffer.from(ab);
   }
-  const req = Object.assign(isResumeUpload ? (request.body ? Readable.fromWeb(request.body) : Readable.from([])) : {}, {
+  const req = Object.assign(streamBody ? (request.body ? Readable.fromWeb(request.body) : Readable.from([])) : {}, {
     method: request.method,
     signal: request.signal,
     url: url.pathname + url.search,
     headers,
     socket: { encrypted: url.protocol === "https:" },
-    ...(isResumeUpload ? {} : {_webBinaryBuffer: binaryBuffer})
+    ...(streamBody ? {} : {_webBinaryBuffer: binaryBuffer})
   });
   let statusCode = 200;
   const responseHeaders = new Headers();
@@ -317,7 +319,11 @@ export async function dispatchWebRequest(request, handler) {
       }
     }
   };
-  await handler(req, res);
+  try {
+    await handler(req, res);
+  } finally {
+    if (isLayoutPlan) req.destroy();
+  }
   if (endCallback) {
     try { await endCallback(); } catch { /* Ignore post-response callback errors */ }
   }

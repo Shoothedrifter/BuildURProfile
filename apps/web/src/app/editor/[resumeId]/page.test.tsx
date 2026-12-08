@@ -2,7 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import fixture from "../../../../../../packages/contracts/fixtures/resume-draft.v1.json";
-import { normalizeResumeDraft, projectConfirmedResumeV3 } from "../../../../../../packages/contracts/src/resume-draft";
+import { normalizeResumeDraft, projectConfirmedResumeV3, validateResumeDraftV2 } from "../../../../../../packages/contracts/src/resume-draft";
+import sourceFixture from "../../../../../../packages/contracts/fixtures/resume-source.v1.json";
 import ResumeEditorPage from "./page";
 import { resumeApi } from "../../../lib/resumeApi";
 import * as localDraft from "../../../lib/resumeLocalDraft";
@@ -96,58 +97,73 @@ beforeEach(() => {
   vi.mocked(resumeApi.pendingImages).mockClear();
 });
 
-it("adds a named email, lets the author publish it and preserves it after saving", async () => {
+it("keeps one editable identity form when the parsed basic section is empty", async () => {
   const draft = normalizeResumeDraft(fixture);
-  draft.sections[0].items[0].facts = draft.sections[0].items[0].facts.filter(fact=>fact.key!=="email");
-  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
-  vi.mocked(resumeApi.save).mockImplementation(async (_id,next)=>({draft:next,revision:2,expiresAt:"2026-12-09T00:00:00Z"}));
-  const view = render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
-  const basic = (await screen.findByRole("heading",{name:"基本信息"})).closest("section")!;
-  fireEvent.click(within(basic).getByRole("button",{name:"添加字段"}));
-  fireEvent.change(within(basic).getByLabelText("字段名称"),{target:{value:"邮箱"}});
-  fireEvent.change(within(basic).getByLabelText("字段内容"),{target:{value:"manual@example.test"}});
-  fireEvent.click(within(basic).getByRole("button",{name:"确认添加字段"}));
-  const row = within(basic).getByLabelText("邮箱").closest(".proof-fact-row")!;
-  const publish = within(row as HTMLElement).getByRole("checkbox",{name:"用于网站"});
-  expect(publish).not.toBeChecked();
-  fireEvent.click(publish);
-  fireEvent.click(screen.getByRole("button",{name:"保存草稿"}));
-  await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
+  draft.sections[0].items = [];
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
+  const view = render(<StrictMode><ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} /></StrictMode>);
+  const entry = within(await screen.findByRole("article", { name: "基本信息条目" }));
+  expect(entry.getAllByRole("textbox")).toHaveLength(3);
+  expect(entry.getByLabelText("姓名")).toHaveValue("");
+  fireEvent.change(entry.getByLabelText("姓名"), { target: { value: "合成作者" } });
+  fireEvent.change(entry.getByLabelText("邮箱"), { target: { value: "manual@example.test" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
   const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1];
+  expect(saved.sections[0].items).toHaveLength(1);
   expect(projectConfirmedResumeV3(saved).profile.email).toBe("manual@example.test");
   view.unmount();
-  vi.mocked(resumeApi.read).mockResolvedValue({draft:saved,revision:2,expiresAt:"2026-12-09T00:00:00Z"});
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: saved, revision: 2, expiresAt: "" });
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   expect(await screen.findByLabelText("邮箱")).toHaveValue("manual@example.test");
 });
 
-it("repairs a previously added custom phone when its field name is corrected", async () => {
-  const draft = normalizeResumeDraft(fixture), item = draft.sections[0].items[0];
-  item.facts = item.facts.filter(fact=>fact.key!=="phone");
-  item.facts.push({key:"custom-old",label:"新字段",value:"139-2468-1357",included:true});
-  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
-  const fieldName = await screen.findByLabelText("字段名称");
-  fireEvent.change(fieldName,{target:{value:"手机号"}});
-  fireEvent.blur(fieldName);
-  const row = screen.getByLabelText("手机号").closest(".proof-fact-row")!;
-  expect(within(row as HTMLElement).getByRole("checkbox",{name:"用于网站"})).not.toBeChecked();
-  expect(screen.getByLabelText("手机号")).toHaveValue("139-2468-1357");
+it("shows the first published identity value and keeps old private records when clearing it", async () => {
+  const draft = normalizeResumeDraft(fixture);
+  const [primary] = draft.sections[0].items;
+  primary.title = "私有标题";
+  primary.details = "私有呈现内容";
+  primary.sourceText = "旧私有原文";
+  primary.supplements = { text: "旧补充", links: [], images: [{ imageId: "private_image", caption: "" }] };
+  const phone = primary.facts.find(fact => fact.key === "phone")!;
+  phone.value = "PRIVATE_PHONE";
+  phone.included = false;
+  const duplicate = { ...primary, itemId: "old-copy", order: 1,
+    title: "后续标题", facts: [{ key: "email", label: "邮箱", value: "old@example.test", included: true }] };
+  delete duplicate.supplements;
+  draft.sections[0].items.unshift(duplicate);
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
+  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  const entry = within(await screen.findByRole("article", { name: "基本信息条目" }));
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.queryByText("已识别 2 条")).toBeNull();
+  expect(entry.queryByLabelText(/标题|呈现内容/)).toBeNull();
+  expect(entry.getByLabelText("邮箱")).toHaveValue("synthetic@example.test");
+  expect(entry.getByLabelText("电话")).toHaveValue("");
+  expect(entry.queryByDisplayValue("PRIVATE_PHONE")).toBeNull();
+  expect(entry.queryByLabelText(/详情原文|文字补充/)).toBeNull();
+  expect(entry.queryByRole("checkbox")).toBeNull();
+  expect(entry.queryByRole("button", { name: /添加字段|移动到|删除条目/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "添加基本信息" })).toBeNull();
+  expect(JSON.stringify(projectConfirmedResumeV3(draft))).not.toMatch(/old@example.test|私有标题|私有呈现内容/);
+  fireEvent.change(entry.getByLabelText("邮箱"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1];
+  expect(saved.sections[0].items).toHaveLength(2);
+  expect(saved.sections[0].items.find(item => item.order === 0)).toMatchObject({
+    title: "私有标题", details: "私有呈现内容", sourceText: "旧私有原文", supplements: primary.supplements, facts: expect.arrayContaining([
+      expect.objectContaining({ key: "phone", value: "PRIVATE_PHONE", included: false })
+    ])
+  });
+  expect(saved.sections[0].items.find(item => item.order === 1)?.facts[0])
+    .toMatchObject({ key: "email", value: "old@example.test", included: false });
+  expect(() => projectConfirmedResumeV3(saved)).toThrow(/Name and email or phone required/);
 });
 
-it("keeps the add-field form open instead of overwriting an existing email", async () => {
-  const draft = normalizeResumeDraft(fixture);
-  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:"2026-12-09T00:00:00Z"});
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:"resume-1"})}/>);
-  const basic = (await screen.findByRole("heading",{name:"基本信息"})).closest("section")!;
-  fireEvent.click(within(basic).getByRole("button",{name:"添加字段"}));
-  fireEvent.change(within(basic).getByLabelText("字段名称"),{target:{value:"邮箱"}});
-  fireEvent.change(within(basic).getByLabelText("字段内容"),{target:{value:"different@example.test"}});
-  fireEvent.click(within(basic).getByRole("button",{name:"确认添加字段"}));
-  expect(within(basic).getByRole("alert")).toHaveTextContent("已有邮箱字段");
-  expect(within(basic).getByLabelText("字段内容")).toHaveValue("different@example.test");
-  expect(within(basic).getByLabelText("email")).toHaveValue("synthetic@example.test");
-});
+
 
 it('reorders modules and lets the user split a project at a paragraph boundary', async () => {
   const draft = normalizeResumeDraft(fixture);
@@ -174,39 +190,24 @@ it('reorders modules and lets the user split a project at a paragraph boundary',
 });
 
 it('marks user-edited text for later reparse merge', async () => {
-  const draft = normalizeResumeDraft(fixture);
-  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:'2026-12-09T00:00:00Z'});
-  vi.mocked(resumeApi.save).mockImplementation(async (_id,next) => ({draft:next,revision:2,expiresAt:'2026-12-09T00:00:00Z'}));
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  const basic = (await screen.findByRole('heading',{name:'基本信息'})).closest('section')!;
-  fireEvent.change(within(basic).getByLabelText('标题'),{target:{value:'用户修改'}});
+  const entry = within(await openFirstProject(normalizeResumeDraft(draftWithProjects(1, false, ["block_1"]))));
+  fireEvent.change(entry.getByLabelText('标题'),{target:{value:'用户修改'}});
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
   await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[0].items[0].editedFields).toContain('title');
+  expect(savedProject().editedFields).toContain('title');
 });
 
-it("edits the entry source text shown in the showcase detail expansion", async () => {
-  const draft = normalizeResumeDraft(fixture);
-  // Agent 逐字填充的详情原文先进入编辑区，用户可删改
-  draft.sections[0].items[0].sourceText = "既有原文";
-  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:'2026-12-09T00:00:00Z'});
-  vi.mocked(resumeApi.save).mockImplementation(async (_id,next) => ({draft:next,revision:2,expiresAt:'2026-12-09T00:00:00Z'}));
-  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  const basic = (await screen.findByRole('heading',{name:'基本信息'})).closest('section')!;
-  expect(within(basic).getByText('基本信息原文仅留在草稿中供核对，不进入作品集。')).toBeInTheDocument();
-  const sourceText = within(basic).getByLabelText(/详情原文/);
-  expect(sourceText).toHaveDisplayValue('既有原文');
-  expect(within(basic).getByText('4/12000')).toBeInTheDocument();
-  fireEvent.change(sourceText,{target:{value:'负责整体前端架构'}});
-  expect(within(basic).getByText('8/12000')).toBeInTheDocument();
-  // 超过 12000 字符的输入按字符截断
-  fireEvent.change(sourceText,{target:{value:'a'.repeat(12005)}});
-  expect(within(basic).getByText('12000/12000')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
-  await waitFor(()=>expect(resumeApi.save).toHaveBeenCalled());
-  const savedItem = vi.mocked(resumeApi.save).mock.calls.at(-1)![1].sections[0].items[0];
-  expect(savedItem.sourceText).toHaveLength(12000);
-  expect(savedItem.editedFields).toContain('sourceText');
+it("edits ordinary entry source text and limits it to 12000 characters", async () => {
+  const entry = within(await openFirstProject(normalizeResumeDraft(draftWithSource({ sourceText: "既有原文" }))));
+  const sourceText = entry.getByLabelText(/详情原文/);
+  expect(sourceText).toHaveDisplayValue("既有原文");
+  expect(entry.getByText("4/12000")).toBeInTheDocument();
+  fireEvent.change(sourceText, { target: { value: "a".repeat(12005) } });
+  expect(entry.getByText("12000/12000")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  expect(savedProject().sourceText).toHaveLength(12000);
+  expect(savedProject().editedFields).toContain("sourceText");
 });
 
 it("reports candidate reparse failure and keeps the current draft open", async () => {
@@ -257,65 +258,44 @@ it("does not require the basic-info module switch when selected identity fields 
   await screen.findByRole("heading", { name: "基本信息" });
   expect(screen.queryByRole("checkbox", { name: "显示基本信息" })).not.toBeInTheDocument();
   expect(screen.getByText(/姓名用于作品集首屏/)).toBeInTheDocument();
-  expect(screen.queryByText(/请在基本信息中勾选姓名，以及邮箱或电话，再继续。/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/请在基本信息中填写姓名，以及邮箱或电话，再继续。/)).not.toBeInTheDocument();
 });
 
-it("marks age as private draft data rather than a publishable contact field", async () => {
-  const draft = structuredClone(fixture);
-  draft.sections.find(section => section.kind === "basicInfo")!.items[0].facts.push({ key: "age", label: "年龄", value: "30", included: true });
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1,
-    expiresAt: "2026-12-09T00:00:00Z" });
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const basic = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
-  const age = within(basic).getByDisplayValue("30").closest(".proof-fact-row")!;
-  expect(within(age as HTMLElement).queryByRole("checkbox")).toBeNull();
-  expect(age).toHaveTextContent("不进入作品集");
-});
 
-it("explains missing contact selection beside the confirm action", async () => {
-  const draft = structuredClone(fixture);
-  const basic = draft.sections.find((section) => section.kind === "basicInfo")!;
-  basic.visible = false;
-  basic.items[0].included = false;
-  basic.items[0].facts.forEach((fact) => { fact.included = false; });
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1,
-    expiresAt: "2026-12-09T00:00:00Z" });
+it("requires name and a filled contact only when continuing to style", async () => {
+  const draft = normalizeResumeDraft(fixture);
+  draft.sections[0].visible = false;
+  draft.sections[0].items[0].facts.forEach(fact => { fact.included = false; });
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const confirm = await screen.findByRole("button", { name: "确认并选择风格 →" });
+  const message = /请在基本信息中填写姓名，以及邮箱或电话/;
   await waitFor(() => expect(confirm).toBeEnabled());
-  expect(screen.getByText(/请在基本信息中勾选姓名，以及邮箱或电话/)).toBeInTheDocument();
+  expect(screen.getByText(message)).toBeVisible();
   fireEvent.click(confirm);
-  // 确认失败同样走挽留弹窗：文案就近展示且草稿不被提交
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent("请在基本信息中勾选姓名，以及邮箱或电话");
-  expect(vi.mocked(resumeApi.save)).not.toHaveBeenCalled();
+  expect(dialog).toHaveTextContent(message);
+  expect(resumeApi.save).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
-  const basicModule = screen.getByRole("heading", { name: "基本信息" }).closest("section")!;
-  const factChecks = within(basicModule).getAllByRole("checkbox", { name: "用于网站" });
-  fireEvent.click(factChecks[0]);
-  fireEvent.click(factChecks[1]);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.queryByText(/请在基本信息中勾选姓名，以及邮箱或电话，再继续。/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "合成作者" } });
+  expect(screen.getByText(message)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("电话"), { target: { value: "13900000000" } });
+  expect(screen.queryByText(message)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+  const phoneOnly = projectConfirmedResumeV3(vi.mocked(resumeApi.save).mock.calls.at(-1)![1]);
+  expect(phoneOnly.profile.email).toBe("");
+  expect(JSON.stringify(phoneOnly)).toContain("13900000000");
+  fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: "both@example.test" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+  await waitFor(() => {
+    const both = projectConfirmedResumeV3(vi.mocked(resumeApi.save).mock.calls.at(-1)![1]);
+    expect(both.profile.email).toBe("both@example.test");
+    expect(JSON.stringify(both)).toContain("13900000000");
+  });
 });
 
-it("keeps field-level privacy controls for required identity", async () => {
-  const draft = structuredClone(fixture);
-  const basic = draft.sections.find((section) => section.kind === "basicInfo")!;
-  basic.visible = true;
-  basic.items[0].included = false;
-  basic.items[0].facts[0].included = true;
-  basic.items[0].facts[1].included = true;
-  basic.items[0].facts[2].included = false;
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draft as never, revision: 1,
-    expiresAt: "2026-12-09T00:00:00Z" });
-
-  render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-
-  await screen.findByRole("heading", { name: "基本信息" });
-  expect(screen.queryByText("展示此条")).not.toBeInTheDocument();
-  expect(screen.getAllByRole("checkbox", { name: "用于网站" })).toHaveLength(3);
-  expect(screen.queryByText(/请在基本信息中勾选姓名，以及邮箱或电话，再继续。/)).not.toBeInTheDocument();
-});
 
 it("shows all ten modules, a private PDF preview, and saves manual additions", async () => {
   vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1,
@@ -437,7 +417,9 @@ it("keeps editing usable when the source excerpt request fails", async () => {
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   const basicSection = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
   await waitFor(() => expect(vi.mocked(resumeApi.blocks)).toHaveBeenCalled());
-  expect(within(basicSection).getByRole("textbox", { name: "呈现内容（可编辑）" })).toBeInTheDocument();
+  const name = within(basicSection).getByRole("textbox", { name: "姓名" });
+  fireEvent.change(name, { target: { value: "合成作者" } });
+  expect(name).toHaveValue("合成作者");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -558,12 +540,13 @@ it('keeps moved highlights unchecked and read-only until they return to a compat
 });
 
 it("edits supplement text, links and images on an entry", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1,
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithSource() as never, revision: 1,
     expiresAt: "2026-12-09T00:00:00Z" });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, draft) => ({ draft: { ...draft, revision: 2 },
     revision: 2, expiresAt: "2026-12-09T00:00:00Z" }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const basicSection = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const basicSection = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
   // 补充文字显示字数计数
   const supplementText = within(basicSection).getByLabelText(/补充说明/);
   fireEvent.change(supplementText, { target: { value: "主导开源项目" } });
@@ -582,9 +565,9 @@ it("edits supplement text, links and images on an entry", async () => {
   // 保存时补充内容进入草稿
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([,saved])=>
-    saved.sections[0].items[0].supplements?.images.some(image=>image.imageId==='img_1'))).toBe(true));
+    saved.sections[5].items[0].supplements?.images.some(image=>image.imageId==='img_1'))).toBe(true));
   const savedItem = vi.mocked(resumeApi.save).mock.calls.find(([,saved])=>
-    saved.sections[0].items[0].supplements?.images.some(image=>image.imageId==='img_1'))![1].sections[0].items[0];
+    saved.sections[5].items[0].supplements?.images.some(image=>image.imageId==='img_1'))![1].sections[5].items[0];
   expect(savedItem.supplements).toEqual({ text: "主导开源项目", links: [],
     images: [{ imageId: "img_1", caption: "" }] });
 });
@@ -598,7 +581,7 @@ it("keeps the draft in place and offers retry when saving fails", async () => {
       revision: 2, expiresAt: "2026-12-09T00:00:00Z" }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
   await screen.findByRole("heading", { name: "基本信息" });
-  fireEvent.change(screen.getByRole('textbox',{name:'标题'}),{target:{value:'待保存的人工修改'}});
+  fireEvent.change(screen.getByRole('textbox',{name:'姓名'}),{target:{value:'待保存的姓名'}});
   fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(/保存失败/);
@@ -614,9 +597,9 @@ it('automatically saves a changed entry after the debounce window',async()=>{
   vi.mocked(resumeApi.save).mockImplementation(async(_id,draft)=>({draft:{...draft,revision:draft.revision+1},revision:draft.revision+1,expiresAt:'2026-12-09T00:00:00Z'}));
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
   await screen.findByRole('heading',{name:'基本信息'});
-  fireEvent.change(screen.getByRole('textbox',{name:'标题'}),{target:{value:'自动保存的新标题'}});
+  fireEvent.change(screen.getByRole('textbox',{name:'姓名'}),{target:{value:'自动保存的姓名'}});
   await waitFor(()=>expect(vi.mocked(resumeApi.save)).toHaveBeenCalledTimes(1),{timeout:2000});
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[0].items[0].title).toBe('自动保存的新标题');
+  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[0].items[0].facts.find(fact => fact.key === 'name')?.value).toBe('自动保存的姓名');
   expect(screen.getByRole('status')).toHaveTextContent(/草稿已于 \d{2}:\d{2} 自动保存/);
 });
 
@@ -641,13 +624,14 @@ it('continues to style without an explicit review and keeps the low-confidence s
   expect(screen.getByTitle('原 PDF 预览')).toBeInTheDocument();
 });
 it('normalizes empty links but blocks a named link with no URL before PATCH', async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({draft:fixture as never, revision:1,expiresAt:''});
+  vi.mocked(resumeApi.read).mockResolvedValue({draft:draftWithSource() as never, revision:1,expiresAt:''});
   vi.mocked(resumeApi.save).mockImplementation(async (_id,draft)=>({draft,revision:1,expiresAt:''}));
   render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'添加链接'}));
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  fireEvent.click(screen.getByRole('button',{name:'添加链接'}));
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
   await waitFor(()=>expect(resumeApi.save).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[0].items[0].supplements?.links).toEqual([]);
+  expect(vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0].supplements?.links).toEqual([]);
   fireEvent.click(screen.getByRole('button',{name:'添加链接'}));
   fireEvent.change(screen.getByLabelText('链接名称 1'),{target:{value:'作品'}});
   fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
@@ -656,7 +640,7 @@ it('normalizes empty links but blocks a named link with no URL before PATCH', as
 });
 
 it.each([
-  ['basicInfo', '基本信息'], ['jobIntent', '求职意向'], ['selfEvaluation', '自我评价'],
+  ['jobIntent', '求职意向'], ['selfEvaluation', '自我评价'],
   ['education', '教育背景'], ['workExperience', '实习 / 工作经历'], ['projects', '项目经历'],
   ['awards', '荣誉奖项'], ['campusExperience', '校园经历'], ['skills', '专业技能'], ['other', '其他内容']
 ])('keeps an unfinished link editable across autosaves in %s', async (kind, label) => {
@@ -745,18 +729,19 @@ it('shows only the PDF source in the right column, without the gallery', async (
 });
 
 it('releases the uploaded file on the server when an entry image is removed', async () => {
-  const draft = normalizeResumeDraft(fixture);
-  draft.sections[0].items[0].supplements = { text: "", links: [], images: [{ imageId: "recover1", caption: "" }] };
+  const draft = normalizeResumeDraft(draftWithSource());
+  draft.sections[5].items[0].supplements = { text: "", links: [], images: [{ imageId: "recover1", caption: "" }] };
   vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: '' });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 1, expiresAt: '' }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
   expect(await screen.findByRole('img', { name: '补充图片 1' })).toHaveAttribute('src', '/api/resumes/resume-1/images/recover1');
   fireEvent.click(screen.getByRole('button', { name: '移除图片' }));
   await waitFor(() => expect(resumeApi.deleteImage).toHaveBeenCalledWith('resume-1', 'recover1'));
   await waitFor(() => expect(document.querySelector('img[src$="recover1"]')).toBeNull());
   // 引用同时从草稿里移除并立即保存
   await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([, saved]) =>
-    (saved.sections[0].items[0].supplements?.images ?? []).length === 0)).toBe(true));
+    (saved.sections[5].items[0].supplements?.images ?? []).length === 0)).toBe(true));
 });
 
 it('shows an unchanged save result without version history', async () => {
@@ -799,7 +784,7 @@ it("summarises autosave time in the sticky confirm bar", async () => {
   expect(bar).toHaveClass("proof-confirm-actions");
   // 底部栏在骨架态就已渲染（按钮 disabled），等草稿加载后摘要才出现
   expect(await within(bar).findByText(/草稿已保存/)).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("textbox", { name: "标题" }), { target: { value: "自动保存的新标题" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "姓名" }), { target: { value: "自动保存的姓名" } });
   await waitFor(() => expect(vi.mocked(resumeApi.save)).toHaveBeenCalledTimes(1));
   await within(bar).findByText(/草稿已于 \d{2}:\d{2} 自动保存/);
   // 摘要只报保存状态：低置信度模块不再计入「待确认 / 已核对」
@@ -922,21 +907,22 @@ it("moves save, reparse and back actions into the top bar and drops the status r
 });
 
 it("reorders supplement images from the entry row and saves the new order immediately", async () => {
-  const draft = normalizeResumeDraft(fixture);
-  draft.sections[0].items[0].supplements = { text: "", links: [],
+  const draft = normalizeResumeDraft(draftWithSource());
+  draft.sections[5].items[0].supplements = { text: "", links: [],
     images: [{ imageId: "img_1", caption: "" }, { imageId: "img_2", caption: "" }] };
   vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
   vi.mocked(resumeApi.save).mockImplementation(async (_id, next) => ({ draft: next, revision: 2, expiresAt: "" }));
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const entry = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const entry = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
   const row = (index: number) => within(entry).getByRole("img", { name: `补充图片 ${index}` }).closest<HTMLElement>(".proof-supplement-image")!;
   expect(within(row(1)).getByRole("button", { name: "上移图片 1" })).toBeDisabled();
   expect(within(row(2)).getByRole("button", { name: "下移图片 2" })).toBeDisabled();
   fireEvent.click(within(row(2)).getByRole("button", { name: "上移图片 2" }));
   await waitFor(() => expect(vi.mocked(resumeApi.save).mock.calls.some(([, saved]) =>
-    saved.sections[0].items[0].supplements?.images.map(image => image.imageId).join() === "img_2,img_1")).toBe(true));
+    saved.sections[5].items[0].supplements?.images.map(image => image.imageId).join() === "img_2,img_1")).toBe(true));
   const saved = vi.mocked(resumeApi.save).mock.calls.find(([, saved]) =>
-    saved.sections[0].items[0].supplements?.images[0].imageId === "img_2")![1].sections[0].items[0];
+    saved.sections[5].items[0].supplements?.images[0].imageId === "img_2")![1].sections[5].items[0];
   expect(saved.supplements?.images.map(image => image.imageId)).toEqual(["img_2", "img_1"]);
   expect(saved.editedFields).toContain("supplements");
   await waitFor(() => expect(within(entry).getByRole("img", { name: "补充图片 1" })).toHaveAttribute("src", "/api/resumes/resume-1/images/img_2"));
@@ -964,9 +950,10 @@ it("reorders images per entry without touching another entry that references the
 });
 
 it("shows image upload validation errors next to the entry images and clears them on success", async () => {
-  vi.mocked(resumeApi.read).mockResolvedValue({ draft: fixture as never, revision: 1, expiresAt: "" });
+  vi.mocked(resumeApi.read).mockResolvedValue({ draft: draftWithSource() as never, revision: 1, expiresAt: "" });
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const basic = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const basic = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
   const oversized = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
   fireEvent.change(within(basic).getByLabelText("上传图片"), { target: { files: [oversized] } });
   expect(await within(basic).findByRole("alert")).toHaveTextContent("每张图片不超过 5MB。");
@@ -978,11 +965,12 @@ it("shows image upload validation errors next to the entry images and clears the
 });
 
 it("focuses the image upload input from the entry header", async () => {
-  const draft = normalizeResumeDraft(fixture);
-  draft.sections[0].items[0].supplements = { text: "", links: [], images: [] };
+  const draft = normalizeResumeDraft(draftWithSource());
+  draft.sections[5].items[0].supplements = { text: "", links: [], images: [] };
   vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "" });
   render(<ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} />);
-  const basic = (await screen.findByRole("heading", { name: "基本信息" })).closest("section")!;
+  fireEvent.click(await screen.findByRole("button", { name: /^✓ 项目经历$/ }));
+  const basic = screen.getByRole("heading", { name: "项目经历" }).closest("section")!;
   fireEvent.click(within(basic).getByRole("button", { name: "+ 图片" }));
   expect(within(basic).getByLabelText("上传图片")).toHaveFocus();
 });
@@ -1032,7 +1020,7 @@ it("hides the card on basic info even with source text", async () => {
   Object.assign(draft.sections[0].items[0], { sourceText: "张三 13800000000" });
   await openFirstProject(draft);
   fireEvent.click(checklist().getByRole("button", { name: /基本信息/ }));
-  const basic = screen.getByRole("article", { name: "基本信息条目 1" });
+  const basic = screen.getByRole("article", { name: "基本信息条目" });
   expect(within(basic).queryByText("AI 建议")).toBeNull();
   expect(within(basic).queryByRole("button", { name: "接受建议" })).toBeNull();
 });
@@ -1180,4 +1168,83 @@ it("reopens the editor at the source panel width the author left it", async () =
   } finally {
     localStorage.removeItem(SOURCE_PANEL_WIDTH_KEY);
   }
+});
+
+
+it.each(['email', 'phone'] as const)('continues to style with only %s filled as the contact', async key => {
+  const draft = normalizeResumeDraft(fixture);
+  for (const fact of draft.sections[0].items[0].facts) {
+    fact.included = fact.key === 'name' || fact.key === key;
+    if (fact.key === key) fact.value = key === 'email' ? 'only@example.test' : '13800000000';
+  }
+  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:''});
+  vi.mocked(resumeApi.save).mockImplementation(async (_id,next) => ({draft:next,revision:2,expiresAt:''}));
+  render(<StrictMode><ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/></StrictMode>);
+  await screen.findByLabelText('姓名');
+  expect(screen.getByLabelText(key === 'email' ? '电话' : '邮箱')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('姓名'), {target:{value:'仅一种联系方式的作者'}});
+  await expectNavigation(async () => { fireEvent.click(screen.getByRole('button',{name:'确认并选择风格 →'})); });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('opens the identity form from the missing-contact hint after another module is selected', async () => {
+  const draft = normalizeResumeDraft(fixture);
+  draft.sections[0].items[0].facts.forEach(fact => { fact.included = false; });
+  vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt:''});
+  render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
+  await screen.findByLabelText('姓名');
+  fireEvent.click(checklist().getByRole('button',{name:/项目经历/}));
+  expect(screen.queryByLabelText('姓名')).toBeNull();
+  fireEvent.click(screen.getByRole('link',{name:'返回基本信息 ↑'}));
+  expect(screen.getByLabelText('姓名')).toBeVisible();
+  expect(screen.getByLabelText('邮箱')).toBeVisible();
+  expect(screen.getByLabelText('电话')).toBeVisible();
+});
+
+
+it('preserves private legacy supplement links when recovering and saving the identity form', async () => {
+  const draft = normalizeResumeDraft(fixture), edited = structuredClone(draft);
+  const supplements = {text:'旧私有补充',links:[{url:'https://',label:'未完成的私有链接'}],images:[]};
+  edited.sections[0].items[0].supplements = {...supplements,links:[...supplements.links,{url:'',label:''}]};
+  const expiresAt = '2099-01-01T00:00:00Z';
+  const delta = localDraft.makeLocalDelta(draft,edited,'scope-private-link','resume-1',expiresAt);
+  const readCache = vi.spyOn(localDraft,'getLocalDelta').mockResolvedValueOnce(delta);
+  try {
+    vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt,cacheScope:'scope-private-link'});
+    vi.mocked(resumeApi.save).mockImplementation(async (_id,next) => ({
+      draft:{...validateResumeDraftV2(next,sourceFixture),revision:next.revision+1},revision:next.revision+1,expiresAt
+    }));
+    render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'恢复本机修改'}));
+    fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'恢复后更新的作者'}});
+    fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+    await waitFor(() => expect(resumeApi.save).toHaveBeenCalled());
+    const saved = vi.mocked(resumeApi.save).mock.calls.at(-1)![1];
+    expect(saved.sections[0].items[0].supplements).toEqual(supplements);
+    expect(JSON.stringify(projectConfirmedResumeV3(saved))).not.toContain('未完成的私有链接');
+    await expectNavigation(async () => {fireEvent.click(screen.getByRole('button',{name:'确认并选择风格 →'}));});
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally {readCache.mockRestore();}
+});
+
+it.each(['example.test',''])('keeps an out-of-contract private link %j as an input error without autosave retries', async url => {
+  const draft = normalizeResumeDraft(fixture), edited = structuredClone(draft);
+  edited.sections[0].items[0].supplements = {text:'',links:[{url,label:'未完成链接'}],images:[]};
+  const expiresAt = '2099-01-01T00:00:00Z';
+  const delta = localDraft.makeLocalDelta(draft,edited,'scope-invalid-private','resume-1',expiresAt);
+  const readCache = vi.spyOn(localDraft,'getLocalDelta').mockResolvedValueOnce(delta);
+  try {
+    vi.mocked(resumeApi.read).mockResolvedValue({draft,revision:1,expiresAt,cacheScope:'scope-invalid-private'});
+    vi.mocked(resumeApi.save).mockImplementation(async (_id,next) => ({
+      draft:validateResumeDraftV2(next,sourceFixture),revision:next.revision,expiresAt
+    }));
+    render(<ResumeEditorPage params={Promise.resolve({resumeId:'resume-1'})}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'恢复本机修改'}));
+    vi.useFakeTimers();
+    fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'更新作者'}});
+    await act(async () => {await vi.advanceTimersByTimeAsync(12000);});
+    expect(screen.getByRole('status')).toHaveTextContent('链接地址无效');
+    expect(screen.getByRole('status')).not.toHaveTextContent('保存失败');
+    expect(resumeApi.save).not.toHaveBeenCalled();
+  } finally {vi.useRealTimers();readCache.mockRestore();}
 });

@@ -1,6 +1,7 @@
 import { leaseWaitMs } from "../queue-notifications.mjs";
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { resumeError } from '../../../../../packages/storage/src/resumes/files.mjs';
+import { planFromLayout } from '../../lib/resumeLayout.ts';
 import { planFromPdf, planFromPages } from '../resume-plan.mjs';
 export async function handleInternalResumeAgentRoutes({
   req,
@@ -19,7 +20,7 @@ export async function handleInternalResumeAgentRoutes({
   const queue = repository.queue;
   if (parts.length === 4 && parts[3] === 'lease' && req.method === 'POST') {
     const input = await bodyJson(req, 4096);
-    const take = () => queue.lease(input?.workerId, { supportsPresentationHighlights: input?.supportsPresentationHighlights === true });
+    const take = () => queue.lease(input?.workerId, { supportedResumeWorkflows: input?.supportedResumeWorkflows, supportsPresentationHighlights: input?.supportsPresentationHighlights === true });
     const task = queueNotifications
       ? await queueNotifications.claim("resume_parse_tasks", leaseWaitMs(input?.waitMs), req.signal, take)
       : await take();
@@ -45,13 +46,25 @@ export async function handleInternalResumeAgentRoutes({
     res.end(bytes);
     return true;
   }
+  if (action === 'layout-plan' && ['GET','POST'].includes(req.method)) {
+    const build = async () => {
+      const layout = await bodyJson(req, 8 * 1024 * 1024);
+      try {
+        return {layout, plan: planFromLayout(layout)};
+      } catch {
+        throw resumeError(400, 'INVALID_LAYOUT_PLAN');
+      }
+    };
+    sendJson(res, 200, await queue.layoutPlan(id, req.headers['x-agent-lease'], req.method === 'POST' ? build : null));
+    return true;
+  }
   if (req.method === 'GET' && action === 'plan') {
-    const bytes = await queue.source(id, req.headers['x-agent-lease']);
+    const bytes = await queue.source(id, req.headers['x-agent-lease'], true);
     sendJson(res, 200, await planFromPdf(bytes));
     return true;
   }
   if (req.method === 'POST' && action === 'plan') {
-    await queue.source(id, req.headers['x-agent-lease']);
+    await queue.source(id, req.headers['x-agent-lease'], true);
     const input = await bodyJson(req, 250_000);
     if (!Array.isArray(input?.pages) || input.pages.length < 1 || input.pages.length > 20
         || input.pages.some(page => typeof page !== 'string' || page.length > 200_000)

@@ -3,11 +3,14 @@ import pg from "pg";
 import initialSchema from "./migrations/001-initial.mjs";
 import unifiedProjects from "./migrations/003-unified-projects.mjs";
 
+import resumeLayoutSnapshots from "./migrations/004-resume-layout-snapshots.mjs";
+
 const migrations = [
   [1, initialSchema],
   [2, `DROP INDEX generation_project;
     CREATE INDEX generation_project ON generations(project_id) WHERE project_id IS NOT NULL;`],
-  [3, unifiedProjects]
+  [3, unifiedProjects],
+  [4, resumeLayoutSnapshots]
 ];
 
 export function databaseOptions(connectionString, schema = "public") {

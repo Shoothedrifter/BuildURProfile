@@ -24,7 +24,9 @@ const portrait = await generationService.savePortrait("test-owner", `data:${port
 const queuedPortrait = await seedLegacyPortrait(db, "test-owner", { brief, idempotencyKey: "python-bridge-photo", portraitAssetId: portrait.id });
 const resumeRepository = createResumeRepository({db,root:join(root,'resumes')});
 const ocrRequested=process.env.AGENT_TEST_OCR==='1';
-const uploadedResume = await resumeRepository.upload('test-owner',pdf(1,!ocrRequested),'synthetic.pdf','application/pdf');
+const pdfBytes = process.env.AGENT_TEST_PDF_BASE64
+  ? Buffer.from(process.env.AGENT_TEST_PDF_BASE64, 'base64') : pdf(1, !ocrRequested);
+const uploadedResume = await resumeRepository.upload('test-owner',pdfBytes,'synthetic.pdf','application/pdf');
 const parsedResume = await resumeRepository.queue.parse('test-owner',{fileId:uploadedResume.fileId,idempotencyKey:'python-resume-bridge',ocrRequested});
 const token = process.env.AGENT_SERVICE_TOKEN;
 const server = createPaymentHttpServer({ db, service: {}, generationService, resumeRepository,

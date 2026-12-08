@@ -1,5 +1,7 @@
 import { validateImage } from '../generation/assets.mjs';
-import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { isCanonicalWorkflow, verifyCanonicalCompletion } from './canonical.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { transaction } from '../database.mjs';
 import { resumeError } from './files.mjs';
 import { validateResumeSource } from '../../../contracts/src/resume-source.ts';
@@ -11,9 +13,10 @@ const STAGES = ['queued', 'validate_source', 'extract_layout', 'ocr_pages', 'cla
 const ERRORS = new Set(['PARSE_TIMEOUT', 'PARSE_FAILED', 'FILE_TYPE_INVALID', 'PDF_PAGE_LIMIT', 'PDF_ENCRYPTED', 'PDF_NO_TEXT',
   'OCR_UNAVAILABLE','OCR_LANGUAGE_MISSING','OCR_TIMEOUT','OCR_NO_TEXT','OCR_FAILED','REVISION_CONFLICT']);
 const iso = value => new Date(value).toISOString().replace('.000Z', 'Z');
-const usesOcr = version => version === 'resume-parse-v3' || version === 'resume-parse-v5';
-const supportsHighlights = version => version === 'resume-parse-v4' || version === 'resume-parse-v5';
-const newWorkflow = ocrRequested => ocrRequested ? 'resume-parse-v5' : 'resume-parse-v4';
+const usesOcr = version => version === 'resume-parse-v3' || version === 'resume-parse-v5' || version === 'resume-parse-v7';
+const supportsHighlights = version => version === 'resume-parse-v4' || version === 'resume-parse-v5' || isCanonicalWorkflow(version);
+const newWorkflow = ocrRequested => process.env.RESUME_CANONICAL_ENABLED === '1'
+  ? (ocrRequested ? 'resume-parse-v7' : 'resume-parse-v6') : (ocrRequested ? 'resume-parse-v5' : 'resume-parse-v4');
 
 /** Private parse queue. No PDF bytes or source text are stored in task rows. */
 export function createResumeParseQueue({
@@ -369,15 +372,20 @@ export function createResumeParseQueue({
         };
       });
     },
-    async lease(workerId, { supportsPresentationHighlights = true } = {}) {
+    async lease(workerId, { supportsPresentationHighlights = true, supportedResumeWorkflows } = {}) {
       if (typeof workerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(workerId)) throw resumeError(400, 'INVALID_WORKER');
+      const versions = supportedResumeWorkflows === undefined
+        ? ['resume-parse-v2','resume-parse-v3', ...(supportsPresentationHighlights ? ['resume-parse-v4','resume-parse-v5'] : [])]
+        : supportedResumeWorkflows;
+      if (!Array.isArray(versions) || versions.length > 32 || versions.some(v => typeof v !== 'string')) {
+        throw resumeError(400, 'INVALID_WORKER');
+      }
       return await transaction(db, async () => {
         await sweep();
         const row = await db.prepare(`SELECT t.* FROM resume_parse_tasks t JOIN resumes r ON r.id=t.resume_id JOIN resume_files f ON f.id=r.file_id
           WHERE t.status='QUEUED' AND t.next_attempt_at<=? AND f.expires_at>?
-            AND (workflow_version IN ('resume-parse-v1','resume-parse-v2','resume-parse-v3')
-              OR (? AND workflow_version IN ('resume-parse-v4','resume-parse-v5')))
-          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), supportsPresentationHighlights);
+            AND (CASE WHEN workflow_version='resume-parse-v1' THEN 'resume-parse-v2' ELSE workflow_version END) = ANY(?::text[])
+          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), versions);
         if (!row) return null;
         const token = randomUUID();
         const workflowVersion = row.workflow_version === 'resume-parse-v1' ? 'resume-parse-v2' : row.workflow_version;
@@ -398,8 +406,39 @@ export function createResumeParseQueue({
         };
       });
     },
-    async source(id, token) {
+    async layoutPlan(id, token, createBundle) {
+      const task = await requireLease(id, token);
+      if (!isCanonicalWorkflow(task.workflow_version)) throw resumeError(400, 'INVALID_WORKFLOW');
+      const bytes = await repository.readFile(task.owner_session_id, task.file_id);
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      const pending = createBundle ? await createBundle() : null;
+      return await transaction(db, async () => {
+        // Parse and purge acquire the file row before the resume row. Recheck
+        // the lease after this lock wait so an expired worker cannot commit.
+        const file = await liveFile(task.owner_session_id, task.file_id, true);
+        const row = await requireLease(id, token, false, true);
+        const prior = await db.prepare('SELECT * FROM resume_layout_snapshots WHERE task_id=? AND file_id=?').get(id,file.id);
+        if (!prior && !pending) throw resumeError(404, 'LAYOUT_PLAN_NOT_FOUND');
+        const existing = prior && {layout:JSON.parse(prior.layout_json), plan:JSON.parse(prior.plan_json)};
+        const layout = (pending ?? existing).layout;
+        const ocrPages = new Set(layout.spans.filter(s => s.sourceType === 'ocr').map(s => s.page));
+        const allowed = JSON.parse(file.empty_pages_json ?? 'null');
+        if (layout.fileId !== file.id || layout.pageCount !== file.page_count || layout.documentHash !== hash
+            || layout.uploadedAt !== iso(file.uploaded_at) || layout.expiresAt !== iso(file.expires_at)
+            || (usesOcr(row.workflow_version) ? allowed && [...ocrPages].some(page => !allowed.includes(page)) : ocrPages.size)
+            || (existing && pending && !isDeepStrictEqual(existing.layout,layout))) throw resumeError(400,'INVALID_LAYOUT_PLAN');
+        if (existing) return existing;
+        const lineage = await db.prepare('SELECT layout_json FROM resume_layout_snapshots WHERE file_id=? AND source_revision=? LIMIT 1')
+          .get(file.id,layout.sourceRevision);
+        if (lineage && !isDeepStrictEqual(JSON.parse(lineage.layout_json), layout)) throw resumeError(400,'INVALID_LAYOUT_PLAN');
+        await db.prepare('INSERT INTO resume_layout_snapshots(task_id,file_id,source_revision,layout_json,plan_json) VALUES(?,?,?,?,?)')
+          .run(id,file.id,layout.sourceRevision,JSON.stringify(layout),JSON.stringify(pending.plan));
+        return pending;
+      });
+    },
+    async source(id, token, legacyPlan = false) {
       const row = await requireLease(id, token);
+      if (legacyPlan && isCanonicalWorkflow(row.workflow_version)) throw resumeError(400,'INVALID_WORKFLOW');
       return await repository.readFile(row.owner_session_id, row.file_id);
     },
     async heartbeat(id, token, {
@@ -420,9 +459,13 @@ export function createResumeParseQueue({
       return await transaction(db, async () => {
         const task = await requireLease(id, token, false, true),
           file = await liveFile(task.owner_session_id, task.file_id);
+        const canonical = isCanonicalWorkflow(task.workflow_version);
+        const snapshot = canonical && await db.prepare('SELECT layout_json,plan_json FROM resume_layout_snapshots WHERE task_id=? AND file_id=?').get(id,file.id);
         let cleanSource, cleanDraft;
         try {
-          cleanSource = validateResumeSource(source);
+          cleanSource = canonical ? verifyCanonicalCompletion(
+            {layout:JSON.parse(snapshot.layout_json),plan:JSON.parse(snapshot.plan_json)}, source, draft)
+            : validateResumeSource(source);
           cleanDraft = validateResumeDraft(draft, cleanSource);
         } catch {
           throw resumeError(400, 'INVALID_DRAFT');
@@ -432,7 +475,7 @@ export function createResumeParseQueue({
         const ocrBlocks = cleanSource.version === 'resume-source-v2'
           ? cleanSource.blocks.filter(block => block.sourceType === 'ocr') : [];
         if (cleanSource.fileId !== file.id || cleanSource.pageCount !== file.page_count || cleanSource.uploadedAt !== iso(file.uploaded_at) || cleanSource.expiresAt !== iso(file.expires_at) || cleanDraft.resumeId !== task.resume_id || cleanDraft.revision !== 1
-          || (ocr ? cleanSource.version !== 'resume-source-v2' || !ocrBlocks.length : cleanSource.version !== 'resume-source-v1')
+          || (!canonical && (ocr ? cleanSource.version !== 'resume-source-v2' || !ocrBlocks.length : cleanSource.version !== 'resume-source-v1'))
           || (task.workflow_version === 'resume-parse-v5' && ocrPages
             && ocrBlocks.some(block => !ocrPages.includes(block.page)))) throw resumeError(400, 'INVALID_DRAFT');
         const covered = new Set(cleanDraft.sections.flatMap(s => s.items.flatMap(i => i.sourceBlockIds)));

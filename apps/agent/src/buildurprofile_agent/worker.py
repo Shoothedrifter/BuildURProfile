@@ -10,13 +10,10 @@ import uuid
 from contextlib import suppress
 from typing import Any
 
-import httpx
-
 from .graph import SUPPORTED_WORKFLOWS, build_generation_graph, task_input
-from .graphs.resume_parse import build_resume_parse_graph
-from .skills.ocr import OcrError
+from .graphs.resume_parse import ResumeParseFailure, build_resume_parse_graph, resume_parse_failure
 from .providers.base import ImageProviderError
-from .providers.text_model import ResumeTextModelError, build_text_model
+from .providers.text_model import build_text_model
 from .skills.registry import SkillRegistry, default_registry
 from .transport.node_api import (
     AgentTask, CancelRequested, LeaseLost, NodeAgentClient, RESUME_WORKFLOWS, ResumeParseTask,
@@ -134,7 +131,7 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
         state = {"task_id": task.id, "file_id": task.file_id, "resume_id": task.resume_id,
                  "workflow_version": task.workflow_version, "stage": "queued"}
         processing = asyncio.create_task(run.graph.ainvoke(state, config={"configurable": {
-            "thread_id": f"resume:{task.id}:{task.lease_token}"}}))
+            "thread_id": f"resume:{task.id}:{uuid.uuid4()}"}}))
         heart = asyncio.create_task(renew())
         await processing
         status = await client.heartbeat_resume(task)
@@ -159,17 +156,10 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
     except LeaseLost:
         log.warning("resume parse lease lost id=%s", task.id)
     except Exception as error:
-        code = (error.code if isinstance(error, OcrError)
-                else "SKILL_VERSION_MISMATCH" if "SKILL_VERSION_MISMATCH" in str(error)
-                else "PDF_NO_TEXT" if "no extractable text" in str(error)
-                else "PARSE_FAILED")
-        retryable = (isinstance(error, ResumeTextModelError) and error.retryable
-                     or isinstance(error, OcrError) and error.code == "OCR_TIMEOUT"
-                     or isinstance(error, (httpx.TransportError, httpx.TimeoutException)))
-        reason_code = error.reason if isinstance(error, ResumeTextModelError) else "PARSER_ERROR"
-        log.warning("resume parse failed id=%s code=%s reason=%s", task.id, code, reason_code)
+        failure = error if isinstance(error, ResumeParseFailure) else resume_parse_failure(error)
+        log.warning("resume parse failed id=%s code=%s reason=%s", task.id, failure.code, failure.reason)
         with suppress(LeaseLost):
-            await client.fail_resume(task, code, retryable=retryable)
+            await client.fail_resume(task, failure.code, retryable=failure.retryable)
     finally:
         if heart:
             heart.cancel()

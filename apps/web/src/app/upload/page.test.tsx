@@ -83,8 +83,8 @@ it("keeps the retention notice before uploading, then queues Agent parse", async
   await screen.findByText(/✓ 页数/);
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
-  // 解析阶段映射到四步列表的「AI 正在按模块整理」，同时展示百分比进度
-  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("AI 正在按模块整理"));
+  // 解析阶段映射到四步列表的「识别简历模块和条目」，同时展示百分比进度
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("识别简历模块和条目"));
   expect(screen.getByRole("status")).toHaveTextContent("45%");
   expect(sessionStorage.getItem("burp-agent-resume-id")).toBe("resume-1");
   view.unmount();

@@ -32,7 +32,9 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 新图顺序为：校验输入 → 选择 Skill 计划 → 固定模板映射 → 注入确认内容 → 可选肖像 → 最终 QA → 提交配置。旧图保留评分节点。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
 
-新上传路径由 `resume-parse-v4/v5` 独立队列和 LangGraph 图解析，并兼容已排队的 v2/v3 任务。Web 在私有原件或本机 OCR 文字上复用旧浏览器解析算法，生成仅供 Agent 使用的 `resume-parse-plan-v1` 模块和条目锚点；Python 将来源块对齐锚点，再由 `resume.format.v1/v2` 文本模型逐条整理标题与正文，不能自由拆分或合并条目。用户明确选择时，OCR 工作流只对无文字页运行本机 OCR，私有 `resume-source-v2` 标记 OCR 来源与置信度。固定映射和来源校验由代码执行，详见[解析流程 v2](../agent/resume-anchored-formatting.md)。十模块草稿经会话隔离持久化；用户在编辑页对照原 PDF 保存、排序、拆合、自动保存与恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`；`needsReview` 只是 Agent 留下的置信度信号，不拦截投影或入队。原件、块、草稿和历史从上传起 30 天自动删除，可提前删除。重解析候选独立于当前草稿，并在 revision 相同时才可应用。旧浏览器规则解析仍作为明确标注的兼容入口，候选只留浏览器内存；模型失败不回退旧路径。
+简历上传后由独立队列和 LangGraph 图解析。默认新任务使用 `resume-parse-v4/v5`，Web 依据私有原件或本机 OCR 文字生成 `resume-parse-plan-v1`，再由 Agent 对齐来源块并格式化。已排队的 v2/v3 继续按各自合同执行。启用 `RESUME_CANONICAL_ENABLED=1` 后，新任务使用 `resume-parse-v6/v7`。Web 在 Agent 提取的统一版面上划分条目并保存私有快照，Agent 根据引用生成来源块并用 `resume.format.v3` 整理普通条目。用户主动选择 OCR 时，仅识别缺少原生文字的扫描页。Web 入库时从快照重新物化并验证来源、条目归属、原文和身份事实。模型失败保留可重试状态或按错误结束任务。版本和模型配置见 [Agent 文档](../agent/README.md)。
+
+十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。旧浏览器解析作为兼容入口，候选只留浏览器内存。
 
 校园经历和荣誉奖项按条目保存 `presentationHighlights`。来源定位和未勾选候选留在私有草稿。公开 `resume-v3` 省略该字段时兼容旧展示，空数组表示已关闭高亮，有值时只包含用户确认的成果。
 
@@ -58,12 +60,16 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 | `POST /tasks/:id/complete` | `{leaseToken,config}` → `{ok}` |
 | `POST /tasks/:id/fail` | `{leaseToken,errorCode,retryable}` → `{ok}` |
 | `POST /tasks/:id/ack-cancel` | `{leaseToken}` → `{ok}` |
+| `POST /resume-tasks/lease` | `{workerId,waitMs?,supportedResumeWorkflows?}` → `204` 或解析任务及租约 |
+| `POST /resume-tasks/:id/layout-plan` | v6/v7 的 `x-agent-lease` 和 `resume-layout-v1`（最多 8 MiB）→ `{layout,plan}`。Web 验证原件哈希、文件归属、页数和期限，持久化不可变任务快照 |
+| `GET /resume-tasks/:id/layout-plan` | v6/v7 的 `x-agent-lease` → `{layout,plan}`，快照尚未创建时返回 `404` |
+| `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft}` → `{ok}`。v6/v7 必须提交与快照一致的 `resume-source-v3` |
 
-除照片下载和成图上传外使用 JSON。解析与生成 Worker 在领取时可通过 `supportsPresentationHighlights: true` 声明支持新成果字段，生成 Worker 通过 `supportsPixelWorld: true` 声明支持 v7。未声明的 Worker 继续领取兼容任务。所有任务接口同时校验正在运行且未过期的租约。
+除文件和图片传输外使用 JSON。旧解析 Worker 仍可使用 `supportsPresentationHighlights: true` 声明支持 v4/v5。v6/v7 仅由 `supportedResumeWorkflows` 显式包含该版本的 Worker 领取。生成 Worker 继续通过 `supportsPresentationHighlights` 和 `supportsPixelWorld` 声明支持的合同。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
 
 ## 可靠性与存储
 
-任务具有会话所有者、幂等键、工作流版本、次数、状态、租约和退避时间。执行中每 15 秒续租；写结果必须核对租约，过期 worker 不得覆盖新结果。每次租约使用独立 checkpoint thread；重试重跑确定性节点，通过成图资产 ID 幂等复用已写入产物。
+任务具有会话所有者、幂等键、工作流版本、次数、状态、租约和退避时间。执行中每 15 秒续租。每次尝试使用独立 checkpoint 线程，写结果前核对租约。解析进入节点时更新阶段，百分比表示已完成进度。重试重新执行编排，并可在新租约下读回同一解析任务的私有快照，或通过资产 ID 复用已写入的成图。
 
 排队任务可立即取消，运行中任务标记取消并尽力终止外部请求。已发出的供应商调用可能计费，取消不承诺退款。限流和暂不可用有限重试，超时不自动重试以降低重复计费风险。
 

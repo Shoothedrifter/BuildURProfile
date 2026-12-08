@@ -1,0 +1,221 @@
+{
+  "layout": {
+    "version": "resume-layout-v1",
+    "extractionVersion": "canonical-layout-v1",
+    "fileId": "file-test",
+    "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "uploadedAt": "2026-11-09T00:00:00Z",
+    "expiresAt": "2026-12-09T00:00:00Z",
+    "pageCount": 2,
+    "pages": [
+      {
+        "page": 1,
+        "width": 400,
+        "height": 240
+      },
+      {
+        "page": 2,
+        "width": 400,
+        "height": 240
+      }
+    ],
+    "rules": [
+      {
+        "page": 1,
+        "bbox": [
+          0,
+          10,
+          380,
+          10
+        ]
+      }
+    ],
+    "spans": [
+      {
+        "spanId": "s0",
+        "page": 1,
+        "bbox": [
+          10,
+          20,
+          90,
+          40
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "姓名𠮷秋",
+        "sourceType": "pdf",
+        "ocrConfidence": null
+      },
+      {
+        "spanId": "s1",
+        "page": 1,
+        "bbox": [
+          10,
+          40,
+          90,
+          60
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "项目开发",
+        "sourceType": "pdf",
+        "ocrConfidence": null
+      },
+      {
+        "spanId": "s2",
+        "page": 2,
+        "bbox": [
+          10,
+          60,
+          90,
+          80
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "续行",
+        "sourceType": "pdf",
+        "ocrConfidence": null
+      }
+    ]
+  },
+  "plan": {
+    "version": "resume-parse-plan-v2",
+    "fileId": "file-test",
+    "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "anchors": [
+      {
+        "anchorId": "a0",
+        "kind": "basicInfo",
+        "sourceRefs": [
+          {
+            "spanId": "s0",
+            "start": 2,
+            "end": 4
+          }
+        ],
+        "needsReview": false
+      },
+      {
+        "anchorId": "a1",
+        "kind": "projects",
+        "sourceRefs": [
+          {
+            "spanId": "s1",
+            "start": 0,
+            "end": 4
+          },
+          {
+            "spanId": "s2",
+            "start": 0,
+            "end": 2
+          }
+        ],
+        "needsReview": true
+      }
+    ],
+    "identityFields": [
+      {
+        "key": "name",
+        "label": "姓名",
+        "value": "𠮷秋",
+        "sourceRefs": [
+          {
+            "spanId": "s0",
+            "start": 2,
+            "end": 4
+          }
+        ],
+        "confidence": 1
+      }
+    ],
+    "nonContentRefs": [
+      {
+        "spanId": "s0",
+        "start": 0,
+        "end": 2,
+        "reason": "heading"
+      }
+    ]
+  },
+  "source": {
+    "extractionVersion": "canonical-layout-v1",
+    "fileId": "file-test",
+    "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "uploadedAt": "2026-11-09T00:00:00Z",
+    "expiresAt": "2026-12-09T00:00:00Z",
+    "pageCount": 2,
+    "version": "resume-source-v3",
+    "blocks": [
+      {
+        "page": 1,
+        "bbox": [
+          10,
+          20,
+          90,
+          40
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "𠮷秋",
+        "sourceType": "pdf",
+        "ocrConfidence": null,
+        "sourceRefs": [
+          {
+            "spanId": "s0",
+            "start": 2,
+            "end": 4
+          }
+        ],
+        "readingOrder": 0,
+        "blockId": "b0_2_4"
+      },
+      {
+        "page": 1,
+        "bbox": [
+          10,
+          40,
+          90,
+          60
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "项目开发",
+        "sourceType": "pdf",
+        "ocrConfidence": null,
+        "sourceRefs": [
+          {
+            "spanId": "s1",
+            "start": 0,
+            "end": 4
+          }
+        ],
+        "readingOrder": 1,
+        "blockId": "b1_0_4"
+      },
+      {
+        "page": 2,
+        "bbox": [
+          10,
+          60,
+          90,
+          80
+        ],
+        "fontSize": 12,
+        "bold": false,
+        "text": "续行",
+        "sourceType": "pdf",
+        "ocrConfidence": null,
+        "sourceRefs": [
+          {
+            "spanId": "s2",
+            "start": 0,
+            "end": 2
+          }
+        ],
+        "readingOrder": 0,
+        "blockId": "b2_0_2"
+      }
+    ]
+  }
+}

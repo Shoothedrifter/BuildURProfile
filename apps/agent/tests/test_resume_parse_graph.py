@@ -282,3 +282,244 @@ async def test_cancelled_resume_does_not_complete():
     await process_resume_task(task, client, FakeModel(), default_registry(), MemorySaver())
     assert client.completed is None
     assert client.failed == "CANCELLED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [None, "classify_sections", "format_items"])
+async def test_canonical_graph_uses_snapshot_stage_and_cancellation(stop):
+    task = ResumeParseTask("task-new", "lease-new", "resume-parse-v6", "resume-new", "file-new", 1,
+                           "2026-11-09T00:00:00Z", "2026-12-09T00:00:00Z")
+
+    class Client(FakeClient):
+        async def resume_layout_plan(self, task, layout=None):
+            if layout is None:
+                return None
+            assert self.stages[-1] == "classify_sections"
+            if stop == "classify_sections":
+                raise ValueError("synthetic failure")
+            anchors = []
+            fields = []
+            for i, span in enumerate(layout["spans"]):
+                ref = {"spanId": span["spanId"], "start": 0, "end": len(span["text"])}
+                anchors.append({"anchorId": f"a{i}", "kind": "basicInfo", "sourceRefs": [ref], "needsReview": False})
+                if i < 3:
+                    key = ["name", "email", "phone"][i]
+                    fields.append({"key": key, "label": key, "value": span["text"], "sourceRefs": [ref], "confidence": 1})
+            return {"layout": layout, "plan": {"version": "resume-parse-plan-v2", "fileId": task.file_id,
+                "sourceRevision": layout["sourceRevision"], "anchors": anchors, "identityFields": fields,
+                "nonContentRefs": []}}
+
+        async def heartbeat_resume(self, task, *, stage=None, progress=None):
+            self.stages.append(stage)
+            self.last_progress = progress
+            return {"ok": True, "cancelRequested": stage == stop == "format_items"}
+
+    client = Client(pdf_at((20, 200, "Alex"), (20, 170, "sample2042 @example. test"),
+                           (20, 140, "13924681357"), (20, 110, "MA")))
+    saver = MemorySaver()
+    await process_resume_task(task, client, object(), default_registry(), saver)
+    if stop:
+        assert client.stages[-1] == stop
+        assert client.failed == ("CANCELLED" if stop == "format_items" else "PARSE_FAILED")
+        assert not client.completed
+        if stop == "classify_sections":
+            assert client.last_progress == 20
+    else:
+        assert client.failed is None
+        assert client.completed[0]["version"] == "resume-source-v3"
+        items = client.completed[1]["sections"][0]["items"]
+        assert [[(f["key"], f["value"], f["included"]) for f in i["facts"]] for i in items] == [
+            [("name", "Alex", False)], [("email", "sample2042@example.test", False)],
+            [("phone", "13924681357", False)], []]
+        assert "sample2042" not in str(saver.storage)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["success", "failure", "cancel", "timeout"])
+async def test_canonical_formatter_bounds_batch_size_concurrency_and_lifetime(mode):
+    import asyncio
+    from dataclasses import replace
+    from buildurprofile_agent.layout_contracts import materialize_source
+    fixture = json.loads((Path(__file__).resolve().parents[3] / "packages/contracts/fixtures/resume-layout-golden.v1.json").read_text())
+    source = materialize_source(fixture["layout"], fixture["plan"])
+    lengths = [1000] * 32 + [12000, 1]
+    anchors = [{"anchorId": f"a{i}", "kind": "projects", "page": 1, "text": "A"*size,
+                "needsReview": False} for i, size in enumerate(lengths)]
+    started = asyncio.Event()
+    calls = []
+    active = 0
+    peak = 0
+
+    class Model:
+        async def generate_json(self, name, schema, prompt):
+            nonlocal active, peak
+            batch = json.loads(prompt.split("\n", 1)[1])
+            calls.append([len(a["text"]) for a in batch])
+            active += 1
+            peak = max(peak, active)
+            try:
+                if active == 3:
+                    started.set()
+                if mode == "failure" and batch[0]["anchorId"] == "a0":
+                    await started.wait()
+                    raise ValueError("synthetic failure")
+                if mode != "success":
+                    await asyncio.Event().wait()
+                await asyncio.sleep(.001)
+                return {"items": [dict(anchorId=a["anchorId"], kind="projects", title="A", details="A", confidence=1)
+                                  for a in reversed(batch)]}
+            finally:
+                active -= 1
+
+    registry = default_registry()
+    assert registry.describe("resume.format.v3")["timeoutSeconds"] == 120
+    if mode == "timeout":
+        registry._skills["resume.format.v3"] = replace(registry._skills["resume.format.v3"], timeout_seconds=.05)
+    work = asyncio.create_task(registry.run("resume.format.v3", {"source": source, "anchors": anchors},
+                                            grants={"text_model": Model()}))
+    if mode == "cancel":
+        await asyncio.wait_for(started.wait(), 1)
+        work.cancel()
+    if mode == "success":
+        result = await work
+        assert [a["anchorId"] for a in result] == [a["anchorId"] for a in anchors]
+        assert all(len(batch) <= 8 and sum(batch) <= 12000 for batch in calls)
+        assert [12000] in calls
+    else:
+        with pytest.raises({"failure": ValueError, "cancel": asyncio.CancelledError, "timeout": TimeoutError}[mode]):
+            await work
+    assert active == 0 and peak == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("failing_stage", "failure"), [
+    (stage, failure) for stage in ("validate_source", "extract_layout", "classify_sections", "map_design_modules",
+                                  "format_items", "verify_evidence", "complete_draft")
+    for failure in ("validation", "cancel")
+] + [("format_items", "timeout"), ("format_items", "provider"), ("format_items", "lease")])
+async def test_resume_graph_checkpoint_excludes_private_exception_payload(failing_stage, failure, caplog):
+    from pydantic import ValidationError
+    from buildurprofile_agent.contracts import DraftFact
+    from buildurprofile_agent.providers.text_model import ResumeTextModelError
+    from buildurprofile_agent.transport.node_api import CancelRequested, LeaseLost
+
+    task = ResumeParseTask("task-private", "lease-private", "resume-parse-v6", "resume-private", "file-private", 1,
+                           "2026-11-09T00:00:00Z", "2026-12-09T00:00:00Z")
+    marker = "privateqa@"
+
+    class Client(FakeClient):
+        retryable = None
+
+        async def fail_resume(self, task, code, *, retryable):
+            self.retryable = retryable
+            return await super().fail_resume(task, code, retryable=retryable)
+
+        async def heartbeat_resume(self, task, *, stage: str | None = None, progress=None):
+            if stage == failing_stage:
+                if failure == "cancel":
+                    raise CancelRequested(marker)
+                if failure == "timeout":
+                    raise TimeoutError(marker)
+                if failure == "provider":
+                    raise ResumeTextModelError(reason=marker, retryable=True)
+                if failure == "lease":
+                    raise LeaseLost(marker)
+                with pytest.raises(ValidationError) as error:
+                    DraftFact.model_validate(dict(key="email", label="邮箱", value=marker + "x" * 2000, included=False))
+                raise error.value
+            return {"ok": True}
+
+        async def resume_layout_plan(self, task, layout=None):
+            if layout is None:
+                return None
+            span = layout["spans"][0]
+            return {"layout": layout, "plan": {"version": "resume-parse-plan-v2", "fileId": task.file_id,
+                "sourceRevision": layout["sourceRevision"], "identityFields": [], "nonContentRefs": [],
+                "anchors": [{"anchorId": "a1", "kind": "basicInfo", "needsReview": False, "sourceRefs": [
+                    {"spanId": span["spanId"], "start": 0, "end": len(span["text"])}]}]}}
+
+    client = Client(pdf_at((20, 200, "Synthetic")))
+    saver = MemorySaver()
+    await process_resume_task(task, client, object(), default_registry(), saver)
+    assert (client.failed, client.retryable) == {
+        "cancel": ("CANCELLED", None), "lease": (None, None), "timeout": ("PARSE_TIMEOUT", True),
+        "provider": ("PARSE_FAILED", True), "validation": ("PARSE_FAILED", False)
+    }[failure]
+    assert client.completed is None
+    assert saver.writes
+    assert marker not in repr((saver.storage, saver.writes, saver.blobs))
+    assert marker not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ocr_confidence", "model_confidence", "proposed_kind", "expected_kind"), [
+    (.85, .99, "projects", "other"),
+    (.99, .85, "projects", "other"),
+    (.99, .99, "basicInfo", "other"),
+    (.99, .99, "projects", "projects"),
+])
+async def test_canonical_formatter_preserves_uncertain_or_identity_reclassification(
+        ocr_confidence, model_confidence, proposed_kind, expected_kind):
+    from buildurprofile_agent.layout_contracts import materialize_anchors, materialize_source
+
+    fixture = json.loads((Path(__file__).resolve().parents[3] / "packages/contracts/fixtures/resume-layout-golden.v1.json").read_text())
+    layout, plan = fixture["layout"], fixture["plan"]
+    layout["spans"][1].update(sourceType="ocr", ocrConfidence=ocr_confidence)
+    plan["anchors"][1]["kind"] = "other"
+
+    class Model:
+        async def generate_json(self, name, schema, prompt):
+            return {"items": [dict(anchorId="a1", kind=proposed_kind, title="项目开发",
+                                   details="", confidence=model_confidence)]}
+
+    result = await default_registry().run("resume.format.v3", {
+        "source": materialize_source(layout, plan), "anchors": materialize_anchors(layout, plan),
+    }, grants={"text_model": Model()})
+    assert [item["kind"] for item in result] == ["basicInfo", expected_kind]
+
+
+@pytest.mark.asyncio
+async def test_canonical_worker_lost_lease_cancels_model_and_keeps_secret_out_of_checkpoint(monkeypatch):
+    import asyncio
+    from buildurprofile_agent.transport.node_api import LeaseLost
+    task = ResumeParseTask("task-cl", "test-lease-secret", "resume-parse-v6", "resume-cl", "file-cl", 1,
+                           "2026-11-09T00:00:00Z", "2026-12-09T00:00:00Z")
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+    original_sleep = asyncio.sleep
+
+    async def sleep(delay):
+        if delay == 15:
+            await started.wait()
+        else:
+            await original_sleep(delay)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    class Client(FakeClient):
+        async def heartbeat_resume(self, task, *, stage=None, progress=None):
+            if stage is None:
+                raise LeaseLost("lost")
+            return {"ok": True}
+
+        async def resume_layout_plan(self, task, layout=None):
+            if layout is None:
+                return None
+            span = layout["spans"][0]
+            return {"layout": layout, "plan": {"version":"resume-parse-plan-v2","fileId":task.file_id,
+                "sourceRevision":layout["sourceRevision"],"identityFields":[],"nonContentRefs":[],
+                "anchors":[{"anchorId":"a1","kind":"projects","needsReview":False,"sourceRefs":[
+                    {"spanId":span["spanId"],"start":0,"end":len(span["text"])}]}]}}
+
+    class Model:
+        async def generate_json(self, name, schema, prompt):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+    client = Client(pdf_at((20, 200, "Synthetic")))
+    saver = MemorySaver()
+    await asyncio.wait_for(process_resume_task(task,client,Model(),default_registry(),saver),2)
+    assert cancelled.is_set() and client.completed is None and client.failed is None
+    assert task.lease_token not in str(saver.storage)

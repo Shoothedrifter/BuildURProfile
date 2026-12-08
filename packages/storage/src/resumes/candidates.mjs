@@ -12,14 +12,24 @@ export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),all
     if(!section.visible&&!allowHiddenItems)continue;
     const incoming=candidate.sections.find(entry=>entry.kind===section.kind);
     if(!incoming)continue;
+    // Source blocks can split or join. Preserve edits and existing unchecked
+    // identity values across items, including older drafts with no edit marker.
+    const protectedIdentity = new Set(section.kind === 'basicInfo'
+      ? section.items.flatMap(item => [
+        ...item.editedFields,
+        ...item.facts.filter(fact => !fact.included && fact.value.trim()).map(fact => `fact:${fact.key}`)
+      ])
+      : []);
     for(const entry of incoming.items){
       const original=section.items.find(item=>overlap(item,entry));
+      const newFacts = entry.facts.filter(fact => !SITE_IDENTITY_FACT_KEYS.has(fact.key)
+        || !protectedIdentity.has(`fact:${fact.key}`));
       if(!section.visible&&original)continue;
       if(!original){
         if(entry.sourceBlockIds.some(id=>deletedSourceIds.has(id)))continue;
         const itemId=usedIds.has(entry.itemId)?randomUUID():entry.itemId;
         usedIds.add(itemId);
-        section.items.push({...clone(entry),itemId,
+        section.items.push({...clone({...entry,facts:newFacts}),itemId,
           order:section.items.length,included:false,needsReview:true,editedFields:[]});
         continue;
       }
@@ -30,7 +40,7 @@ export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),all
           original[field]=entry[field];changed=true;
         }
       }
-      for(const fact of entry.facts){
+      for(const fact of newFacts){
         const existing=original.facts.find(value=>value.key===fact.key);
         if(!existing){
           // 新补进来的有值网站身份字段默认勾选，与解析入库一致；已有字段保持作者的选择
@@ -63,7 +73,8 @@ export function reconcileCandidateSource(existing,candidate,draft,taskId) {
     if(!oldByContent.has(key)){
       const readingOrder=(nextOrder.get(block.page)??-1)+1;
       nextOrder.set(block.page,readingOrder);
-      newBlocks.push({...block,blockId:id,readingOrder});
+      const provenance = v2 && !block.sourceType ? {sourceType:"pdf",ocrConfidence:null} : {};
+      newBlocks.push({...block,...provenance,blockId:id,readingOrder});
     }
   }
   const next=clone(draft);

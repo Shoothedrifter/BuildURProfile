@@ -377,3 +377,28 @@ it('projects every item in a visible module without exposing unchecked facts', (
   const hidden = contracts.projectConfirmedResume(contracts.validateResumeDraft(draft, source));
   expect(JSON.stringify(hidden)).not.toContain('模块控制展示的项目');
 });
+
+
+it('projects one displayed identity value across split basic-info anchors', () => {
+  const draft = contracts.normalizeResumeDraft(fixture);
+  const basic = draft.sections[0];
+  basic.items.push({ ...structuredClone(basic.items[0]), itemId: 'secondary-basic', order: 1,
+    facts: [{key:'email',label:'邮箱',value:'SECONDARY_PRIVATE@example.test',included:true}] });
+  basic.items.reverse();
+  const content = contracts.projectConfirmedResumeV3(draft);
+  expect(content.profile.email).toBe('synthetic@example.test');
+  expect(JSON.stringify(content)).not.toContain('SECONDARY_PRIVATE@example.test');
+});
+
+it.each(['email', 'phone'] as const)('continues with name and only %s, never requiring both contacts', key => {
+  const draft = contracts.normalizeResumeDraft(fixture);
+  for (const fact of draft.sections[0].items[0].facts) {
+    fact.included = fact.key === 'name' || fact.key === key;
+    if (fact.key === key) fact.value = key === 'email' ? 'only@example.test' : '13800000000';
+  }
+  const content = contracts.projectConfirmedResumeV3(draft);
+  expect(content.profile.name).toBe('合成用户');
+  expect(JSON.stringify(content)).toContain(key === 'email' ? 'only@example.test' : '13800000000');
+  for (const fact of draft.sections[0].items[0].facts) if (fact.key === key) fact.included = false;
+  expect(() => contracts.projectConfirmedResumeV3(draft)).toThrow(/Name and email or phone required/);
+});

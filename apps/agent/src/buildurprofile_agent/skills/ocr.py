@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from io import BytesIO
 import math
 import re
 import subprocess
 
 import pdfplumber
-import pypdfium2
 
 from buildurprofile_agent.contracts import ResumeSourceV2
+from . import pdfium_runtime
 from .pdf_layout import _page_lines, _reading_order
 
 
@@ -87,24 +88,18 @@ def ocr_pdf_pages(pdf_bytes: bytes, pages: list[int] | None, timeout_seconds: in
             if requested != blank or not requested:
                 raise OcrError("OCR_FAILED")
             blocks = []
-            document = pypdfium2.PdfDocument(pdf_bytes)
-            try:
+            with pdfium_runtime.open_document(pdf_bytes) as document:
                 for page_number, (page, lines) in enumerate(zip(pdf.pages, native), 1):
                     if page_number in requested:
                         scale = min(2, math.sqrt(8_000_000 / (page.width * page.height)))
-                        bitmap = document[page_number - 1].render(scale=scale)
-                        try:
-                            image = bitmap.to_pil()
-                            try:
+                        with pdfium_runtime.lock, closing(document[page_number - 1]) as native_page:
+                            with closing(native_page.render(scale=scale)) as bitmap, bitmap.to_pil() as image:
                                 buffer = BytesIO()
                                 image.save(buffer, format="PNG")
-                                ocr_lines = _ocr_lines(buffer.getvalue(), page.width, page.height,
-                                    pixels_w=image.width, pixels_h=image.height,
-                                    timeout_seconds=timeout_seconds)
-                            finally:
-                                image.close()
-                        finally:
-                            bitmap.close()
+                                pixel_width, pixel_height = image.size
+                        ocr_lines = _ocr_lines(buffer.getvalue(), page.width, page.height,
+                            pixels_w=pixel_width, pixels_h=pixel_height,
+                            timeout_seconds=timeout_seconds)
                         seen: dict[str, list[list[float]]] = {}
                         ocr_order = 0
                         for line in ocr_lines:
@@ -126,8 +121,6 @@ def ocr_pdf_pages(pdf_bytes: bytes, pages: list[int] | None, timeout_seconds: in
                                     ("x0", "top", "x1", "bottom")], "fontSize": round(line["size"], 2),
                                 "bold": line["bold"], "readingOrder": order,
                                 "text": line["text"], "sourceType": "pdf", "ocrConfidence": None})
-            finally:
-                document.close()
             if not any(block["sourceType"] == "ocr" for block in blocks):
                 raise OcrError("OCR_NO_TEXT")
             if len(blocks) > 5000 or sum(len(block["text"]) for block in blocks) > 200000:

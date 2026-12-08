@@ -7,23 +7,79 @@ prompts and draft evidence live in this invocation's closure, never in a saver.
 from __future__ import annotations
 
 import asyncio
+from hashlib import sha256
 from typing import Any, TypedDict
 
+import httpx
 from langgraph.graph import END, START, StateGraph
 
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING, validate_resume_draft
+from buildurprofile_agent.layout_contracts import identity_facts, materialize_anchors, materialize_source, validate_layout_plan
+from buildurprofile_agent.layout_unicode import WHITE_SPACE, normalize_evidence
+from buildurprofile_agent.providers.text_model import ResumeTextModelError
+from buildurprofile_agent.skills.canonical_layout import ExtractionError, extract_resume_layout
 from buildurprofile_agent.skills.anchored_formatter import align_anchors, make_anchored_draft
 from buildurprofile_agent.skills.pdf_layout import extract_pdf_source
-from buildurprofile_agent.skills.ocr import ocr_pdf_pages
+from buildurprofile_agent.skills.ocr import OcrError, ocr_pdf_pages
 from buildurprofile_agent.skills.registry import SkillRegistry, default_registry
 from buildurprofile_agent.transport.node_api import (
-    CancelRequested, HIGHLIGHT_RESUME_WORKFLOWS, OCR_RESUME_WORKFLOWS,
-    RESUME_WORKFLOWS, ResumeParseTask,
+    CANONICAL_RESUME_WORKFLOWS, CancelRequested, HIGHLIGHT_RESUME_WORKFLOWS, OCR_RESUME_WORKFLOWS,
+    LeaseLost, RESUME_WORKFLOWS, ResumeParseTask,
 )
 
 
 NODES = ("validate_source", "extract_layout", "classify_sections", "map_design_modules",
          "format_items", "verify_evidence", "complete_draft")
+EXTRACTION_ERROR_CODES = frozenset({
+    "PARSE_FAILED", "PDF_NO_TEXT", "OCR_UNAVAILABLE", "OCR_LANGUAGE_MISSING", "OCR_TIMEOUT", "OCR_NO_TEXT", "OCR_FAILED",
+})
+MODEL_ERROR_CODES = frozenset({
+    "CONFIG_INVALID", "CONFIG_MISSING", "INVALID_OUTPUT", "AUTH_FAILED", "MODEL_OR_ENDPOINT",
+    "RATE_LIMITED", "REQUEST_INVALID", "PROVIDER_ERROR", "NETWORK_ERROR",
+})
+
+
+class ResumeParseFailure(ValueError):
+    def __init__(self, code: str, *, retryable: bool = False, reason: str = "PARSER_ERROR"):
+        super().__init__(code)
+        self.code = code
+        self.retryable = retryable
+        self.reason = reason
+
+
+def resume_parse_failure(error: Exception) -> ResumeParseFailure:
+    if isinstance(error, (OcrError, ExtractionError)) and error.code in EXTRACTION_ERROR_CODES:
+        return ResumeParseFailure(error.code, retryable=error.code == "OCR_TIMEOUT")
+    if isinstance(error, ResumeTextModelError):
+        reason = error.reason if error.reason in MODEL_ERROR_CODES else "PARSER_ERROR"
+        return ResumeParseFailure("PARSE_FAILED", retryable=error.retryable is True, reason=reason)
+    if isinstance(error, TimeoutError):
+        return ResumeParseFailure("PARSE_TIMEOUT", retryable=True)
+    if isinstance(error, httpx.TransportError):
+        return ResumeParseFailure("PARSE_FAILED", retryable=True)
+    if type(error) is ValueError and error.args == ("SKILL_VERSION_MISMATCH",):
+        return ResumeParseFailure("SKILL_VERSION_MISMATCH")
+    if type(error) is ValueError and error.args == ("PARSE_FAILED: no extractable text",):
+        return ResumeParseFailure("PDF_NO_TEXT")
+    return ResumeParseFailure("PARSE_FAILED")
+
+
+def checkpoint_safe_node(handler):
+    async def invoke(state: ResumeParseState) -> dict:
+        try:
+            return await handler(state)
+        except CancelRequested:
+            safe_error = CancelRequested("RESUME_CANCELLED")
+        except LeaseLost:
+            safe_error = LeaseLost("LEASE_LOST")
+        except asyncio.CancelledError:
+            safe_error = asyncio.CancelledError()
+        except Exception as error:
+            safe_error = resume_parse_failure(error)
+        # LangGraph saves exceptions in pending writes. Raise after the except
+        # block so the original private payload is absent from the chain.
+        raise safe_error from None
+    return invoke
 
 
 class ResumeParseState(TypedDict):
@@ -47,6 +103,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
     registry = registry or default_registry()
     run = ResumeParseRun()
     private: dict[str, Any] = {}
+    canonical = task.workflow_version in CANONICAL_RESUME_WORKFLOWS
     uses_ocr = task.workflow_version in OCR_RESUME_WORKFLOWS
 
     async def progress(stage: str, count: int) -> dict:
@@ -61,7 +118,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
                 or state["workflow_version"] != task.workflow_version
                 or task.workflow_version not in RESUME_WORKFLOWS):
             raise ValueError("SKILL_VERSION_MISMATCH")
-        await progress("validate_source", 5)
+        await progress("validate_source", 0)
         private["pdf"] = await client.resume_source(task)
         if not private["pdf"].startswith(b"%PDF-") or len(private["pdf"]) > 10 * 1024 * 1024:
             raise ValueError("PARSE_FAILED: invalid PDF")
@@ -69,6 +126,20 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
 
     async def extract_layout(_: ResumeParseState) -> dict:
         pdf = private.pop("pdf")
+        await progress("extract_layout", 5)
+        if canonical:
+            private["hash"] = sha256(pdf).hexdigest()
+            bundle = await client.resume_layout_plan(task)
+            if bundle is not None:
+                private["bundle"] = bundle
+            else:
+                if uses_ocr:
+                    await progress("ocr_pages", 5)
+                layout = await asyncio.to_thread(extract_resume_layout, pdf, file_id=task.file_id,
+                    uploaded_at=task.uploaded_at, expires_at=task.expires_at, ocr_requested=uses_ocr,
+                    ocr_pages=task.ocr_pages if uses_ocr else None)
+                private["layout"] = layout.model_dump()
+            return {"stage": "extract_layout"}
         if uses_ocr:
             await progress("ocr_pages", 12)
             run.source = await asyncio.to_thread(ocr_pdf_pages, pdf, task.ocr_pages,
@@ -78,37 +149,66 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
                 uploaded_at=task.uploaded_at, expires_at=task.expires_at)
         if run.source.pageCount != task.page_count:
             raise ValueError("PARSE_FAILED: PDF page count mismatch")
-        if uses_ocr:
-            pages = ["\n".join(block.text for block in run.source.blocks if block.page == page)
-                     for page in range(1, run.source.pageCount + 1)]
-            private["plan"] = await client.resume_plan(task, pages)
-        else:
-            private["plan"] = await client.resume_plan(task)
-        return await progress("extract_layout", 20)
+        return {"stage": "extract_layout"}
 
     async def classify_sections(_: ResumeParseState) -> dict:
-        private["anchors"] = align_anchors(run.source, private.pop("plan"))
-        return await progress("classify_sections", 45)
+        await progress("classify_sections", 20)
+        if canonical:
+            bundle = private.pop("bundle", None)
+            if bundle is None:
+                layout = private.pop("layout")
+                bundle = await client.resume_layout_plan(task, layout)
+                if bundle["layout"] != layout:
+                    raise ValueError("INVALID_LAYOUT_PLAN")
+            layout = bundle["layout"]
+            if (layout["fileId"], layout["documentHash"], layout["pageCount"], layout["uploadedAt"],
+                layout["expiresAt"]) != (task.file_id, private.pop("hash"), task.page_count,
+                                          task.uploaded_at, task.expires_at):
+                raise ValueError("INVALID_LAYOUT_PLAN")
+            plan = validate_layout_plan(layout, bundle["plan"])
+            run.source = materialize_source(layout, plan)
+            private["anchors"] = materialize_anchors(layout, plan)
+            facts = {}
+            for field, fact in zip(plan.identityFields, identity_facts(plan)):
+                owner = next(a for a in plan.anchors if all(
+                    any(r.spanId == f.spanId and r.start <= f.start and r.end >= f.end for r in a.sourceRefs)
+                    for f in field.sourceRefs))
+                if fact["key"] == "email":
+                    fact["value"] = WHITE_SPACE.sub("", normalize_evidence(fact["value"]))
+                facts.setdefault(owner.anchorId, []).append(fact)
+            private["facts"] = facts
+        else:
+            if uses_ocr:
+                pages = ["\n".join(b.text for b in run.source.blocks if b.page == page)
+                         for page in range(1, run.source.pageCount + 1)]
+                plan = await client.resume_plan(task, pages)
+            else:
+                plan = await client.resume_plan(task)
+            private["anchors"] = align_anchors(run.source, plan)
+        return {"stage": "classify_sections"}
 
     async def map_design_modules(_: ResumeParseState) -> dict:
+        await progress("map_design_modules", 45)
         if len(RESUME_MODULE_MAPPING) != 10:
             raise ValueError("SKILL_VERSION_MISMATCH")
-        return await progress("map_design_modules", 50)
+        return {"stage": "map_design_modules"}
 
     async def format_items(_: ResumeParseState) -> dict:
-        skill_id = "resume.format.v2" if uses_ocr else "resume.format.v1"
+        await progress("format_items", 50)
+        skill_id = "resume.format.v3" if canonical else "resume.format.v2" if uses_ocr else "resume.format.v1"
         descriptor = registry.describe(skill_id)
         private["formatted"] = await registry.run(skill_id, {"source": run.source,
             "anchors": private["anchors"]}, grants={"text_model": model},
             expected_version=descriptor["version"])
-        return await progress("format_items", 75)
+        return {"stage": "format_items"}
 
     async def verify_evidence(_: ResumeParseState) -> dict:
+        await progress("verify_evidence", 75)
         run.draft = make_anchored_draft(run.source, task.resume_id, private.pop("anchors"),
-                                        private.pop("formatted"),
+                                        private.pop("formatted"), facts_by_anchor=private.pop("facts", None),
                                         include_highlights=task.workflow_version in HIGHLIGHT_RESUME_WORKFLOWS)
         validate_resume_draft(run.draft, run.source)
-        return await progress("verify_evidence", 90)
+        return {"stage": "verify_evidence"}
 
     async def complete_draft(_: ResumeParseState) -> dict:
         if run.source is None or run.draft is None:
@@ -121,7 +221,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
              "complete_draft": complete_draft}
     graph = StateGraph(ResumeParseState)
     for name, handler in nodes.items():
-        graph.add_node(name, handler)
+        graph.add_node(name, checkpoint_safe_node(handler))
     graph.add_edge(START, NODES[0])
     for current, following in zip(NODES, NODES[1:]):
         graph.add_edge(current, following)

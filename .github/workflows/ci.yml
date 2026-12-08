@@ -47,6 +47,7 @@ jobs:
       - run: npm test
       - run: npm run test:payment
       - run: npm run test:skills
+      - run: npm run test:contracts
       - run: npm run test:agent
       - run: docker build -f apps/launcher/Dockerfile -t buildurprofile-web:ci .
       - run: docker build -f apps/agent/Dockerfile -t buildurprofile-agent:ci .

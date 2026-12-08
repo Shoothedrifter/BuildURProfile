@@ -7,7 +7,10 @@ import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createRequestHandler, dispatchWebRequest } from '../../web/src/server/http.mjs';
 
 import { pdf } from './test-fixtures/resume-pdf.mjs';
-import { mergeEmptyDraft, overwriteDraft } from '../../../packages/storage/src/resumes/candidates.mjs';
+import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource } from '../../../packages/storage/src/resumes/candidates.mjs';
+import {
+ normalizeResumeDraft, projectConfirmedResumeV3, selectSiteIdentityFacts, validateResumeDraftV2
+} from '../../../packages/contracts/src/resume-draft.ts';
 async function setup(t) {
  const root=mkdtempSync(join(tmpdir(),'resume-test-')),db=await openDatabase();let time=Date.now();
  t.after(async ()=>{await db.close();rmSync(root,{recursive:true,force:true});});
@@ -231,12 +234,47 @@ test('fill-empty merge selects a newly found contact fact and keeps the existing
  // 作者当前的选择原样保留：没勾的姓名与邮箱不会被偷偷勾上
  current.sections[0].items[0].facts=[{key:'name',label:'name',value:'合成用户',included:false},
    {key:'email',label:'email',value:'synthetic@example.test',included:false}];
+ current.sections[0].items[0].editedFields=['fact:name','fact:email'];
  const candidate=structuredClone(current);
  candidate.sections[0].items[0].facts=[...structuredClone(current.sections[0].items[0].facts),
    {key:'phone',label:'phone',value:'新解析出的电话',included:false},{key:'age',label:'年龄',value:'30',included:false}];
  const merged=mergeEmptyDraft(current,candidate).sections[0].items[0].facts;
  assert.deepEqual(merged.map(fact=>[fact.key,fact.included]),[['name',false],['email',false],['phone',true],['age',false]]);
 });
+
+for (const firstCanonical of [false,true]) for (const edited of [false,true]) {
+ test(`fill-empty preserves an unchecked phone across ${firstCanonical?'split to joined':'joined to split'} evidence (${edited?'edited':'normalized v1'})`, () => {
+  const current = normalizeResumeDraft(JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json')));
+  const legacySource = JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json'));
+  const basic = current.sections[0], original = basic.items[0];
+  original.facts[2].value = '13800000000';
+  const splitBlocks = original.facts.map((fact, i) => ({
+   ...legacySource.blocks[0], blockId: `split_${i}`, readingOrder: i, text: fact.label+'：'+fact.value,
+   sourceType: 'pdf', ocrConfidence: null
+  }));
+  legacySource.blocks[0].text = splitBlocks.map(block => block.text).join(' ');
+  const canonicalView = {...legacySource, version:'resume-source-v2', extractionVersion:'pdf-layout-v2', blocks:splitBlocks};
+  const splitItems = original.facts.map((fact,i) => ({
+   ...structuredClone(original), order:i, itemId:`split_item_${i}`, sourceBlockIds:[splitBlocks[i].blockId],
+   facts:[{...fact}]
+  }));
+  const candidate = structuredClone(current);
+  if (firstCanonical) basic.items = splitItems;
+  else candidate.sections[0].items = splitItems;
+  if (edited) basic.items.find(item => item.facts.some(fact => fact.key==='phone')).editedFields = ['fact:phone'];
+  assert.ok(!JSON.stringify(projectConfirmedResumeV3(current)).includes('13800000000'));
+  const reconciled = reconcileCandidateSource(
+   firstCanonical ? canonicalView : legacySource, firstCanonical ? legacySource : canonicalView,
+   selectSiteIdentityFacts(candidate), '11111111-1111-4111-8111-111111111111'
+  );
+  const merged = validateResumeDraftV2(mergeEmptyDraft(current,reconciled.draft), reconciled.source);
+  const phones = merged.sections[0].items.flatMap(item => item.facts).filter(fact => fact.key==='phone');
+  const projected = projectConfirmedResumeV3(merged);
+  assert.ok(!JSON.stringify(projected).includes('13800000000'));
+  assert.ok(phones.length && phones.every(fact => !fact.included));
+  assert.equal(projected.profile.email, 'synthetic@example.test');
+ });
+}
 
 test('fill-empty candidate matches stable source, adds reviewed item and never changes edited text',async t=>{
  const s=await readyResume(t),current=(await(await s.request(s.resumeId)).json()).draft;
@@ -695,3 +733,273 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
  await assert.rejects(repoA.queue.heartbeat(expired.id, expired.leaseToken), { errorCode: 'LEASE_LOST' });
  assert.equal((await repoB.queue.status('owner', parsed.resumeId)).status, 'RUNNING');
 });
+
+test('canonical HTTP snapshot binds lease and immutable PDF metadata', async t => {
+ const s = await setup(t);
+ const previous = process.env.RESUME_CANONICAL_ENABLED;
+ process.env.RESUME_CANONICAL_ENABLED = '1';
+ t.after(() => { if (previous === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = previous; });
+ const token = 'c'.repeat(64);
+ const handler = createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
+ const internal = (path, method, lease, body) => dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,
+   {method, headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':lease ?? ''},
+    ...(body ? {body:JSON.stringify(body)} : {})}), handler);
+ const file = await (await s.request('upload','POST',pdf())).json();
+ const parsed = await (await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'canonical'}))).json();
+ assert.equal((await internal('lease','POST',null,{workerId:'old',supportsPresentationHighlights:true})).status,204);
+ const caps = {workerId:'new',supportedResumeWorkflows:['resume-parse-v6']};
+ let task = await (await internal('lease','POST',null,caps)).json();
+ assert.equal(task.workflowVersion,'resume-parse-v6');
+ const path = task.id+'/layout-plan';
+ const get = lease => internal(path,'GET',lease);
+ const post = body => internal(path,'POST',task.leaseToken,body);
+ const oversizeChunk = new Uint8Array(1024 * 1024);
+ let pulled = 0;
+ const oversized = new ReadableStream({pull(controller) {
+   controller.enqueue(oversizeChunk);
+   if (++pulled === 12) controller.close();
+ }});
+ const rejected = await dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{
+   method:'POST',duplex:'half',body:oversized,
+   headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':task.leaseToken}
+ }),handler);
+ assert.equal(rejected.status,413);
+ assert.ok(pulled < 12,'stop reading as soon as the private layout size limit is exceeded');
+ const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
+ const { createHash } = await import('node:crypto');
+ Object.assign(layout,{fileId:file.fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
+   pages:layout.pages.slice(0,1),spans:layout.spans.filter(s=>s.page===1),rules:[],
+   documentHash:createHash('sha256').update(pdf()).digest('hex')});
+ assert.equal((await get(task.leaseToken)).status,404);
+ assert.equal((await post({...layout,documentHash:'0'.repeat(64)})).status,400);
+ assert.equal((await post({...layout,fileId:'other-file'})).status,400);
+
+ const consuming = Promise.withResolvers();
+ const sendBody = Promise.withResolvers();
+ const delayed = new ReadableStream({async pull(controller) {
+   consuming.resolve();
+   await sendBody.promise;
+   controller.enqueue(Buffer.from(JSON.stringify(layout)));
+   controller.close();
+ }},{highWaterMark:0});
+ const inFlight = dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{
+   method:'POST',duplex:'half',body:delayed,
+   headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':task.leaseToken}
+ }),handler);
+ await Promise.race([consuming.promise,inFlight]);
+ s.advance(31000);
+ sendBody.resolve();
+ assert.equal((await inFlight).status,409);
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+ await s.request(parsed.resumeId+'/status');
+ s.advance(1100);
+ task = await (await internal('lease','POST',null,caps)).json();
+
+ const saved = await post(layout);
+ assert.equal(saved.status,200);
+ const bundle = await saved.json();
+ assert.deepEqual(bundle.layout,layout);
+ assert.equal(bundle.plan.version,'resume-parse-plan-v2');
+ assert.deepEqual(await (await post(layout)).json(),bundle);
+ const changed = structuredClone(layout);
+ changed.spans[0].text += '!';
+ assert.equal((await post(changed)).status,400);
+ assert.equal((await internal(task.id+'/plan','GET',task.leaseToken)).status,400);
+ const old = task.leaseToken;
+ s.advance(31000);
+ assert.equal((await get(old)).status,409);
+ await s.request(parsed.resumeId+'/status');
+ s.advance(2100);
+ task = await (await internal('lease','POST',null,caps)).json();
+ assert.deepEqual(await (await get(task.leaseToken)).json(),bundle);
+ await s.request(parsed.resumeId+'/cancel','POST','{}');
+ assert.equal((await get(task.leaseToken)).status,409);
+ await s.request(parsed.resumeId,'DELETE');
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+});
+
+test('canonical snapshot waits for the file lock before taking the resume lock and rechecks the lease', async t => {
+ const s = await setup(t);
+ const dbB = await openDatabase({schema:s.db.schema,cleanup:false});
+ t.after(() => dbB.close());
+ const prior = process.env.RESUME_CANONICAL_ENABLED;
+ process.env.RESUME_CANONICAL_ENABLED = '1';
+ t.after(() => { if (prior === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = prior; });
+ const bytes = pdf();
+ const {fileId} = await (await s.request('upload','POST',bytes)).json();
+ const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId,idempotencyKey:'lock-order'}))).json();
+ const task = await s.repo.queue.lease('layout-worker',{supportedResumeWorkflows:['resume-parse-v6']});
+ const {createHash} = await import('node:crypto');
+ const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
+ const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
+ Object.assign(layout,{fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
+   pages:layout.pages.slice(0,1),spans:layout.spans.filter(span=>span.page===1),rules:[],
+   documentHash:createHash('sha256').update(bytes).digest('hex')});
+ let pending;
+ let inverseLockError;
+ await dbB.transaction(async () => {
+  await dbB.prepare('SELECT id FROM resume_files WHERE id=? FOR UPDATE').get(fileId);
+  pending = s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan:planFromLayout(layout)}))
+    .then(value => ({value}), error => ({error}));
+  const expires = performance.now() + 3000;
+  do {
+    const {blocked} = await dbB.prepare('SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked').get();
+    if (blocked) break;
+    assert.ok(performance.now() < expires,'layout transaction did not wait for the file lock');
+  } while (true);
+  await dbB.exec('SAVEPOINT check_resume_lock');
+  try {
+   await dbB.prepare('SELECT id FROM resumes WHERE id=? FOR UPDATE NOWAIT').get(resumeId);
+  } catch (error) {
+   inverseLockError = error.code;
+   await dbB.exec('ROLLBACK TO SAVEPOINT check_resume_lock');
+  }
+  s.advance(31000);
+ });
+ const outcome = await pending;
+ assert.equal(inverseLockError,undefined,'file-lock waiter must not hold the resume lock');
+ assert.equal(outcome.error?.errorCode,'LEASE_LOST');
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+});
+
+test('canonical completion rejects confidence beyond the immutable OCR evidence', async t => {
+ const s = await setup(t);
+ const prior = process.env.RESUME_CANONICAL_ENABLED;
+ process.env.RESUME_CANONICAL_ENABLED = '1';
+ t.after(() => { if (prior === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = prior; });
+ const bytes = pdf(1,false);
+ const {fileId} = await (await s.request('upload','POST',bytes)).json();
+ const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId,idempotencyKey:'ocr-confidence',ocrRequested:true}))).json();
+ const task = await s.repo.queue.lease('ocr-worker',{supportedResumeWorkflows:['resume-parse-v7']});
+ const {createHash} = await import('node:crypto');
+ const {materializeResumeSource} = await import('../../../packages/contracts/src/resume-layout.ts');
+ const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
+ const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
+ Object.assign(layout,{fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
+   pages:layout.pages.slice(0,1),spans:[{...layout.spans[0],text:'组织合成活动。',sourceType:'ocr',ocrConfidence:.85}],rules:[],
+   documentHash:createHash('sha256').update(bytes).digest('hex')});
+ const {plan} = await s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan:planFromLayout(layout)}));
+ assert.deepEqual(plan.anchors.map(a=>a.kind),['other']);
+ const source = materializeResumeSource(layout,plan);
+ const draft = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
+ Object.assign(draft,{fileId,resumeId,revision:1});
+ for (const section of draft.sections) section.items = [];
+ const block = source.blocks[0];
+ const item = {itemId:'ocr-1',order:0,title:'组织合成活动',details:'',sourceText:block.text,sourceBlockIds:[block.blockId],
+   facts:[],included:false,needsReview:true,confidence:.85,segmentationConfidence:.85,origin:'agent'};
+ const other = draft.sections.find(section=>section.kind==='other');
+ const projects = draft.sections.find(section=>section.kind==='projects');
+ const complete = () => s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ projects.items = [{...item,confidence:.99,segmentationConfidence:.99}];
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ projects.items = [];
+ other.items = [{...item,confidence:.99}];
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ other.items = [{...item,segmentationConfidence:.99}];
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ other.items = [item];
+ assert.deepEqual(await complete(),{ok:true});
+});
+
+for (const firstCanonical of [false,true]) for (const mode of ['overwrite','fillEmpty']) {
+ test(`canonical history ${firstCanonical?'new to old':'old to new'} ${mode}`, async t => {
+  const previous = process.env.RESUME_CANONICAL_ENABLED;
+  t.after(() => { if (previous === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = previous; });
+  const s = await setup(t);
+  const file = await (await s.request('upload','POST',pdf())).json();
+  process.env.RESUME_CANONICAL_ENABLED = firstCanonical ? '1' : '0';
+  const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'base'}))).json();
+  const caps = {supportedResumeWorkflows:['resume-parse-v4','resume-parse-v6']};
+  const finish = async canonical => {
+    const task = await s.repo.queue.lease('worker',caps);
+    assert.equal(task.workflowVersion,canonical?'resume-parse-v6':'resume-parse-v4');
+    const draft = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
+    Object.assign(draft,{fileId:file.fileId,resumeId,revision:1});
+    const meta = {fileId:file.fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt};
+    const complete = (source,d) => s.repo.queue.complete(task.id,task.leaseToken,source,d);
+    if (!canonical) {
+      const source = Object.assign(JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json')),meta);
+      for(const section of draft.sections) for(const item of section.items) item.included=false;
+      await complete(source,draft);
+      return;
+    }
+    const {createHash} = await import('node:crypto');
+    const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
+    const {materializeResumeSource} = await import('../../../packages/contracts/src/resume-layout.ts');
+    const {layout} = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json'));
+    Object.assign(layout,meta,{pageCount:1,pages:layout.pages.slice(0,1),rules:[], documentHash:createHash('sha256').update(pdf()).digest('hex')});
+    layout.spans = ['姓名：林青','邮箱：sample2042 @example. test','项目经历','合成项目'].map((text,i)=>
+      ({...layout.spans[0],spanId:'s'+i,text,bbox:[10,10+i*35,240,23+i*35]}));
+    const plan = planFromLayout(layout);
+    await s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan}));
+    const source = materializeResumeSource(layout,plan);
+    for(const section of draft.sections) section.items=[];
+    const facts = [[{key:'name',label:'姓名',value:'林青',included:false}],
+                   [{key:'email',label:'邮箱',value:'sample2042@example.test',included:false}],[]];
+    for(const [i,kind] of ['basicInfo','basicInfo','projects'].entries()) {
+      const section = draft.sections.find(s=>s.kind===kind), block = source.blocks[i];
+      section.items.push({itemId:'test-'+i,order:section.items.length,title:kind,details:'',
+        sourceText:block.text,sourceBlockIds:[block.blockId],facts:facts[i],included:false,
+        needsReview:false,confidence:1,segmentationConfidence:1,origin:'agent'});
+    }
+    for (const corrupt of [
+      (src)=>{src.blocks[0].text='替代文本';},
+      (src)=>{src.blocks[1].sourceRefs[0].start++;},
+      (src,d)=>{d.sections[0].items.reverse();d.sections[0].items[0].facts = facts[0];},
+      (src,d)=>{d.sections[0].items[0].facts[0].included=true;},
+      (src,d)=>{d.sections[0].items[0].sourceText='伪造';},
+      (src,d)=>{d.sections[0].items[0].sourceBlockIds.push(src.blocks[1].blockId);},
+      (src,d)=>{d.sections[0].items.pop();},
+    ]) {
+      const badSource=structuredClone(source),badDraft=structuredClone(draft);
+      corrupt(badSource,badDraft);
+      await assert.rejects(complete(badSource,badDraft),{errorCode:'INVALID_DRAFT'});
+    }
+    await complete(source,draft);
+  };
+  await finish(firstCanonical);
+  const original = (await (await s.request(resumeId)).json()).draft;
+  process.env.RESUME_CANONICAL_ENABLED = firstCanonical ? '0' : '1';
+  const created = await (await s.request(resumeId+'/reparse-candidates','POST',
+    JSON.stringify({expectedRevision:1,mode,idempotencyKey:'mix'}))).json();
+  await finish(!firstCanonical);
+  const apply = await s.request(resumeId+'/reparse-candidates/'+created.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}));
+  assert.equal(apply.status,200);
+  const blocks = (await (await s.request(resumeId+'/blocks')).json()).blocks;
+  assert.ok(blocks.some(b=>b.text.includes('sample2042')));
+  assert.ok(blocks.every(b=>Object.keys(b).sort().join(',')==='blockId,page,readingOrder,text'));
+  const res = await s.request(resumeId+'/restore','POST',JSON.stringify({expectedRevision:2,targetRevision:1}));
+  assert.equal(res.status,200);
+  const restored = (await res.json()).draft;
+  assert.deepEqual(restored.sections,original.sections);
+ });
+}
+
+
+for (const contact of ['email','phone']) {
+ test(`basic identity form persists only ${contact} and requires a contact only for projection`, async t => {
+  const s = await readyResume(t);
+  let draft = (await (await s.request(s.resumeId)).json()).draft;
+  draft.sections[0].visible = false;
+  for (const fact of draft.sections[0].items[0].facts) {
+   fact.included = fact.key === 'name' || fact.key === contact;
+   if (fact.key === contact) fact.value = contact === 'email' ? 'only@example.test' : '13800000000';
+   if (['email','phone'].includes(fact.key) && fact.key !== contact) fact.value = '';
+  }
+  let response = await s.request(s.resumeId,'PATCH',JSON.stringify({revision:draft.revision,draft}),{'content-type':'application/json'});
+  assert.equal(response.status,200);
+  draft = (await response.json()).draft;
+  const published = projectConfirmedResumeV3(draft);
+  const facts = published.resume.sections.find(section => section.kind === 'basicInfo').items.flatMap(item => item.facts);
+  assert.deepEqual(facts.map(fact => fact.key),['name',contact]);
+  assert.equal(published.profile.name,'合成用户');
+  assert.equal(JSON.stringify(published).includes(contact === 'email' ? 'only@example.test' : '13800000000'),true);
+  const lastContact = draft.sections[0].items[0].facts.find(fact => fact.key === contact);
+  lastContact.value = ''; lastContact.included = false;
+  draft.sections[0].items[0].editedFields = [`fact:${contact}`];
+  response = await s.request(s.resumeId,'PATCH',JSON.stringify({revision:draft.revision,draft}),{'content-type':'application/json'});
+  assert.equal(response.status,200);
+  const incomplete = (await response.json()).draft;
+  assert.throws(() => projectConfirmedResumeV3(incomplete),/Name and email or phone required/);
+ });
+}

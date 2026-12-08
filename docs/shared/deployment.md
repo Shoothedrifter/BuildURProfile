@@ -7,7 +7,7 @@
 | 样例 | 用途 | 实际目标或注入方式 |
 | --- | --- | --- |
 | [apps/launcher/.env.local.example](../../apps/launcher/.env.local.example) | 本机 Next.js 与开发启动器 | 根 `.env` |
-| [apps/launcher/.env.example](../../apps/launcher/.env.example) | Compose 的 Next.js 支付与像素头像配置 | 根 `.env.api` |
+| [apps/launcher/.env.example](../../apps/launcher/.env.example) | Compose 的 Next.js 支付、头像与解析配置 | 根 `.env.api` |
 | [apps/agent/.env.example](../../apps/agent/.env.example) | Python 图像与简历文本供应商 | 根 `.env.agent` |
 | [deploy/.env.compose.example](../../deploy/.env.compose.example) | Compose 的共享服务令牌和 PostgreSQL 密码 | 补入根 `.env` |
 
@@ -24,6 +24,8 @@
 支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。Agent 简历解析需在根 `.env.agent` 配置 `RESUME_TEXT_PROVIDER`、`RESUME_TEXT_MODEL`，以及对应的 `OPENAI_API_KEY` 或 `ZAI_API_KEY`；缺少时解析任务返回 `PARSE_FAILED`。GLM Key 不能放在 `OPENAI_API_KEY` 下冒充 OpenAI Key。
 
 公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显文字模型供应商名单（只输出供应商名，不含模型名与密钥）；上传页当前不再展示这份名单，接口保留。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则回显名单会与实际处理简历的供应商不符；两项都缺省时回显 `OpenAI`，与 Agent 的默认供应商一致。
+
+在支持 `resume-parse-v6/v7` 的 Agent 就绪后，设置 Web 的 `RESUME_CANONICAL_ENABLED=1` 可为新任务启用统一来源解析。`npm run dev` 和 `npm start` 从根 `.env` 读取，Compose 从根 `.env.api` 读取，独立服务可直接注入 Web 进程。设置为 `0` 或移除变量后重启 Web，新入队任务回到 `resume-parse-v4/v5`。已入队任务保留原版本，需要对应版本的 Agent 处理。
 
 ## 本机开发
 

@@ -6,16 +6,16 @@ export type ResumeDraft = ResumeCandidateV2;
 
 const monthDate = String.raw`\d{4}(?:[./]\d{1,2}|\s*年\s*\d{1,2}\s*月)`;
 const dateRange = String.raw`${monthDate}\s*(?:[-–—~]|至)\s*(?:${monthDate}|至今|现在|Present)`;
-const dateAtStart = new RegExp(`^${dateRange}`, "iu");
-const dateAtEnd = new RegExp(`${dateRange}$`, "iu");
+export const dateAtStart = new RegExp(`^${dateRange}`, "iu");
+export const dateAtEnd = new RegExp(`${dateRange}$`, "iu");
 const dateAnywhere = new RegExp(dateRange, "iu");
-const dateOnly = new RegExp(`^${dateRange}$`, "iu");
-const compactProjectDate = /^\d{4}[./]\d{1,2}\s*[-–—~至]\s*\d{1,2}\s*[:：]\s*\S/u;
-const skillHeading = /^(?:[•●·\uF000-\uF8FF]\s*)?(编程与数据|模型训练与\s*NLP|智能体开发|模型推理与部署|工程化开发)\s*[:：]/;
+export const dateOnly = new RegExp(`^${dateRange}$`, "iu");
+export const compactProjectDate = /^\d{4}[./]\d{1,2}\s*[-–—~至]\s*\d{1,2}\s*[:：]\s*\S/u;
+export const skillHeading = /^(?:[•●·\uF000-\uF8FF]\s*)?(编程与数据|模型训练与\s*NLP|智能体开发|模型推理与部署|工程化开发)\s*[:：]/;
 const bulletOnly = /^[•●·\uF000-\uF8FF\s]+$/;
-const bulletStart = /^[•●·\uF000-\uF8FF]\s*/;
+export const bulletStart = /^[•●·\uF000-\uF8FF]\s*/;
 type Section = "basic" | "education" | "awards" | "projects" | "skills" | "work" | "campus" | "jobIntent" | "selfEvaluation" | "other";
-const sectionNames: Record<string, Section> = {
+export const sectionNames: Record<string, Section> = {
   基本信息: "basic", 个人信息: "basic", 联系方式: "basic",
   求职意向: "jobIntent", 求职目标: "jobIntent", 自我评价: "selfEvaluation", 个人评价: "selfEvaluation",
   教育背景: "education", 教育经历: "education",
@@ -28,7 +28,7 @@ const sectionNames: Record<string, Section> = {
   其他内容: "other", 其他经历: "other", 自媒体经历: "other", 创业经历: "other"
 };
 
-const basicLabels: Record<string, string> = {
+export const basicLabels: Record<string, string> = {
   英文名: "englishName", 性别: "gender", 年龄: "age", 出生日期: "birthDate", 政治面貌: "politicalStatus",
   国籍: "nationality", 所在地: "location", 电话: "phone", 手机: "phone", 微信: "wechat"
 };
@@ -108,7 +108,7 @@ function splitAt(lines: string[], page: number, isStart: (line: string) => boole
   return splitBlocks(lines, starts, page);
 }
 
-const campusRoleLine = /(?:学生班主任助理|班主任助理|学生会|班长|团支书|学习委员|社团长|社长|干事|志愿者|工作人员)/u;
+export const campusRoleLine = /(?:学生班主任助理|班主任助理|学生会|班长|团支书|学习委员|社团长|社长|干事|志愿者|工作人员)/u;
 const campusOrganization = /(?:大学|学院|学生会|社团|班级|\d{2,4}班|团委|校园|校内)/u;
 
 function looksLikeCampusEntry(entry: DraftField): boolean {

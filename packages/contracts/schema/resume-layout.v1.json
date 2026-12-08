@@ -1,0 +1,227 @@
+{
+  "$defs": {
+    "LayoutPage": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Width",
+          "type": "number"
+        },
+        "height": {
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "required": [
+        "page",
+        "width",
+        "height"
+      ],
+      "title": "LayoutPage",
+      "type": "object"
+    },
+    "LayoutRule": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "bbox": {
+          "items": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Bbox",
+          "type": "array"
+        }
+      },
+      "required": [
+        "page",
+        "bbox"
+      ],
+      "title": "LayoutRule",
+      "type": "object"
+    },
+    "LayoutSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "bbox": {
+          "items": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Bbox",
+          "type": "array"
+        },
+        "spanId": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "title": "Spanid",
+          "type": "string"
+        },
+        "fontSize": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Fontsize",
+          "type": "number"
+        },
+        "bold": {
+          "title": "Bold",
+          "type": "boolean"
+        },
+        "text": {
+          "maxLength": 12000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "sourceType": {
+          "enum": [
+            "pdf",
+            "ocr"
+          ],
+          "title": "Sourcetype",
+          "type": "string"
+        },
+        "ocrConfidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ocrconfidence"
+        }
+      },
+      "required": [
+        "page",
+        "bbox",
+        "spanId",
+        "fontSize",
+        "bold",
+        "text",
+        "sourceType",
+        "ocrConfidence"
+      ],
+      "title": "LayoutSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "resume-layout-v1",
+      "title": "Version",
+      "type": "string"
+    },
+    "extractionVersion": {
+      "const": "canonical-layout-v1",
+      "title": "Extractionversion",
+      "type": "string"
+    },
+    "fileId": {
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+      "title": "Fileid",
+      "type": "string"
+    },
+    "documentHash": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Documenthash",
+      "type": "string"
+    },
+    "sourceRevision": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Sourcerevision",
+      "type": "string"
+    },
+    "uploadedAt": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "title": "Uploadedat",
+      "type": "string"
+    },
+    "expiresAt": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "title": "Expiresat",
+      "type": "string"
+    },
+    "pageCount": {
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Pagecount",
+      "type": "integer"
+    },
+    "pages": {
+      "items": {
+        "$ref": "#/$defs/LayoutPage"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Pages",
+      "type": "array"
+    },
+    "spans": {
+      "items": {
+        "$ref": "#/$defs/LayoutSpan"
+      },
+      "maxItems": 20000,
+      "minItems": 1,
+      "title": "Spans",
+      "type": "array"
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/LayoutRule"
+      },
+      "maxItems": 5000,
+      "title": "Rules",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "extractionVersion",
+    "fileId",
+    "documentHash",
+    "sourceRevision",
+    "uploadedAt",
+    "expiresAt",
+    "pageCount",
+    "pages",
+    "spans",
+    "rules"
+  ],
+  "title": "ResumeLayoutV1",
+  "type": "object"
+}

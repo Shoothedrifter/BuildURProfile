@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from buildurprofile_agent.server import checkpoint_pool
 from PIL import Image
 
+from buildurprofile_agent.graphs import resume_parse
 from buildurprofile_agent.skills.registry import default_registry
 from buildurprofile_agent.providers.openai_images import GeneratedImage
 from buildurprofile_agent.transport.node_api import NodeAgentClient
@@ -323,3 +324,72 @@ async def test_real_node_v3_bridge_creates_unpaid_project_with_image_references(
         except asyncio.TimeoutError:
             proc.kill()
             await asyncio.to_thread(proc.wait)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["native", "scan", "blank"])
+async def test_real_node_canonical_graph_commits_private_draft(monkeypatch, variant):
+    import base64
+    from test_canonical_layout import append_pdf_operators, pdf_pages
+
+    ocr = variant != "native"
+    env = {**os.environ, "AGENT_SERVICE_TOKEN": "c"*64, "RESUME_CANONICAL_ENABLED": "1",
+           "AGENT_TEST_OCR": "1" if ocr else "0"}
+    ocr_calls = []
+    if ocr:
+        pdf = pdf_pages([[(20, 200, "Native experience")], []] + ([[]] if variant == "scan" else []))
+        if variant == "scan":
+            pdf = append_pdf_operators(pdf, 2, b"q 380 0 0 200 10 20 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x00 EI Q")
+        env["AGENT_TEST_PDF_BASE64"] = base64.b64encode(pdf).decode()
+        tsv = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+               "5\t1\t1\t1\t1\t1\t10\t10\t10\t10\t95\tSynthetic\n")
+
+        def recognize(*args, **kwargs):
+            ocr_calls.append(args[0][0])
+            return subprocess.CompletedProcess([], 0, tsv.encode(), b"")
+
+        monkeypatch.setattr(subprocess, "run", recognize)
+    proc = subprocess.Popen(["node", "apps/agent/tests/fixtures/bridge-server.mjs"], cwd=ROOT,
+                            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        line = await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), timeout=15)
+        endpoint = json.loads(line)
+        client = NodeAgentClient(endpoint["baseUrl"], "c"*64)
+        try:
+            task = await client.lease_resume("canonical_bridge")
+            assert task.workflow_version == ("resume-parse-v7" if ocr else "resume-parse-v6")
+            if ocr:
+                assert task.ocr_pages == ([2, 3] if variant == "scan" else [2])
+            assert await client.resume_layout_plan(task) is None
+
+            class Model:
+                async def generate_json(self, name, schema, prompt):
+                    anchors = json.loads(prompt.split("\n", 1)[1])
+                    return {"items": [dict(anchorId=a["anchorId"], kind=a["kind"], title=a["text"],
+                                           details="", confidence=1) for a in anchors]}
+
+            graph = resume_parse.build_resume_parse_graph(task, client, Model())
+            state = dict(task_id=task.id, file_id=task.file_id, resume_id=task.resume_id,
+                         workflow_version=task.workflow_version, stage="queued")
+            await graph.graph.ainvoke(state)
+            assert graph.source.version == "resume-source-v3"
+            expected_pages = {(1, "pdf"), (3, "ocr")} if variant == "scan" else {(1, "pdf")}
+            assert {(block.page, block.sourceType) for block in graph.source.blocks} == expected_pages
+            snapshot = await client.resume_layout_plan(task)
+            assert snapshot["layout"]["fileId"] == task.file_id
+
+            def reject_reextraction(*args, **kwargs):
+                pytest.fail("a retry must reuse the persisted layout and plan")
+
+            monkeypatch.setattr(resume_parse, "extract_resume_layout", reject_reextraction)
+            retry = resume_parse.build_resume_parse_graph(task, client, Model())
+            await retry.graph.ainvoke(state)
+            assert retry.source == graph.source
+            assert retry.draft == graph.draft
+            assert ocr_calls == (["tesseract"] if variant == "scan" else [])
+            assert await client.complete_resume(task, retry.source.model_dump(), retry.draft.model_dump(exclude_none=True))
+        finally:
+            await client.close()
+    finally:
+        proc.terminate()
+        await asyncio.wait_for(asyncio.to_thread(proc.wait), timeout=10)

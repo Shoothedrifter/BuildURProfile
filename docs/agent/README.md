@@ -9,7 +9,7 @@
 | `src/buildurprofile_agent/server.py` | FastAPI、checkpoint 和 worker 生命周期 |
 | `src/buildurprofile_agent/worker.py` | 消费任务、心跳、取消与错误分类 |
 | `src/buildurprofile_agent/graph.py` | LangGraph 节点、条件分支与 Skill 计划 |
-| `src/buildurprofile_agent/graphs/resume_parse.py` | `resume-parse-v4/v5` 私有解析图，兼容 v2/v3；checkpoint 仅含任务元数据 |
+| `src/buildurprofile_agent/graphs/resume_parse.py` | `resume-parse-v2` 至 `resume-parse-v7` 私有解析图，checkpoint 仅含任务元数据 |
 | `src/buildurprofile_agent/contracts.py` | Python 边界数据模型 |
 | `src/buildurprofile_agent/transport/node_api.py` | 带令牌和租约的 Node 客户端 |
 | `src/buildurprofile_agent/skills/` | 注册表、评分、设计、内容组装、肖像和 QA |
@@ -22,9 +22,9 @@
 
 生成图使用版本化的 `assessment.score`、`design.map`、`design.template`、`resume.compose`、`avatar.cyber`、`avatar.wibi`、`avatar.pixel` 和 `artifact.qa` Skills。`python-agent-v6` 按风格 ID 路由到 `avatar.cyber.v1` 或旧版 `avatar.wibi.v2`。简历格式化 Skill 仅获得文本模型能力，条目边界由 Web 的规则解析计划固定，结果须经来源块校验。细节见[解析流程 v2](resume-anchored-formatting.md)。
 
-简历解析由独立 Worker 通过有界长轮询领取私有队列。LangGraph 使用 Agent 专用 PostgreSQL 数据库存储 checkpoint。文本页用 `pdfplumber` 提取；用户主动选择 OCR 后，`pypdfium2` 仅渲染无文字页并调用本机 Tesseract 中英文语言包，私有 `resume-source-v2` 记录来源与置信度，低置信度条目待核对。Web 通过 PDF.js 和旧浏览器解析器制定模块与条目边界。`RESUME_TEXT_PROVIDER=openai` 使用 OpenAI Responses 严格 JSON Schema；`RESUME_TEXT_PROVIDER=zai` 使用智谱 Response API 的 `json_object` 输出，再由 Agent 按同一合同校验。两者复用现有 OpenAI Python SDK，但必须使用各自的 API Key 和地址。原 PDF、页面图像、提取文本、模型提示与结果只在当前图执行内存中流转，不进入 LangGraph checkpoint 或日志。缺少模型或对应 Key 时任务返回 `PARSE_FAILED`；OCR 缺组件、缺语言包、超时和无文字有独立错误码。配置见 [Agent 样例](../../apps/agent/.env.example)。合成假模型跨端测试覆盖 Node HTTP 租约和 Python 图；真实供应商仍须单独联调。
+简历解析由独立 Worker 通过有界长轮询领取。LangGraph 的 checkpoint 存在 Agent 专用 PostgreSQL 数据库，仅记录任务元数据，线程标识使用独立随机值。原 PDF、页面图像、提取文字、模型提示与结果均不进入 checkpoint 或日志。OCR 需用户主动选择，由 `pypdfium2` 渲染扫描页，再用本机 Tesseract 中英文语言包识别。缺组件、缺语言包、超时和无文字有独立错误码。文本模型由 Agent 环境配置，缺少模型或对应 Key 时，需格式化的任务返回 `PARSE_FAILED`。配置见 [Agent 样例](../../apps/agent/.env.example)。
 
-新写入使用 `resume-parse-v4`（PDF）和 `resume-parse-v5`（OCR）。校园成果和奖项计数从同一条目的来源块提取，与模型排版后的措辞无关。候选留在私有草稿，带来源定位并默认未勾选。旧解析任务仍按原版读取，新版解析任务及带成果字段的生成任务等待声明支持该合同的 Worker 领取。
+默认新任务使用 `resume-parse-v4`（PDF）和 `resume-parse-v5`（OCR），由 Web 复用旧浏览器规则划分条目。启用 `RESUME_CANONICAL_ENABLED=1` 后，新任务使用 v6/v7。Agent 提取一份含几何位置的 `resume-layout-v1`，Web 基于同一份片段制定 `resume-parse-plan-v2` 并持久化私有快照。Agent 按引用物化 `resume-source-v3`，`resume.format.v3` 只格式化普通条目，每批最多 8 条、12,000 个 Unicode 码点，最多并行 3 批，全部批次及重试共用 120 秒。身份字段直接取自计划中的已校验引用。低置信度或未知模块的条目标记为待核对，仍可提交草稿。校园成果和奖项计数继续从所属条目的来源块提取，候选默认未勾选。旧任务按原版本执行，Worker 在领取时声明支持的版本。
 
 新增 Skill 时，在 `skills/` 实现并注册稳定 ID、版本、输入输出校验、能力、许可和超时，再由图节点显式授予所需能力。新增能力需加入 `KNOWN_CAPABILITIES` 并审查数据边界；不注入支付、数据库、任意 shell 或文件系统对象。外部下载的 `SKILL.md` 不作为可执行指令运行。
 
@@ -61,6 +61,7 @@ Cloudflare 适配器使用 `@cf/black-forest-labs/flux-2-klein-4b`，经 `httpx`
 
 ```sh
 uv sync --project apps/agent --frozen --extra test
+npm run test:contracts
 npm run test:agent
 ```
 

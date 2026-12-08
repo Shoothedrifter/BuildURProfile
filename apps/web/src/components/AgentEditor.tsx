@@ -7,7 +7,8 @@ import { EntryHighlights } from "./EntryHighlights";
 import { SuggestionCard } from "./SuggestionCard";
 import { isLengthySource, suggestionState, useSourceBlocker } from "../lib/resumeSuggestion";
 import type { SuggestionAction } from "../lib/resumeSuggestion";
-import type { ItemSupplements, ResumeDraftItem, ResumeDraftItemV2, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
+import { SITE_IDENTITY_FIELDS } from "../../../../packages/contracts/src/resume-draft";
+import type { SiteIdentityKey, ItemSupplements, ResumeDraftItem, ResumeDraftItemV2, ResumeDraftSection, ResumeModuleKind } from "../../../../packages/contracts/src/resume-draft";
 
 // 左栏模块清单：每个模块前用绿 ✓（识别到了内容）/ 灰圆（空板块）标记，点击展开对应模块。
 // 标记只说明有没有内容，不代表「已核对」——用户本来就会逐个模块过一遍，不再有强制核对步骤
@@ -46,7 +47,8 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
   pendingSuggestions?: number;
   children: ReactNode;
 }) {
-  const badgeState = section.items.length === 0 ? "empty" : "count";
+  const count = kind === "basicInfo" ? Math.min(1, section.items.length) : section.items.length;
+  const badgeState = count === 0 ? "empty" : "count";
   return <section id={`resume-${kind}`} className="proof-card proof-module-card"
     onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); onDrop?.();}}>
     <div className="proof-module-head">
@@ -58,7 +60,7 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
       <h2>{label}</h2>
       {/* 条数徽标只报已识别多少条；空模块写「空」 */}
       <span className="proof-module-badge" data-state={badgeState}>
-        {section.items.length === 0 ? "空" : `已识别 ${section.items.length} 条`}
+        {count === 0 ? "空" : `已识别 ${count} 条`}
       </span>
       {/* AI 建议徽标（editor.html .badge--ai）：模块内还有未选择的 AI 建议，只提醒不阻断 */}
       {pendingSuggestions > 0 && <span className="proof-module-badge" data-state="ai">{pendingSuggestions} 条 AI 建议</span>}
@@ -73,19 +75,34 @@ export function ModuleCard({ kind, label, section, expanded, onToggleExpand, onV
         aria-label={expanded ? `收起${label}` : `展开${label}`}
         onClick={onToggleExpand}>{expanded ? "⌃" : "⌄"}</ProofButton>
     </div>
-    {kind === "basicInfo" && <p className="proof-module-identity-note">姓名用于作品集首屏；已勾选的邮箱或电话仅用于页尾联系。其他字段与补充内容只留在草稿，不进入网站。</p>}
     {!section.visible && kind !== "basicInfo" && <div className="proof-hidden-note">
       <p>已隐藏，不进入生成网站。</p>
       <ProofButton variant="quiet" onClick={() => onVisibleChange(true)}>显示模块</ProofButton>
     </div>}
     {expanded && <div className="proof-module-body" id={`module-${kind}-body`}>
-      {section.items.length === 0 && <ProofCard className="proof-empty-module">
+      {kind !== "basicInfo" && count === 0 && <ProofCard className="proof-empty-module">
         <strong>未识别到内容，可手动添加。</strong>
       </ProofCard>}
       {children}
-      <ProofButton variant="quiet" onClick={onAddItem}>添加{label}</ProofButton>
+      {kind !== "basicInfo" && <ProofButton variant="quiet" onClick={onAddItem}>添加{label}</ProofButton>}
     </div>}
   </section>;
+}
+
+export function BasicInfoEntry({ values, onEdit }: {
+  values: Partial<Record<SiteIdentityKey, string>>;
+  onEdit: (field: SiteIdentityKey, value: string) => void;
+}) {
+  return <article className="proof-confirm-entry" aria-label="基本信息条目">
+    <p className="proof-module-identity-note">姓名用于作品集首屏，邮箱和电话用于联系信息。</p>
+    {(Object.keys(SITE_IDENTITY_FIELDS) as SiteIdentityKey[]).map(key =>
+      <label className="proof-field" key={key}><span>{SITE_IDENTITY_FIELDS[key]}</span>
+        <input value={values[key] ?? ""} inputMode={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
+          autoComplete="off" required={key === "name"}
+          onChange={event => onEdit(key, event.target.value)} />
+      </label>)}
+    <p className="proof-microcopy">姓名必填，邮箱和电话至少填写一项。</p>
+  </article>;
 }
 
 // 单条经历条目：模块开启即展示，保留低置信度警示、内容编辑、补充、排序与删除；原文只看右栏 PDF，卡片内不再逐条摘录
