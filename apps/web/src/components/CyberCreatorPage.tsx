@@ -10,6 +10,7 @@ import { CyberGlassBackdrop } from "./CyberGlassBackdrop";
 import { CyberAwardsSection, CyberCampusSection } from "./CyberOptionalSections";
 import { CyberWorkTimeline } from "./CyberWorkTimeline";
 import { CyberSkillsDrum } from "./CyberSkillsDrum";
+import { CyberEducationGallery } from "./CyberEducationGallery";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 import { PortfolioLinks } from "./PortfolioLinks";
 
@@ -180,6 +181,8 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
 
       {view.sections.map(section => {
         if (section.kind === "basicInfo") return null;
+        if (section.kind === "education") return <CyberEducationGallery key={section.kind}
+          items={section.items} resolveResumeImage={resolveResumeImage} animate={!staticMode} />;
         if (section.kind === "workExperience") return <CyberWorkTimeline key={section.kind}
           items={section.items} resolveResumeImage={resolveResumeImage} animate={!staticMode} />;
         if (section.kind === "campusExperience") return <CyberCampusSection key={section.kind}
