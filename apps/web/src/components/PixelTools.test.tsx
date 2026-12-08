@@ -57,7 +57,7 @@ it('rejects oversized and non-PDF attachments during server cleaning',()=>{
 });
 
 it('uses the delivered PDF without asking authors to upload the same resume again',()=>{
- const {container}=render(<EditorPanel config={base()} onChange={()=>{}} isTouch={false}/>);
+ const {container}=render(<EditorPanel config={base()} onChange={()=>{}}/>);
  expect(screen.queryByText('像素工具区 · 简历下载')).toBeNull();
  expect(container.querySelector('input[type="file"][accept="application/pdf,.pdf"]')).toBeNull();
 });

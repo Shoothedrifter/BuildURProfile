@@ -156,16 +156,16 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
 it("shows upload requirements and data disclosures together", () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
-  expect(within(rules).getAllByRole("listitem")).toHaveLength(8);
+  expect(within(rules).getAllByRole("listitem")).toHaveLength(7);
   expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
   expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
   expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
   expect(within(rules).getByText("扫描版 PDF 解析失败后可尝试本机 OCR")).toBeVisible();
   expect(within(rules).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
-  expect(within(rules).getByText("生成的网站会附上个人简历，可自由下载")).toBeVisible();
+  expect(within(rules).getByText(/作品集会附上已上传的原简历，HR 可直接下载/)).toBeVisible();
   expect(within(rules).getByText(/到期自动删除，也可随时提前删除。网站附件独立于此 30 天期限/)).toBeVisible();
-  expect(within(rules).getByText("供应商只接收逐条格式化的必要文字")).toBeVisible();
-  expect(within(rules).getByText("照片只在主动提交后交给图像供应商")).toBeVisible();
+  expect(within(rules).getByText(/供应商只接收逐条格式化的必要文字/)).toBeVisible();
+  expect(within(rules).getByText(/照片只在主动提交后交给图像供应商/)).toBeVisible();
   expect(screen.queryByText("查看数据与保留说明")).not.toBeInTheDocument();
   // 框内文案
   expect(screen.getByText("或按 Enter 选择文件")).toBeInTheDocument();
@@ -322,8 +322,7 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "queued", progress: 5 });
     const view = render(<UploadPage />);
     const heading = () => document.querySelector(".proof-step-heading")!;
-    // 空态：kick 01，标题与副文案是 Mockup 空态那组
-    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 01");
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("上传简历");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("从你的经历开始制作作品集");
     expect(heading().querySelector("span")).toHaveTextContent("上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。");
     fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
@@ -332,8 +331,8 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     await screen.findByText(/✓ 页数/);
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     await screen.findByText(/已上传 synthetic\.pdf/);
-    // 解析中：kick 切 02，标题与副文案换成 Mockup 文案
-    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 02");
+    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+    expect(screen.getByRole("button", { name: "回到上一步" })).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
     expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。");
     expect(screen.getByRole("status")).not.toHaveTextContent("预计");
@@ -692,7 +691,7 @@ it("leads each rule with a decorative key", async () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
   const checks = rules.querySelectorAll(".proof-rule-key");
-  expect(checks).toHaveLength(8);
+  expect(checks).toHaveLength(7);
   expect(checks[0]).toHaveAttribute("aria-hidden", "true");
   expect(checks[0]).toHaveTextContent("✓");
   choosePdf("synthetic.pdf");

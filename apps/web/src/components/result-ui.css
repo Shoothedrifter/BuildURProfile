@@ -9,38 +9,55 @@
 .result-heading p { margin: 8px 0 0; color: var(--proof-muted); }
 .result-heading > span { color: #426448; font-weight: 650; font-size: 13px; }
 .result-workbench .proof-result-layout {
-  /* 右栏宽度优先用用户拖出的 --proof-inspector-width（分割条见 workflow-ui.css 的 .proof-column-resizer）；
-     没拖过时保持 380px，窗口变窄时按「预览列至少 480px」封顶。--proof-layout-gap 让分割条横跨两栏间距的中线 */
   --proof-layout-gap: 20px;
+  gap: var(--proof-layout-gap);
   grid-template-columns: minmax(0, 1fr)
-    min(var(--proof-inspector-width, 380px), max(330px, calc(100% - var(--proof-layout-gap) - 480px)));
+    min(var(--proof-inspector-width, 42%), max(330px, calc(100% - var(--proof-layout-gap) - 480px)));
   margin: 26px 0 0;
 }
-.result-workbench .result-canvas { background: #eae5df; }
+.result-workbench .proof-result-layout--editing {
+  grid-template-rows: clamp(490px, 70svh, 800px);
+  align-items: stretch;
+}
+.result-workbench .result-canvas {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #eae5df;
+}
 .result-workbench .proof-preview-toolbar {
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 14px 10px 20px;
   border-bottom: 1px solid var(--proof-line);
   background: var(--proof-surface);
   letter-spacing: 0;
 }
-.result-workbench .proof-preview-toolbar span { margin-right: auto; }
+.result-preview-controls, .result-zoom { display: flex; align-items: center; }
+.result-preview-controls { flex-wrap: wrap; gap: 4px 14px; }
 .result-workbench .proof-preview-toolbar .proof-button {
   min-height: 34px;
-  min-width: 34px;
-  padding: 4px 8px;
+  padding: 4px 6px;
+  gap: 5px;
   font-size: 12px;
 }
+.result-workbench .result-zoom .proof-button { min-width: 28px; }
+.result-preview-note { margin: 0; }
 .result-canvas-scroll {
   height: clamp(420px, 69svh, 740px);
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
-/* position 只为给分割条当定位祖先：它绝对定位在面板左外侧，上下贴满面板 */
+.proof-result-layout--editing .result-canvas-scroll { height: auto; flex: 1; }
+.result-preview-placeholder { display: grid; justify-items: center; padding: 24px; }
+.result-preview-placeholder p { margin-top: 0; }
+/* The resizer sits outside this positioned panel, so only the tab content scrolls. */
 .result-workbench .result-inspector {
   position: relative;
   min-width: 0;
+  min-height: 0;
   display: grid;
   gap: 14px;
   padding: 20px;
@@ -49,12 +66,23 @@
   background: var(--proof-surface);
   box-shadow: var(--proof-shadow);
 }
-.result-inspector > h2 { margin: 0; font-size: 21px; }
+.proof-result-layout--editing .result-inspector { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.result-inspector-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.result-inspector h2 { margin: 0; font-size: 21px; }
 .result-inspector [role="tabpanel"] {
   min-width: 0;
-  max-height: clamp(145px, calc(100svh - 650px), 430px);
   overflow: auto;
+  overscroll-behavior: contain;
 }
+.result-editor-fields { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
+.result-inspector-footer { display: grid; gap: 10px; }
+.result-inspector-footer .proof-inline-error { margin: 0; }
 .result-inspector .editor-panel {
   position: static;
   max-height: none;
@@ -65,7 +93,6 @@
   border-radius: 0;
 }
 .result-inspector .editor-group { padding-inline: 0; }
-.result-inspector .editor-intensity { padding-inline: 0; }
 .result-tabs {
   display: flex;
   border-bottom: 1px solid #d8c9c0;
@@ -90,8 +117,7 @@
   padding-top: 14px;
   border-top: 1px solid #d8c9c0;
 }
-.result-actions .proof-button { padding-inline: 8px; text-align: center; font-size: 13px; }
-.result-actions .proof-button--primary { grid-column: 1 / -1; }
+.result-actions .proof-button { width: 100%; padding-inline: 9px; text-align: center; font-size: 14px; }
 .result-inspector .proof-card {
   min-width: 0;
   padding: 14px;
@@ -103,15 +129,19 @@
 .result-inspector .proof-share-card { margin: 0; }
 .result-inspector .proof-field input { width: 100%; }
 .result-inspector .proof-saved-shares li { flex-wrap: wrap; }
-.result-inspector .proof-regenerate { margin: 0; }
 @media (max-width: 960px) {
-  .result-workbench .proof-result-layout { grid-template-columns: minmax(0, 1fr); }
+  .result-workbench .proof-result-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
   /* 单栏下预览与编辑面板上下排列，没有可拖的边界 */
   .result-workbench .proof-column-resizer { display: none; }
   .result-inspector [role="tabpanel"] { max-height: 58svh; }
-  .result-canvas-scroll { height: clamp(330px, 52svh, 650px); }
+  .result-canvas-scroll, .proof-result-layout--editing .result-canvas-scroll {
+    height: clamp(330px, 52svh, 650px);
+    flex: none;
+  }
 }
 @media (max-width: 520px) {
   .result-workbench .result-inspector { padding: 14px; }
+  .result-workbench .proof-preview-toolbar { padding-inline: 12px; }
+  .result-preview-controls { gap: 4px 6px; }
   .result-workbench .proof-result-layout { margin-top: 18px; }
 }

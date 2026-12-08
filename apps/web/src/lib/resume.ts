@@ -358,13 +358,7 @@ export function reflowVisualLines(value: string): string {
   return result.trim();
 }
 
-/** Only explicit, short headings can become animated labels; never truncate skill prose. */
-export function skillShortLabels(skills: readonly string[]): string[] {
-  return skills.flatMap((skill) => {
-    const heading = skill.match(/^([^\n：:]{1,24})\s*[:：]/u)?.[1]?.trim();
-    return heading ? [heading] : [];
-  });
-}
+export { skillShortLabels } from "../../../../packages/contracts/src/resume-draft.ts";
 
 export function reflowResumeEntry(value: string): string {
   const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);

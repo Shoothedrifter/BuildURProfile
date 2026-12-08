@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, ReactNode } from "react";
-import type { DesignConfig, DesignConfigV4, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
+import type { DesignConfig, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "../demo/showcaseDemo";
 import type { DraftField, ResumeDraft } from "../lib/resume";
 import type { Offer, OwnedProject } from "../lib/paymentApi";
@@ -10,7 +10,9 @@ import type { HeroArtwork } from "../lib/generationApi";
 import { pixelAvatarUnavailableMessage, type PixelAvatarAvailability } from "../lib/usePixelAvatarAvailability";
 import { ShowcasePage } from "../ShowcasePage";
 import { MacaronTemplatePreview } from "./WarmMacaronPage";
-import { EditorPanel, InteractionSettings } from "./EditorPanel";
+import type { ResumeDraftV2 } from "../../../../packages/contracts/src/resume-draft";
+import { resumeApi } from "../lib/resumeApi";
+import { EditorPanel, ResumeDraftContentEditor } from "./EditorPanel";
 import { ResultInspectorResizer, useResultInspectorWidth } from "./SourceColumnResizer";
 import { openShowcasePreview } from "../lib/showcasePreview";
 import "./result-ui.css";
@@ -23,10 +25,9 @@ import {
   ProjectsDialog,
   ProofButton,
   ProofCard,
-  StepHeader,
-  WorkflowProgress
+  StepHeader
 } from "./BuilderChrome";
-import type { WorkflowPhase, WorkflowStepTarget } from "./BuilderChrome";
+import type { WorkflowPhase } from "./BuilderChrome";
 
 export type DraftGroup = "basicInfo" | "jobIntent" | "selfEvaluation" | "workExperience" | "campusExperience" | "projects" | "awards" | "skills" | "education" | "other";
 export type ReclassifyTarget = DraftGroup;
@@ -180,8 +181,7 @@ function PortfolioSnapshot({ name, intro, project, projectDescription = "", phot
 
 const resultTabs = [
   ["content", "内容"],
-  ["style", "样式"],
-  ["settings", "设置"]
+  ["style", "样式"]
 ] as const;
 type ResultTab = typeof resultTabs[number][0];
 
@@ -229,7 +229,12 @@ export type BuilderExperienceProps = {
   onApplyAnswers: (answers: Record<string, number>) => void;
   onSelectTemplate: (templateId: TemplateId) => void;
   onGenerate: () => void;
-  onRunAvatarGeneration: () => void;
+  sharedDraft?: ResumeDraftV2 | null;
+  previewConfig?: DesignConfig | null;
+  previewProblem?: string;
+  previewLoading?: boolean;
+  retryReadResume?: () => void;
+  onEditResultDraft: (update: (current: ResumeDraftV2) => ResumeDraftV2) => void;
   onEditGenerated: (update: (current: DesignConfig) => DesignConfig) => void;
   onSaveDraft: () => void;
   onRequestDelivery: (action: DeliveryAction) => void;
@@ -273,8 +278,6 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const macaronSelected = props.selectedTemplate === "warm-macaron-v1";
   const pixelResult = generated && "templateId" in generated && generated.templateId === "pixel-world-v1";
   const cyberResult = generated && "templateId" in generated && generated.templateId === "cyber-creator-v1";
-  // 结果页的马卡龙直出作品：照片是作品配置的一部分，设置页提供移除与重传。
-  const macaronResult = generated && "templateId" in generated && generated.templateId === "warm-macaron-v1";
   const pixelArtwork = props.pixelArtwork ?? null;
   useEffect(() => { if (phase === "result") setPublishConfirmed(false); }, [phase]);
   useEffect(() => {
@@ -297,14 +300,13 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     props.onPhaseChange(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
-  const goLanding = (section?: "about" | "process" | "design" | "upload") => {
+  const goLanding = (section?: "design" | "upload") => {
     // 上传已是独立步骤页，不再回到首页锚点
     if (section === "upload") {
       window.location.assign("/upload");
       return;
     }
-    // 独立流程区已并入四步区，制作流程入口落到 #check；样例页返回时落回样例幕
-    const id = section === "about" ? "features" : section === "process" ? "check" : section === "design" ? "design" : undefined;
+    const id = section === "design" ? "design" : undefined;
     const url = id ? `/#${id}` : "/";
     if (window.location.pathname !== "/") {
       window.location.assign(url);
@@ -323,34 +325,14 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     props.onSelectTemplate(preset.templateId);
     if (!props.hasConfirmedResume) props.onApplyAnswers(preset.answers);
   };
-  // 马卡龙直出：新照片以内嵌 data URL 写入作品配置，不创建供应商肖像任务。
-  const applyMacaronPhoto = () => {
-    if (!photoDataUrl) return;
-    props.onEditGenerated((current) => {
-      const name = "content" in current ? current.content.profile.name.trim() : "";
-      return { ...current, heroPhoto: { assetUrl: photoDataUrl, alt: name ? `${name}的个人照片` : "个人照片" } } as DesignConfig;
-    });
-  };
   const isPresetSelected = (presetId: StylePresetId) => selectedPreset === presetId;
   const hasVisibleError = Boolean(error);
   const deliveryUnlocked = projectPaid || Boolean(projects.find((project) => project.id === projectId)?.paid);
   const styleResumeId = props.styleResumeId;
-  const editorResumeId = phase === "result" || phase === "delivery" ? props.resultResumeId : styleResumeId;
-  const editorHref = editorResumeId ? `/editor/${encodeURIComponent(editorResumeId)}` : null;
+  const editorHref = styleResumeId ? `/editor/${encodeURIComponent(styleResumeId)}` : null;
   const [draftProjectTitle = "", ...draftProjectDetails] = draft?.projects[0]?.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) ?? [];
   const previewProjectTitle = draftProjectTitle || props.confirmedContent?.projects[0]?.title || "";
   const previewProjectDescription = draftProjectDetails.join(" ") || props.confirmedContent?.projects[0]?.description || "";
-  const stepTargets: Partial<Record<number, WorkflowStepTarget>> = {
-    1: draft || phase === "upload" ? { onClick: () => go("upload") }
-      : { onClick: () => goLanding("upload") },
-    ...(editorHref ? { 2: { href: editorHref } }
-      : draft ? { 2: { onClick: () => go("confirm") } } : {}),
-    ...((draft || props.hasConfirmedResume || props.resultResumeId) ? {
-      3: { onClick: phase === "result" || phase === "delivery" ? props.onRestartQuiz : () => go("quiz") }
-    } : {}),
-    ...(generated ? { 4: { onClick: () => go("result") } } : {})
-  };
-
   if (phase === "mock") {
     return <div className="proof-demo-page">
       {/* 工具条的按钮沿用首页的描边样式：三个模板与首页对比场景是同一组 */}
@@ -378,30 +360,38 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     </div>;
   }
 
-  const shareNeedsUpdate = Boolean(share && shareSnapshot !== JSON.stringify(generated));
-  const workbenchConfig = generated && pixelResult && pixelArtwork ? { ...generated, heroArtwork: pixelArtwork } : generated;
-  const activeTemplate = generated && "templateId" in generated ? stylePresets.find(preset => preset.templateId === generated.templateId) : null;
-  const canChangeTemplate = Boolean(draft || props.hasConfirmedResume || props.resultResumeId);
+  const previewConfig = props.previewConfig === undefined ? generated : props.previewConfig;
+  const shareNeedsUpdate = Boolean(share && shareSnapshot !== JSON.stringify(previewConfig));
+  const workbenchConfig = previewConfig && pixelResult && pixelArtwork ? { ...previewConfig, heroArtwork: pixelArtwork } : previewConfig;
+  const canChangeTemplate = Boolean(draft || props.resultResumeId || (!generated && styleResumeId));
+  const sharedDraft = props.sharedDraft;
+  const resolveImage = sharedDraft ? (imageId: string) => resumeApi.imageUrl(sharedDraft.resumeId, imageId) : undefined;
+  const openPreview = () => {
+    if (!workbenchConfig) return;
+    setPreviewError("");
+    void openShowcasePreview(workbenchConfig, { resumeId: sharedDraft?.resumeId }).catch((cause: unknown) => {
+      setPreviewError(cause instanceof Error ? cause.message : "无法打开预览，请重试。");
+    });
+  };
   const returnToEditor = () => {
     setPublishConfirmed(false);
     focusPublish.current = true;
     props.onPhaseChange("result");
   };
 
-  const progressNumber = phase === "upload" ? 1 : phase === "confirm" ? 2 : phase === "quiz" ? 3 : phase === "result" || phase === "delivery" ? 4 : 0;
+  const back = phase === "confirm" ? <ProofButton onClick={() => go("upload")}>回到上一步</ProofButton>
+    : phase === "quiz" ? editorHref ? <a className="proof-button" href={editorHref}>回到上一步</a>
+      : <ProofButton onClick={() => draft ? go("confirm") : goLanding("upload")}>回到上一步</ProofButton>
+    : phase === "delivery" ? <ProofButton disabled={exporting} onClick={returnToEditor}>回到上一步</ProofButton>
+    : phase === "result" && canChangeTemplate
+      ? <ProofButton disabled={exporting} onClick={props.onRestartQuiz}>回到上一步</ProofButton> : null;
 
-  return <BuilderChrome projectCount={projects.length}
-    showNavigation={phase !== "quiz"}
+  return <BuilderChrome phase={phase} back={back} projectCount={projects.length}
     onHome={() => goLanding()}
     onStart={() => goLanding("upload")}
-    onProjects={() => setProjectsOpen(true)}
-    onSample={() => go("mock")}
-    onSection={(section) => goLanding(section)}>
-    <WorkflowProgress phase={phase} targets={stepTargets} />
-    {progressNumber > 0 && <div className="proof-step-shell" data-step={progressNumber} />}
-
+    onProjects={() => setProjectsOpen(true)}>
     {phase === "upload" && <section className="proof-step-page">
-      <StepHeader number={1} title="从你的简历开始" description="上传一份 PDF，我们帮你整理经历；你始终决定最终展示什么。" />
+      <StepHeader title="从你的简历开始" description="上传一份 PDF，我们帮你整理经历；你始终决定最终展示什么。" />
       <div className="proof-upload-layout">
         <label className={`proof-upload-card ${selectedFile ? "has-file" : ""}`} onDragOver={(event: DragEvent<HTMLLabelElement>) => event.preventDefault()}
           onDrop={(event) => {
@@ -446,7 +436,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     </section>}
 
     {phase === "confirm" && draft && <section className="proof-step-page">
-      <StepHeader number={2} title="让每一段经历，都有证据可循" description={`已从 ${fileName} 提取。请逐项核对，再补充能体现思考与结果的内容。`} />
+      <StepHeader title="让每一段经历，都有证据可循" description={`已从 ${fileName} 提取。请逐项核对，再补充能体现思考与结果的内容。`} />
       <div className="proof-confirm-layout">
         <ProofCard className="proof-module-nav">
           <h2>资料模块</h2>
@@ -505,21 +495,19 @@ export function BuilderExperience(props: BuilderExperienceProps) {
       </div>
       {error && <p className="proof-inline-error" role="alert">{error}</p>}
       <div className="proof-actions">
-        <ProofButton onClick={() => go("upload")}>← 返回上传</ProofButton>
         <ProofButton variant="primary" onClick={props.onConfirm}>确认资料，选择风格 →</ProofButton>
       </div>
     </section>}
 
     {phase === "quiz" && !draft && !props.hasConfirmedResume && <section className="proof-step-page">
-      <StepHeader number={3} title="挑选风格与头像" description="正在准备已确认的简历草稿。" />
+      <StepHeader title="挑选风格与头像" description="正在准备已确认的简历草稿。" />
       <ProofCard role={error ? "alert" : "status"}>
         <p>{error || progress || "正在读取已确认的简历草稿…"}</p>
-        {error && styleResumeId && <a href={`/editor/${encodeURIComponent(styleResumeId)}`}>← 返回资料编辑</a>}
       </ProofCard>
     </section>}
 
     {phase === "quiz" && (draft || props.hasConfirmedResume) && <section className="proof-step-page">
-      <StepHeader number={3} title="挑选风格与头像" description="头像可选；选择网站风格后首屏样张实时联动，再生成完整作品集。" />
+      <StepHeader title="挑选风格与头像" description="头像可选；选择网站风格后首屏样张实时联动，再生成完整作品集。" />
       <div className="proof-style-layout">
         <ProofCard as="section" className="proof-style-preview" aria-label="首屏实时预览">
           {/* style.html：顶栏左侧固定、右侧跟模板名，预览区紧贴顶栏换肤 */}
@@ -557,11 +545,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             : props.selectedTemplate === "cyber-creator-v1" && !cyberSelected ? "使用新版简历上传流程即可生成赛博头像。" : undefined}
           photoDataUrl={photoDataUrl} photoName={photoName}
           generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
-        {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
-        {/* <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p> */}
         <section className="proof-style-generate">
-          {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
-            : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}
           <ProofButton variant="primary" disabled={!props.selectedTemplate || generatingAvatar || Boolean(photoDataUrl &&
             !cyberSelected && !macaronSelected && (!pixelSelected || pixelAvatarAvailability !== "enabled"))} onClick={props.onGenerate}>
             {generatingAvatar ? "正在生成作品…" : "生成我的 Showcase →"}
@@ -572,18 +556,17 @@ export function BuilderExperience(props: BuilderExperienceProps) {
     </section>}
 
     {(phase === "result" || phase === "delivery") && !generated && <section className="proof-step-page" aria-labelledby="missing-result-title">
-      <StepHeader number={4} title="作品配置暂时不可用" description="你的操作没有被当作成功生成。请返回风格设置重新生成，已有简历确认内容会保留。" />
+      <StepHeader title="作品配置暂时不可用" description="你的操作没有被当作成功生成。请返回风格设置重新生成，已有简历确认内容会保留。" />
       <ProofCard className="proof-error-card">
         <strong id="missing-result-title">没有可预览的作品配置</strong>
         <p>{error || resultError || "生成结果不完整，请重新生成后再继续。"}</p>
         <div className="proof-actions">
-          <ProofButton onClick={() => go("confirm")}>← 返回资料确认</ProofButton>
           <ProofButton variant="primary" onClick={() => go("quiz")}>重新生成作品 →</ProofButton>
         </div>
       </ProofCard>
     </section>}
 
-    {(phase === "result" || phase === "delivery") && generated && workbenchConfig && <section className="proof-step-page result-workbench">
+    {(phase === "result" || phase === "delivery") && generated && <section className="proof-step-page result-workbench">
       <div className="result-heading">
         <div>
           <h1>04 网站预览与轻量编辑</h1>
@@ -591,36 +574,48 @@ export function BuilderExperience(props: BuilderExperienceProps) {
         </div>
         {props.draftSaved && <span role="status">草稿已保存</span>}
       </div>
-      <div className="proof-result-layout"
+      <div className={`proof-result-layout${phase === "result" ? " proof-result-layout--editing" : ""}`}
         style={inspectorWidth === null ? undefined : { "--proof-inspector-width": `${inspectorWidth}px` } as CSSProperties}>
         <div className="proof-preview-column">
-          {cyberResult && generated.heroArtwork && !generated.heroArtwork.cutoutAssetUrl &&
-            <p className="proof-note" role="status">当前首屏使用带背景的完整头像。</p>}
           <div className="proof-preview-frame result-canvas">
             <div className="proof-preview-toolbar">
               <span>{share || deliveryUnlocked ? "作品预览" : "草稿预览 · 尚未公开"}</span>
-              <ProofButton variant="quiet" aria-label="缩小预览" disabled={zoom <= 50}
-                onClick={() => setZoom(value => value - 10)}>−</ProofButton>
-              <ProofButton variant="quiet" aria-label={`重置预览缩放，当前 ${zoom}%`}
-                onClick={() => setZoom(100)}>{zoom}%</ProofButton>
-              <ProofButton variant="quiet" aria-label="放大预览" disabled={zoom >= 140}
-                onClick={() => setZoom(value => value + 10)}>＋</ProofButton>
+              <div className="result-preview-controls">
+                <div className="result-zoom" role="group" aria-label="预览缩放">
+                  <ProofButton variant="quiet" aria-label="缩小预览" disabled={!workbenchConfig || zoom <= 50}
+                    onClick={() => setZoom(value => value - 10)}>−</ProofButton>
+                  <ProofButton variant="quiet" aria-label={`重置预览缩放，当前 ${zoom}%`} disabled={!workbenchConfig}
+                    onClick={() => setZoom(100)}>{zoom}%</ProofButton>
+                  <ProofButton variant="quiet" aria-label="放大预览" disabled={!workbenchConfig || zoom >= 140}
+                    onClick={() => setZoom(value => value + 10)}>＋</ProofButton>
+                </div>
+                <ProofButton variant="quiet" disabled={!workbenchConfig} onClick={openPreview}>
+                  在新标签页中预览 <span aria-hidden="true">↗</span>
+                </ProofButton>
+              </div>
             </div>
+            {(previewError || (cyberResult && generated.heroArtwork && !generated.heroArtwork.cutoutAssetUrl)) &&
+              <p className="proof-note result-preview-note" role={previewError ? "alert" : "status"}>
+                {previewError || "当前首屏使用带背景的完整头像。"}
+              </p>}
             <div className="result-canvas-scroll" data-showcase-scroll tabIndex={0} role="region" aria-label="作品预览画布">
-              <div style={{ zoom: zoom / 100 }}><ShowcasePage config={workbenchConfig} touchDowngraded={isTouch} /></div>
+              {workbenchConfig ? <div style={{ zoom: zoom / 100 }}>
+                <ShowcasePage config={workbenchConfig} touchDowngraded={isTouch} resolveResumeImage={resolveImage} />
+              </div> : <div className="result-preview-placeholder">
+                <p role={props.previewLoading ? "status" : "alert"}>{props.previewProblem}</p>
+                {props.retryReadResume && <ProofButton onClick={props.retryReadResume}>重试读取</ProofButton>}
+              </div>}
             </div>
           </div>
-          {(cyberResult || pixelResult) && progress && <p className="proof-status" role="status">{progress}</p>}
-          <details className="proof-advanced">
-            <summary>高级参数 / 调试信息 →</summary>
-            <pre data-testid="design-config-json">{JSON.stringify(generated, null, 2)}</pre>
-          </details>
         </div>
         <aside className="proof-editor-column result-inspector" id="result-inspector" aria-label={phase === "delivery" ? "分享与付费" : "作品集编辑"}>
           {/* 分割条挂在编辑面板左外侧：调整面板与预览列的宽度 */}
           <ResultInspectorResizer value={inspectorWidth} onChange={changeInspectorWidth} controls="result-inspector" />
           {phase === "result" ? <>
-            <h2>调整你的网站</h2>
+            <div className="result-inspector-heading">
+              <h2>调整你的网站</h2>
+              <ProofButton disabled={exporting || !workbenchConfig} onClick={props.onSaveDraft}>保存草稿</ProofButton>
+            </div>
             <div className="result-tabs" role="tablist" aria-label="作品集编辑选项" onKeyDown={(event) => {
               const index = resultTabs.findIndex(([id]) => id === resultTab);
               const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -636,53 +631,23 @@ export function BuilderExperience(props: BuilderExperienceProps) {
                 tabIndex={resultTab === id ? 0 : -1} onClick={() => setResultTab(id)}>{label}</button>)}
             </div>
             <div role="tabpanel" id="result-tab-panel" aria-labelledby={`result-tab-${resultTab}`}>
-              {resultTab === "content" && <EditorPanel config={generated} onChange={props.onEditGenerated} isTouch={isTouch} contentOnly />}
+              {resultTab === "content" && <fieldset className="result-editor-fields" disabled={exporting}>
+                {sharedDraft ? <ResumeDraftContentEditor draft={sharedDraft} onChange={props.onEditResultDraft} />
+                  : !props.resultResumeId && <EditorPanel config={generated} onChange={props.onEditGenerated} />}
+              </fieldset>}
               {resultTab === "style" && <div className="result-tab-content">
-                <p>当前模板 <strong>{activeTemplate?.label ?? "兼容模板"}</strong></p>
-                {canChangeTemplate ? <ProofButton onClick={props.onRestartQuiz}>更换模板</ProofButton>
-                  : <p className="proof-note">原简历可能已到期或删除，可以继续编辑当前作品。</p>}
-              </div>}
-              {resultTab === "settings" && <div className="result-tab-content">
-                <InteractionSettings config={generated} onChange={props.onEditGenerated} isTouch={isTouch} />
-                {macaronResult ? <details className="proof-regenerate">
-                  <summary>更换照片 →</summary>
-                  <AvatarPicker enabled direct photoDataUrl={photoDataUrl} photoName={photoName} generating={generatingAvatar}
-                    onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
-                  {(generated as DesignConfigV4).heroPhoto && !photoDataUrl && <>
-                    <p className="proof-note">作品当前已嵌入照片；若照片来源已过期，可先移除再重新上传。</p>
-                    <ProofButton variant="quiet" onClick={props.onClearPhoto}>移除作品中的照片</ProofButton>
-                  </>}
-                  <ProofButton variant="primary" disabled={!photoDataUrl || generatingAvatar} onClick={applyMacaronPhoto}>
-                    {generatingAvatar ? "正在应用照片…" : "应用新照片 →"}
-                  </ProofButton>
-                </details> : (cyberResult || pixelResult) && (cyberResult || pixelAvatarAvailability === "enabled" ? <details className="proof-regenerate">
-                  <summary>{cyberResult ? "赛博头像 →" : "更换照片 →"}</summary>
-                  <AvatarPicker enabled pixel={Boolean(pixelResult)} cyber={Boolean(cyberResult)} photoDataUrl={photoDataUrl} photoName={photoName} generating={generatingAvatar}
-                    onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
-                  <ProofButton variant="primary" disabled={!photoDataUrl || generatingAvatar} onClick={props.onRunAvatarGeneration}>
-                    {generatingAvatar ? "正在生成头像…" : "应用新照片 →"}
-                  </ProofButton>
-                  {cyberResult && generated.heroArtwork && <ProofButton variant="quiet" onClick={props.onClearPhoto}>恢复默认头像</ProofButton>}
-                  {progress && pixelResult && <p className="proof-status" role="status">{progress}</p>}
-                </details> : <p className="proof-note">{pixelAvatarUnavailableMessage(pixelAvatarAvailability)}</p>)}
+                <ProofButton disabled={!canChangeTemplate || exporting} onClick={props.onRestartQuiz}>更换模板</ProofButton>
               </div>}
             </div>
-            <div className="result-actions">
-              <ProofButton onClick={() => {
-                setPreviewError("");
-                void openShowcasePreview(workbenchConfig).catch((cause: unknown) => {
-                  setPreviewError(cause instanceof Error ? cause.message : "无法打开预览，请重试。");
-                });
-              }}>新标签页预览 ↗</ProofButton>
-              {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>返回编辑详细内容</a>
-                : draft ? <ProofButton onClick={() => go("confirm")}>返回编辑详细内容</ProofButton> : null}
-              <ProofButton disabled={exporting} onClick={props.onSaveDraft}>保存草稿</ProofButton>
-              <ProofButton disabled={exporting} onClick={() => props.onRequestDelivery("export")}>导出文件</ProofButton>
-              <ProofButton ref={publishButton} variant="primary" disabled={exporting}
-                onClick={() => props.onRequestDelivery("share")}>发布并获取链接 →</ProofButton>
+            <div className="result-inspector-footer">
+              {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
+              {resultError && <p className="proof-inline-error" role="alert">{resultError}</p>}
+              <div className="result-actions">
+                <ProofButton disabled={exporting || !workbenchConfig} onClick={() => props.onRequestDelivery("export")}>导出文件</ProofButton>
+                <ProofButton ref={publishButton} variant="primary" disabled={exporting || !workbenchConfig}
+                  onClick={() => props.onRequestDelivery("share")}>发布并获取链接 →</ProofButton>
+              </div>
             </div>
-            {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
-            {previewError && <p className="proof-inline-error" role="alert">{previewError}</p>}
           </> : <>
             <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
             {deliveryUnlocked && projectId && <ProjectRecoveryId key={projectId} projectId={projectId} />}
@@ -744,7 +709,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             </>}
           </>}
           {error && <p className="proof-inline-error" role="alert">{error}</p>}
-          {resultError && <p className="proof-inline-error" role="alert">{resultError}</p>}
+          {phase === "delivery" && resultError && <p className="proof-inline-error" role="alert">{resultError}</p>}
         </aside>
       </div>
     </section>}

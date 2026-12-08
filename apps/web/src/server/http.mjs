@@ -197,7 +197,7 @@ export function createRequestHandler({ db, service, generationService = null, re
           if (parts.length === 3 && req.method === "PUT") {
             const input = await bodyJson(req, 32 * 1024 * 1024);
             if (!Number.isSafeInteger(input?.revision) || input.revision < 1) throw new ServiceError(400, "作品版本无效，请重新打开项目。");
-            sendJson(res, 200, await service.updateProject(sessionId, id, input.config, input.revision)); return;
+            sendJson(res, 200, await service.updateProject(sessionId, id, input.config, input.revision, input.resumeEdit)); return;
           }
           if (parts.length === 4 && parts[3] === "recovery-id" && req.method === "POST") {
             sendJson(res, 200, await projectRecovery.issue(sessionId, id)); return;

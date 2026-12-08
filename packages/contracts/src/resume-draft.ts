@@ -2,7 +2,7 @@ import { resumeV1View, resumeDisplayContent, resumeItemHasContent, validHttpUrl 
 import schema from '../schema/resume-draft.v1.json' with { type: 'json' };
 import schemaV2 from '../schema/resume-draft.v2.json' with { type: 'json' };
 import { cleanStructuredResume } from './validation.mjs';
-import type { PresentationHighlight, ResumeContent, ResumeDisplayItem, StructuredResumeV1, StructuredResumeV2, StructuredResumeV3 } from './config';
+import type { DesignConfig, PresentationHighlight, ResumeContent, ResumeDisplayItem, StructuredResumeV1, StructuredResumeV2, StructuredResumeV3 } from './config';
 import { automaticDraftHighlightIds, highlightConflictsWithText, highlightIsPrivate, supportsHighlights, validDraftHighlights } from './presentation-highlights.mjs';
 import { validateResumeSource, validateSchema } from './resume-source.ts';
 export const RESUME_MODULE_MAPPING = { basicInfo: 'hero-profile', jobIntent: 'job-intent-strip', selfEvaluation: 'intro-card', education: 'education-timeline', workExperience: 'work-timeline', projects: 'project-stacked-cards', awards: 'award-badges', campusExperience: 'campus-timeline', skills: 'skill-tags', other: 'free-content-card' } as const;
@@ -166,6 +166,19 @@ export function projectConfirmedResumeV3(raw: ResumeDraftV2): ResumeContent {
   if (new TextEncoder().encode(JSON.stringify(envelope)).byteLength > 256 * 1024)
     throw new Error('生成内容超过 256 KiB，请精简展示内容；草稿内容未被截断。');
   return content;
+}
+
+/** Only explicit, short headings can become animated labels; never truncate skill prose. */
+export function skillShortLabels(skills: readonly string[]): string[] {
+  return skills.flatMap((skill) => {
+    const heading = skill.match(/^([^\n：:]{1,24})\s*[:：]/u)?.[1]?.trim();
+    return heading ? [heading] : [];
+  });
+}
+
+export function withConfirmedResume(config: DesignConfig, draft: ResumeDraftV2): DesignConfig {
+  const content = projectConfirmedResumeV3(draft);
+  return { ...config, content, marquee: { ...config.marquee, items: skillShortLabels(content.expertise.skills) } };
 }
 
 function projectHighlights(kind: ResumeModuleKind, published: ResumeDisplayItem, item: ResumeDraftItemV2): ResumeDisplayItem {

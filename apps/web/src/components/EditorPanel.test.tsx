@@ -9,9 +9,9 @@ import { EditorPanel } from "./EditorPanel";
 
 const base = rawConfig as DesignConfig;
 
-function Harness({ isTouch = false, initial = base, preview = false }: { isTouch?: boolean; initial?: DesignConfig; preview?: boolean }) {
+function Harness({ initial = base, preview = false }: { initial?: DesignConfig; preview?: boolean }) {
   const [config, setConfig] = useState(initial);
-  return <><EditorPanel config={config} onChange={setConfig} isTouch={isTouch} />{preview && <ShowcasePage config={config}/>}<output data-testid="edited-config">{JSON.stringify(config)}</output></>;
+  return <><EditorPanel config={config} onChange={setConfig} />{preview && <ShowcasePage config={config}/>}<output data-testid="edited-config">{JSON.stringify(config)}</output></>;
 }
 
 function edited(): DesignConfig {
@@ -69,23 +69,6 @@ describe("result editor", () => {
     expect(edited().content.sourceRefs?.["profile.name"]).toBeUndefined();
     expect(edited().content.sourceRefs?.["projects.0"]).toBeUndefined();
     expect(edited().content.sourceRefs?.["profile.email"]).toBeDefined();
-  });
-
-  it("makes the intensity slider change marquee speed and card depth immediately", () => {
-    render(<Harness />);
-    fireEvent.change(screen.getByRole("slider", { name: "交互强度" }), { target: { value: "95" } });
-    expect(edited().styleVector.K).toBe(0.95);
-    expect(edited().styleVector.S).toBe(0.95);
-    expect(edited().marquee.speed).toBeGreaterThan(base.marquee.speed);
-    expect(edited().stackedCards.scaleStep).toBeGreaterThan(base.stackedCards.scaleStep);
-  });
-
-  it("keeps the slider value valid when React applies its updater after the event ends", () => {
-    let pending: ((current: DesignConfig) => DesignConfig) | undefined;
-    render(<EditorPanel config={base} isTouch={false} onChange={(update) => { pending = update; }} />);
-    fireEvent.change(screen.getByRole("slider", { name: "交互强度" }), { target: { value: "88" } });
-    expect(pending).toBeDefined();
-    expect(pending?.(base).styleVector.K).toBe(0.88);
   });
 
   it("stores replacement images in the config for marquee tiles and project cards", async () => {

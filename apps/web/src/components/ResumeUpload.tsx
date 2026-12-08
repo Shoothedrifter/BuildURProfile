@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { resumeApi } from "../lib/resumeApi";
 import { preflightPdf } from "../lib/pdfPreflight";
 import { ProofButton, ProofCard, StepHeader } from "./BuilderChrome";
@@ -62,7 +62,9 @@ const REJECT_HINTS: Record<string, string> = {
 // 文件本身不合格的校验码：只有这些才进入红框态；网络错误、限流等不是文件的问题，保留重试入口
 const VALIDATION_CODES = new Set(["FILE_TOO_LARGE", "PDF_PAGE_LIMIT", "PDF_ENCRYPTED", "FILE_TYPE_INVALID"]);
 
-export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: boolean) => void } = {}) {
+export function ResumeUpload({ renderLayout }: {
+  renderLayout?: (content: ReactNode, parsing: boolean, cancel: () => void) => ReactNode;
+} = {}) {
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
@@ -270,12 +272,12 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
   const validationFailed = Boolean(file && error && !fileId && !parsing && VALIDATION_CODES.has(errorCode));
   // 拖拽框可见：空态或校验失败态；解析中（含刷新恢复、没有本地文件的解析）不显示
   const dropZoneVisible = (!parsing && !file) || validationFailed;
-  // 标题：空态 / 已选 / 校验失败为 01；解析中与解析失败为 02（描述按是否仍在进行区分）
+  // 描述按是否仍在解析区分
   const heading = parsing || (error && fileId)
-    ? { number: 2, title: "正在整理你的经历…", description: parsing
+    ? { title: "正在整理你的经历…", description: parsing
         ? "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
         : "解析未完成，可在下方重试或换一份文件。" }
-    : { number: 1, title: "从你的经历开始制作作品集", description: validationFailed
+    : { title: "从你的经历开始制作作品集", description: validationFailed
         ? "选中的文件未通过校验，修正后即可继续。"
         : file && check.status === "ok"
         ? "文件已通过校验，确认无误后开始解析。"
@@ -289,14 +291,12 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, [parsing]);
-  // 通知页面外壳（步骤条）当前是否处于解析中
-  useEffect(() => { onParsingChange?.(parsing); }, [parsing, onParsingChange]);
 
   // 首行：有文件时带体积；刷新恢复的解析没有文件信息，不伪造体积
   const sizePart = file ? `${(file.size / 1_048_576).toFixed(1)}MB · ` : "";
   const firstLine = `已上传 ${file?.name ?? "PDF"}（${sizePart}${pages ? `${pages} 页` : "页数未知"} · 未加密${emptyPages ? ` · 含 ${emptyPages} 页空白` : ""}）`;
 
-  return <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
+  const content = <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
       <StepHeader {...heading} />
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
@@ -443,4 +443,5 @@ export function ResumeUpload({ onParsingChange }: { onParsingChange?: (parsing: 
         </aside>
       </div>
   </section>;
+  return renderLayout ? renderLayout(content, parsing, () => void cancel()) : content;
 }

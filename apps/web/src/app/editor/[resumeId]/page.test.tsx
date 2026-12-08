@@ -969,7 +969,7 @@ it("moves save, reparse and back actions into the top bar and drops the status r
   await screen.findByRole("heading", { name: "基本信息" });
   // 页面里有多个 <header>（步骤标题、对话框），顶栏按类名取
   const bar = within(document.querySelector<HTMLElement>("header.workflow-nav")!);
-  expect(bar.getByRole("link", { name: "← 返回上传" })).toHaveAttribute("href", "/upload");
+  expect(bar.getByRole("link", { name: "回到上一步" })).toHaveAttribute("href", "/upload");
   const save = bar.getByRole("button", { name: "保存草稿" });
   expect(save).toHaveClass("proof-button--sm");
   expect(bar.getByRole("button", { name: "重新解析原 PDF" })).toHaveClass("proof-button--sm");

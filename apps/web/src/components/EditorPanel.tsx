@@ -1,13 +1,17 @@
+import { readSiteIdentityFacts } from "../../../../packages/contracts/src/resume-draft";
+import type { ResumeDraftItemV2, ResumeDraftV2 } from "../../../../packages/contracts/src/resume-draft";
+import { editBasicInfo } from "../lib/resumeFacts";
+import { resumeApi } from "../lib/resumeApi";
+import { BasicInfoEntry } from "./AgentEditor";
 import { skillShortLabels } from "../lib/resume";
 import { resumeDisplayContent, RESUME_KINDS, RESUME_LABELS } from '../../../../packages/contracts/src/resume-v2.mjs';
 import { useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import type { DesignConfig, MarqueeItem, ResumeContent, ResumeDisplayItem } from "../../../../packages/contracts/src/config";
-import { interactionIntensity, withInteractionIntensity } from "../lib/interaction";
 import { projectPresentation } from "../lib/presentation";
 
 type Update = (current: DesignConfig) => DesignConfig;
-type Props = { config: DesignConfig; onChange: (update: Update) => void; isTouch: boolean; contentOnly?: boolean };
+type Props = { config: DesignConfig; onChange: (update: Update) => void };
 type ProfileKey = keyof ResumeContent["profile"];
 type ExpertiseKey = "eyebrow" | "headline" | "summary";
 type ProjectKey = "index" | "title" | "category" | "year" | "description" | "tags" | "link";
@@ -67,7 +71,7 @@ function PanelGroup({ title, children }: { title: string; children: ReactNode })
   return <details className="editor-group" open><summary>{title}<span aria-hidden="true">＋</span></summary><div className="editor-group-body">{children}</div></details>;
 }
 
-function LegacyEditorPanel({ config, onChange, isTouch, contentOnly }: Props) {
+function LegacyEditorPanel({ config, onChange }: Props) {
   const [imageError, setImageError] = useState("");
   const items = marqueeItems(config);
   const legacyResume = config.content.resume?.version === "resume-v1" ? config.content.resume : undefined;
@@ -156,8 +160,6 @@ function LegacyEditorPanel({ config, onChange, isTouch, contentOnly }: Props) {
     ...current, content: { ...current.content, projects: current.content.projects.map((project, projectIndex) => projectIndex === index ? { ...project, image } : project) }
   }));
   return <aside className="editor-panel" aria-label="编辑面板">
-    {!contentOnly && <><div className="editor-heading"><h2>编辑你的展示</h2><p>修改后实时更新预览。</p></div>
-      <InteractionSettings config={config} onChange={onChange} isTouch={isTouch} /></>}
     <PanelGroup title="个人信息与介绍">
       <TextField label="展示姓名" value={config.content.profile.name} onChange={(value) => editProfile("name", value)} />
       <TextField label="展示方向" value={config.content.profile.role} onChange={(value) => editProfile("role", value)} />
@@ -219,20 +221,8 @@ function LegacyEditorPanel({ config, onChange, isTouch, contentOnly }: Props) {
 }
 
 
-export function InteractionSettings({ config, onChange, isTouch }: Props) {
-  const intensity = interactionIntensity(config);
-  return <div className="editor-intensity">
-    <div><label htmlFor="interaction-intensity">交互强度</label><output htmlFor="interaction-intensity">{intensity}%</output></div>
-    <input id="interaction-intensity" type="range" min="0" max="100" value={intensity} onChange={(event) => {
-      const value = Number(event.currentTarget.value) / 100;
-      onChange((current) => withInteractionIntensity(current, value, isTouch));
-    }} />
-    {isTouch && <small>触屏设备使用卡片手动切换与跑马灯恒定滚动。</small>}
-  </div>;
-}
-
 export function EditorPanel(props: Props) {
-  const {config,onChange,isTouch}=props;
+  const {config,onChange}=props;
   const resume=config.content.resume;
   if(resume?.version !== 'resume-v2' && resume?.version !== 'resume-v3') return <LegacyEditorPanel {...props}/>;
   const editItem=(itemId:string,change:(item:ResumeDisplayItem)=>ResumeDisplayItem)=>onChange(current=>{
@@ -242,8 +232,6 @@ export function EditorPanel(props: Props) {
     return {...current, content, marquee: {...current.marquee, items: skillShortLabels(content.expertise.skills)}};
   });
   return <aside className="editor-panel" aria-label="编辑面板">
-    {!props.contentOnly && <><div className="editor-heading"><h2>编辑你的展示</h2><p>修改后实时更新预览。</p></div>
-      <InteractionSettings config={config} onChange={onChange} isTouch={isTouch} /></>}
     {resume.sections.map(s=><PanelGroup key={s.kind} title={RESUME_LABELS[RESUME_KINDS.indexOf(s.kind)]}>{s.items.map(i=><div key={i.itemId} className="editor-item">
       {!['basicInfo','jobIntent'].includes(s.kind) && <><TextField label="标题" value={i.title} onChange={value=>editItem(i.itemId,item=>({...item,title:value}))}/><TextField label="内容" value={i.details} multiline onChange={value=>editItem(i.itemId,item=>({...item,details:value}))}/></>}
       {i.facts.map(f=><TextField key={f.key} label={f.label} value={f.value} onChange={value=>editItem(i.itemId,item=>({...item,facts:item.facts.map(fact=>fact.key===f.key?{...fact,value}:fact)}))}/>)}
@@ -252,4 +240,62 @@ export function EditorPanel(props: Props) {
       {i.supplement.images.map((m,n)=><div key={m.imageId}><img className="editor-thumb" src={`/api/showcase-media/${encodeURIComponent(m.imageId)}`} alt={m.caption || '补充图片'}/><TextField label={`图片说明 ${n+1}`} value={m.caption} onChange={value=>editItem(i.itemId,item=>({...item,supplement:{...item.supplement,images:item.supplement.images.map(image=>image.imageId===m.imageId?{...image,caption:[...value].slice(0,80).join('')}:image)}}))}/></div>)}
     </div>)}</PanelGroup>)}
   </aside>;
+}
+
+type UpdateResumeDraft = (update: (draft: ResumeDraftV2) => ResumeDraftV2) => void;
+
+export function ResumeDraftContentEditor({ draft, onChange }: { draft: ResumeDraftV2; onChange: UpdateResumeDraft }) {
+  const basic = draft.sections.find(section => section.kind === "basicInfo");
+  const values = Object.fromEntries([...readSiteIdentityFacts(basic)].map(([key, entry]) => [key, entry.fact.value]));
+  const editItem = (itemId: string, field: string, update: (item: ResumeDraftItemV2) => Partial<ResumeDraftItemV2>) =>
+    onChange(current => ({ ...current, sections: current.sections.map(section => ({
+      ...section, items: section.items.map(item => item.itemId === itemId ? {
+        ...item, ...update(item), editedFields: [...new Set([...item.editedFields, field])]
+      } : item)
+    })) }));
+  const editSupplement = (item: ResumeDraftItemV2, update: (supplement: NonNullable<ResumeDraftItemV2["supplements"]>) =>
+    NonNullable<ResumeDraftItemV2["supplements"]>) =>
+    editItem(item.itemId, "supplements", current => ({
+      supplements: update(current.supplements ?? { text: "", links: [], images: [] })
+    }));
+
+  return <div className="editor-panel" aria-label="编辑面板">
+    {basic && <PanelGroup title="基本信息"><BasicInfoEntry values={values} onEdit={(field, value) => {
+      const newItemId = `manual-${crypto.randomUUID()}`;
+      onChange(current => ({ ...current, sections: current.sections.map(section =>
+        section.kind === "basicInfo" ? editBasicInfo(section, field, value, newItemId) : section) }));
+    }} /></PanelGroup>}
+    {draft.sections.filter(section => section.kind !== "basicInfo" && section.visible && section.items.length)
+      .sort((a, b) => a.order - b.order).map(section =>
+        <PanelGroup key={section.kind} title={RESUME_LABELS[RESUME_KINDS.indexOf(section.kind)]}>
+          {[...section.items].sort((a, b) => a.order - b.order).map(item => <div className="editor-item" key={item.itemId}>
+            {section.kind !== "jobIntent" && <>
+              <TextField label="标题" value={item.title} onChange={title => editItem(item.itemId, "title", () => ({ title }))} />
+              <TextField label="内容" value={item.details} multiline onChange={details => editItem(item.itemId, "details", () => ({ details }))} />
+            </>}
+            {item.facts.filter(fact => fact.included).map(fact => <TextField key={fact.key} label={fact.label}
+              value={fact.value} onChange={value => editItem(item.itemId, `fact:${fact.key}`, current => ({
+                facts: current.facts.map(entry => entry.key === fact.key ? { ...entry, value } : entry)
+              }))} />)}
+            <TextField label="补充说明" multiline value={item.supplements?.text ?? ""}
+              onChange={value => editSupplement(item, supplement => ({ ...supplement, text: [...value].slice(0, 500).join("") }))} />
+            {item.supplements?.links.map((link, index) => <div key={index}>
+              <TextField label={`链接名称 ${index + 1}`} value={link.label ?? ""} onChange={value => editSupplement(item, supplement => ({
+                ...supplement, links: supplement.links.map((entry, at) => at === index ? { ...entry, label: [...value].slice(0, 80).join("") } : entry)
+              }))} />
+              <TextField label={`链接地址 ${index + 1}`} value={link.url} onChange={url => editSupplement(item, supplement => ({
+                ...supplement, links: supplement.links.map((entry, at) => at === index ? { ...entry, url } : entry)
+              }))} />
+            </div>)}
+            {item.supplements?.images.map((image, index) => <div key={image.imageId}>
+              <img className="editor-thumb" src={resumeApi.imageUrl(draft.resumeId, image.imageId)} alt={image.caption || "补充图片"} />
+              <TextField label={`图片说明 ${index + 1}`} value={image.caption}
+                onChange={value => editSupplement(item, supplement => ({
+                  ...supplement, images: supplement.images.map(entry => entry.imageId === image.imageId
+                    ? { ...entry, caption: [...value].slice(0, 80).join("") } : entry)
+                }))} />
+            </div>)}
+          </div>)}
+        </PanelGroup>)}
+  </div>;
 }

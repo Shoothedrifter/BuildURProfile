@@ -22,15 +22,11 @@
   position: sticky;
   z-index: 20;
   top: 16px;
-  grid-template-columns: minmax(110px, 1fr) auto minmax(110px, 1fr);
+  grid-template-columns: minmax(96px, 1fr) auto minmax(96px, 1fr);
   min-height: 74px;
   padding: 10px 22px;
   background: #fffaf5f5;
   box-shadow: 3px 3px 0 var(--proof-line);
-}
-
-.workflow-ui .workflow-nav--compact {
-  grid-template-columns: 1fr auto;
 }
 
 .workflow-ui .workflow-nav .proof-brand img {
@@ -48,21 +44,6 @@
   gap: 8px;
 }
 
-.workflow-ui .workflow-nav nav {
-  grid-column: 2;
-  grid-row: 1;
-  gap: clamp(12px, 3vw, 36px);
-  overflow: visible;
-  padding: 0;
-}
-
-.workflow-ui .workflow-nav nav button {
-  min-height: 42px;
-  padding: 6px 4px;
-  font-size: 14px;
-}
-
-.workflow-ui .workflow-nav nav button:hover,
 .workflow-ui .workflow-footer a:not(.workflow-footer-brand):hover {
   color: var(--workflow-orange);
 }
@@ -115,18 +96,21 @@
 }
 
 .workflow-ui .proof-progress {
-  margin: 0 auto 8px;
-  padding: 0 4px 5px;
+  grid-column: 2;
+  grid-row: 1;
+  width: auto;
+  margin: 0;
+  padding: 0;
   overflow: visible;
 }
 
 .workflow-ui .proof-progress ol {
   flex-wrap: wrap;
-  column-gap: 10px;
+  column-gap: clamp(2px, 0.7vw, 10px);
   row-gap: 5px;
 }
 
-.workflow-ui .proof-progress li > :is(button, a, .proof-progress-unavailable) {
+.workflow-ui .proof-progress .workflow-step {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -138,7 +122,7 @@
   font-size: 13px;
 }
 
-.workflow-ui .proof-progress li.is-active > :is(button, a, .proof-progress-unavailable) {
+.workflow-ui .proof-progress li.is-active > .workflow-step {
   border-color: var(--proof-line);
   background: var(--proof-accent-soft);
   opacity: 1;
@@ -164,12 +148,6 @@
 .workflow-ui .proof-step-heading {
   gap: 8px;
   padding: 6px 0 18px;
-}
-
-.workflow-ui .proof-step-heading p {
-  color: var(--workflow-orange);
-  font-size: 12px;
-  letter-spacing: .07em;
 }
 
 .workflow-ui .proof-step-heading h1 {
@@ -605,12 +583,8 @@
   }
 }
 
-@media (max-width: 760px) {
-  .workflow-ui.proof-page {
-    --workflow-sticky-offset: 12px;
-    gap: 16px;
-    padding: 12px;
-  }
+@media (max-width: 1080px) {
+  .workflow-ui.proof-page { --workflow-sticky-offset: 12px; }
 
   .workflow-ui .workflow-nav {
     position: relative;
@@ -621,7 +595,7 @@
     padding: 8px 12px;
   }
 
-  .workflow-ui .workflow-nav nav {
+  .workflow-ui .workflow-nav .proof-progress {
     grid-column: 1 / -1;
     grid-row: 2;
     flex-wrap: wrap;
@@ -633,8 +607,7 @@
     grid-row: 1;
   }
 
-  /* 动作区不止一个按钮时（编辑器页：返回 / 保存 / 重新解析），整行换到品牌栏下方独占一行，不再挤压品牌 */
-  .workflow-ui .workflow-nav:has(.workflow-nav-action > :nth-child(2)) .workflow-nav-action {
+  .workflow-ui .workflow-nav:has(.workflow-nav-action > :nth-child(3)) .workflow-nav-action {
     grid-column: 1 / -1;
     grid-row: 3;
     justify-content: flex-start;
@@ -649,8 +622,16 @@
     column-gap: 3px;
   }
 
-  .workflow-ui .proof-progress li > :is(button, a, .proof-progress-unavailable) {
+  .workflow-ui .proof-progress .workflow-step {
     padding: 5px 6px;
+  }
+}
+
+@media (max-width: 760px) {
+  .workflow-ui.proof-page {
+    --workflow-sticky-offset: 12px;
+    gap: 16px;
+    padding: 12px;
   }
 
   .workflow-ui .proof-confirm-layout {
