@@ -25,7 +25,7 @@ function exportAssets() {
   const root = repoRoot();
   return {
     javascript: readFileSync(join(root, "apps/web/.export/showcase.js"), "utf8"),
-    css: ["apps/web/src/styles.css", "apps/web/src/components/CyberEducationGallery.css"]
+    css: ["apps/web/src/styles.css", "apps/web/src/components/CyberEducationGallery.css", "apps/web/src/components/CyberSkillsDrum.css"]
       .map(file => readFileSync(join(root, file), "utf8")).join("\n").replace(/^@import "tailwindcss";\s*/m, "")
   };
 }

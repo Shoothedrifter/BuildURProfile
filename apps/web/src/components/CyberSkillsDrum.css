@@ -1,0 +1,13 @@
+.cyber-capabilities .cyber-skills-layout { grid-template-columns: minmax(0, 1fr); gap: 32px 48px; align-items: start; }
+.cyber-capabilities .cyber-skills-layout[data-drum] { grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); }
+.cyber-skills-layout .cyber-skills-heading { grid-column: 1 / -1; min-width: 0; }
+.cyber-skills-layout .cyber-skills-copy { min-width: 0; width: min(100%, 48ch); padding: 24px 0; align-self: center; justify-self: center; text-align: left; }
+.cyber-skills-layout .cyber-skill-detail.cyber-entry { min-height: 0; }
+.cyber-skills-layout .cyber-skills-stage { height: 520px; align-self: center; }
+.cyber-skills-layout .cyber-skills-tabs { flex-wrap: nowrap; overflow-x: auto; padding: 5px 5px 12px; margin: -5px -5px 0; scrollbar-width: thin; scrollbar-color: #9b70b2 #ffffff08; }
+.cyber-skills-layout .cyber-skills-tabs button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+@container (max-width: 760px) {
+  .cyber-capabilities .cyber-skills-layout[data-drum] { grid-template-columns: minmax(0, 1fr); }
+  .cyber-skills-layout .cyber-skills-copy { width: 100%; padding: 12px 0; align-self: start; justify-self: stretch; }
+  .cyber-skills-layout .cyber-skills-stage { height: 460px; }
+}
