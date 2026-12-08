@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./CyberSkillsDrum.css";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
 
