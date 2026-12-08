@@ -19,7 +19,7 @@ export function createResumeMediaStore({ db, now = Date.now }) {
     if (!row) missing();
     return {bytes:Buffer.from(row.data),mime:row.content_type};
   }
-  async function materialize(owner, resumeId, generationId, config) {
+  async function materializeImages(owner, resumeId, config) {
     const ids=resumeImageIds(config); let total=0;
     for(const id of ids){
       const row=await db.prepare('SELECT i.* FROM resume_images i JOIN resumes r ON r.id=i.resume_id WHERE i.id=? AND r.id=? AND r.owner_session_id=?').get(id,resumeId,owner);
@@ -29,8 +29,16 @@ export function createResumeMediaStore({ db, now = Date.now }) {
       total+=row.data.length;
       if(total>50*1024*1024 || ids.length>24) throw new ServiceError(413,'图片总量超过 24 张或 50 MiB。');
       await db.prepare('INSERT INTO showcase_media(id,owner_session_id,content_type,data,created_at) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING').run(id,owner,row.content_type,row.data,now());
-      await db.prepare('INSERT INTO generation_media VALUES(?,?) ON CONFLICT DO NOTHING').run(generationId,id);
     }
+    return ids;
+  }
+  async function materialize(owner, resumeId, generationId, config) {
+    for (const id of await materializeImages(owner, resumeId, config))
+      await db.prepare('INSERT INTO generation_media VALUES(?,?) ON CONFLICT DO NOTHING').run(generationId,id);
+  }
+  async function copyToProject(owner, resumeId, projectId, config) {
+    for (const id of await materializeImages(owner, resumeId, config))
+      await db.prepare('INSERT INTO project_media VALUES(?,?) ON CONFLICT DO NOTHING').run(projectId,id);
   }
   async function attachProject(owner, projectId, config) {
     for(const id of resumeImageIds(config)){
@@ -69,5 +77,5 @@ export function createResumeMediaStore({ db, now = Date.now }) {
       AND NOT EXISTS(SELECT 1 FROM project_media r JOIN projects p ON p.id=r.project_id WHERE r.media_id=m.id AND p.deleted_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM generation_media r JOIN generations g ON g.id=r.generation_id WHERE r.media_id=m.id AND g.status IN ('QUEUED','RUNNING')) LIMIT 100)`).run(now()-RETENTION);
   }
-  return {read,materialize,attachProject,readShare,cleanup,pruneProject};
+  return {read,materialize,attachProject,copyToProject,readShare,cleanup,pruneProject};
 }

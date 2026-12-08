@@ -10,11 +10,12 @@ import { resumeApi, type ResumeCandidate } from "../../../lib/resumeApi";
 import { suggestionState, type SuggestionAction } from "../../../lib/resumeSuggestion";
 import { createResumeAutosave } from "../../../lib/resumeAutosave";
 import { applyLocalDelta, getLocalDelta, makeLocalDelta, putLocalDelta, removeLocalDelta, type ResumeLocalDelta } from "../../../lib/resumeLocalDraft";
-import { AgentChrome } from "../../../components/AgentChrome";
-import { ProofButton, ProofCard, StepHeader } from "../../../components/BuilderChrome";
+import { ProofButton, ProofCard, StepHeader, WorkflowChrome } from "../../../components/BuilderChrome";
 import { BasicInfoEntry, ConfirmDialog, EntryCard, ModuleCard, ModuleChecklist } from "../../../components/AgentEditor";
 import { SourceColumnResizer, useSourcePanelWidth } from "../../../components/SourceColumnResizer";
-import { mergeResumeItems, moveResumeItem, moveResumeSection, splitResumeItem } from "../../../lib/resumeEdit";
+import {
+  hasEditorLinkContent, isInvalidEditorLink, mergeResumeItems, moveResumeItem, moveResumeSection, normalizeEditorLinks, splitResumeItem
+} from "../../../lib/resumeEdit";
 import { applyManualFact, editBasicInfo } from "../../../lib/resumeFacts";
 
 const labels: Record<ResumeModuleKind, string> = {
@@ -23,24 +24,6 @@ const labels: Record<ResumeModuleKind, string> = {
   campusExperience: "校园经历", skills: "专业技能", other: "其他内容"
 };
 const identityRequired = "请在基本信息中填写姓名，以及邮箱或电话，再继续。";
-const hasEditorLinkContent = (link: { url: string; label?: string }) => Boolean(link.url.trim() || link.label?.trim());
-// Private basic-info materials keep the stored URL shape, while ordinary
-// public links also require a valid destination. Legacy https:// stays private.
-const isInvalidEditorLink = (link: { url: string; label?: string }, kind: ResumeModuleKind) =>
-  (kind === "basicInfo" ? !/^https?:\/\//.test(link.url.trim()) : !validHttpUrl(link.url.trim()))
-  || [...link.url.trim()].length > 2000 || [...(link.label ?? "")].length > 80;
-
-function normalizeEditorLinks(raw:ResumeDraftV2):ResumeDraftV2 {
-  const normalized=structuredClone(raw);
-  for(const section of normalized.sections)for(const item of section.items){
-    if(!item.supplements)continue;
-    item.supplements.links=item.supplements.links.filter(hasEditorLinkContent)
-      .map(link=>({...link,url:link.url.trim()}));
-    if(item.supplements.links.some(link => isInvalidEditorLink(link, section.kind)))
-      throw new Error('INVALID_LINK');
-  }
-  return normalized;
-}
 
 type DialogState = null | { kind: "removeResume" }
   | { kind:"reparseCandidate" } | { kind:"applyCandidate" }
@@ -522,8 +505,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     } catch(cause) {setError(cause instanceof Error?cause.message:'合并失败。');}
   };
 
-  if (!draft && error) return <AgentChrome phase="confirm" backHref="/upload" backLabel="← 返回上传"
-    steps={{ 1: { href: "/upload" } }}>
+  if (!draft && error) return <WorkflowChrome phase="confirm"
+    action={<a className="proof-button" href="/upload">回到上一步</a>}>
     <section className="proof-step-page">
       <ProofCard className="proof-error-card">
         <h1>简历不存在或已过期</h1>
@@ -531,26 +514,23 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <div className="proof-actions" style={{ marginTop: 16 }}>
           {/* 网络抖动等临时错误可原地重读；真正过期时重试只会再次失败 */}
           <ProofButton onClick={() => { setError(""); setReloadKey((key) => key + 1); }}>重试</ProofButton>
-          <ProofButton onClick={() => window.location.assign("/upload")}>返回上传</ProofButton>
         </div>
       </ProofCard>
     </section>
-  </AgentChrome>;
+  </WorkflowChrome>;
 
-  return <AgentChrome phase="confirm" backHref="/upload" backLabel="← 返回上传"
+  return <WorkflowChrome phase="confirm"
     // ⑨ 返回 / 保存草稿 / 重新解析并入顶栏小号按钮，页面不再保留独立状态行；保存状态进底部确认栏摘要
-    actions={<>
-      <a className="proof-button proof-button--sm" href="/upload">← 返回上传</a>
+    action={<>
+      <a className="proof-button proof-button--sm" href="/upload">回到上一步</a>
       <ProofButton className="proof-button--sm" disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
       <ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
         onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
       {ocrAvailable&&<ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
         onClick={()=>void createCandidate(true)}>对无文字页尝试本机 OCR</ProofButton>}
-    </>}
-    steps={{ 1: { href: "/upload" }, 2: { onClick: () => window.scrollTo({ top: 0, behavior: "instant" }) },
-      ...(draft && !busy ? { 3: { onClick: () => void save(true) } } : {}) }}>
+    </>}>
     <section className="proof-step-page">
-      <StepHeader number={2} title="核对经历，把你的能力补充完整"
+      <StepHeader title="核对经历，把你的能力补充完整"
         description={`Agent 已按模块整理内容。请选择要展示的模块，并填写作品集使用的姓名和联系方式。原 PDF 与草稿保留至 ${expiresAt ? new Date(expiresAt).toLocaleString("zh-CN") : "上传 30 天后"} 自动删除。`} />
       {error && <p role="alert" className="proof-inline-error">{error}</p>}
       {candidate&&<section className="proof-card" aria-label="重解析候选">
@@ -707,5 +687,5 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       description="尚有未保存修改。本机副本会保留到原 PDF 到期；离开前可继续编辑并重试保存。"
       confirmLabel="保留副本并离开" onConfirm={()=>{if(dialog?.kind==='leave'){allowLeaveRef.current=true;window.location.assign(dialog.href);}}}
       onClose={()=>setDialog(null)} />
-  </AgentChrome>;
+  </WorkflowChrome>;
 }

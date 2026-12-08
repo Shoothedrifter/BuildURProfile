@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../packages/contracts/src/config";
 import type { ResumeDraftV2 } from "../../../packages/contracts/src/resume-draft";
-import { projectConfirmedResumeV3 } from "../../../packages/contracts/src/resume-draft";
+import { projectConfirmedResumeV3, withConfirmedResume } from "../../../packages/contracts/src/resume-draft";
 import type { GenerationStatus } from "./lib/generationApi";
 import type { GitHubDeployment, Offer, OwnedProject } from "./lib/paymentApi";
 import type { DraftField, ResumeDraft } from "./lib/resume";
@@ -23,6 +23,7 @@ import { preparePortrait, preloadPortraitImage } from "./lib/portrait";
 import { createDefaultSkillRegistry } from "../../../packages/skills/src/registry";
 import { pixelAvatarUnavailableMessage, usePixelAvatarAvailability } from "./lib/usePixelAvatarAvailability";
 import { resumeApi } from "./lib/resumeApi";
+import { normalizeEditorLinks } from "./lib/resumeEdit";
 
 const workflowSkills = createDefaultSkillRegistry();
 // 用户没选风格时的默认模板：与首页样例的默认模板一致
@@ -53,6 +54,23 @@ function isRenderableConfig(value: DesignConfig | null | undefined): value is De
   return Boolean(value?.content && value.marquee && value.stackedCards && value.styleVector);
 }
 
+type ResultResume =
+  | { key: string; status: "ready"; draft: ResumeDraftV2; saved: ResumeDraftV2 }
+  | { key: string; status: "unavailable" }
+  | { key: string; status: "failed"; message: string };
+
+function resumeResultError(cause: unknown): string {
+  const message = cause instanceof Error ? cause.message : "";
+  switch (message) {
+    case "Name and email or phone required": return "请在基本信息中填写姓名，以及邮箱或电话。";
+    case "INVALID_LINK": return "链接须为有效 HTTP(S) 地址。";
+    case "REVISION_CONFLICT": return "简历草稿已在别处更新。本次修改仍保留在页面上。";
+    case "RESUME_NOT_FOUND":
+    case "RESUME_EXPIRED": return "简历已过期或删除，请重新打开项目后继续。";
+    default: return message || "无法读取或保存简历草稿，请重试。";
+  }
+}
+
 export default function App({ initialPhase = "landing", styleResumeId = null }: {
   initialPhase?: WorkflowPhase;
   styleResumeId?: string | null;
@@ -77,6 +95,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const activeTemplateId = selectedTemplate ?? (agentDraft ? DEFAULT_TEMPLATE_ID : null);
   const [generated, setGenerated] = useState<DesignConfig | null>(null);
   const [resultResumeId, setResultResumeId] = useState<string | null>(null);
+  const [resultResume, setResultResume] = useState<ResultResume | null>(null);
+  const [resumeReadAttempt, setResumeReadAttempt] = useState(0);
+  const [legacyContentEdited, setLegacyContentEdited] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
   const [share, setShare] = useState<{ id: string; url: string; expiresAt: number } | null>(null);
   const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number }>>([]);
@@ -90,6 +111,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [shareSnapshot, setShareSnapshot] = useState("");
   const [resultError, setResultError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const savingProject = useRef(false);
+  const allowResultLeave = useRef(false);
   const [githubDialog, setGitHubDialog] = useState<{ paymentReturn: boolean; deployment: GitHubDeployment | null } | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoName, setPhotoName] = useState("");
@@ -109,6 +132,44 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const generationVersion = useRef(0);
   const pdfVersion = useRef(0);
   const photoDataRef = useRef<string | null>(null);
+
+  const editingResult = phase === "result" || phase === "delivery";
+  const resultResumeKey = resultResumeId ? `${projectId ?? ""}:${resultResumeId}` : null;
+  const resumeState = resultResumeKey && resultResume?.key === resultResumeKey ? resultResume : null;
+  const sharedDraft = resumeState?.status === "ready" ? resumeState.draft : null;
+  const linkedResume = resumeState?.status === "unavailable" ? null : resultResumeId;
+  const pendingResume = Boolean(linkedResume && !resumeState);
+  const draftDirty = Boolean(resumeState?.status === "ready" && resumeState.draft !== resumeState.saved);
+
+  useEffect(() => {
+    if (!editingResult || !resultResumeId || !resultResumeKey) return;
+    let active = true;
+    void resumeApi.read(resultResumeId).then(({ draft: stored }) => {
+      if (active) setResultResume({ key: resultResumeKey, status: "ready", draft: stored, saved: stored });
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      const status = (cause as { status?: number } | null)?.status;
+      setResultResume(status === 404 || status === 410 ? { key: resultResumeKey, status: "unavailable" }
+        : { key: resultResumeKey, status: "failed", message: resumeResultError(cause) });
+    });
+    return () => { active = false; };
+  }, [editingResult, resultResumeId, resultResumeKey, resumeReadAttempt]);
+
+  useEffect(() => {
+    if (!editingResult || (!draftDirty && !legacyContentEdited)) return;
+    const warn = (event: BeforeUnloadEvent) => { if (!allowResultLeave.current) event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [editingResult, draftDirty, legacyContentEdited]);
+
+  const resultProjection = useMemo(() => {
+    if (!sharedDraft || !generated) return null;
+    try { return { config: withConfirmedResume(generated, normalizeEditorLinks(sharedDraft)), error: "" }; }
+    catch (cause) { return { config: null, error: resumeResultError(cause) }; }
+  }, [generated, sharedDraft]);
+  const previewConfig = linkedResume ? resultProjection?.config ?? null : generated;
+  const previewProblem = pendingResume ? "正在读取简历草稿…"
+    : resumeState?.status === "failed" ? resumeState.message : resultProjection?.error ?? "";
 
   useEffect(() => {
     if (window.location.pathname === "/payment/return" || window.location.pathname.startsWith("/style/") ||
@@ -423,11 +484,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setGeneratingAvatar(false);
     setProgress("");
     setResultError("");
-    setGenerated((previous) => {
-      if (!previous?.heroArtwork && !(previous as DesignConfigV4)?.heroPhoto) return previous;
-      const { heroArtwork: _ignored, heroPhoto: _ignoredPhoto, ...withoutAssets } = previous as DesignConfigV4;
-      return withoutAssets;
-    });
   };
 
   const showResult = (config: DesignConfig) => {
@@ -436,6 +492,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setPhase("quiz");
       return;
     }
+    setResultResume(null);
+    setLegacyContentEdited(false);
+    setSavedConfig(null);
     setGenerated(config);
     setPixelArtwork(null);
     setShare(null);
@@ -457,35 +516,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       signal.throwIfAborted();
       const { cutoutAssetUrl: _unavailable, ...original } = artwork;
       return original;
-    }
-  };
-
-  const runAvatarGeneration = async (sourceConfig: DesignConfig) => {
-    const templateId = "templateId" in sourceConfig ? sourceConfig.templateId : undefined;
-    const cyber = templateId === "cyber-creator-v1";
-    if (!photoDataUrl || (!cyber && (templateId !== "pixel-world-v1" || pixelAvatarAvailability !== "enabled"))) return;
-    const sourcePhoto = photoDataRef.current;
-    const version = ++generationVersion.current;
-    avatarRequest.current?.abort();
-    const controller = new AbortController();
-    avatarRequest.current = controller;
-    setGeneratingAvatar(true);
-    setResultError("");
-    setProgress(cyber ? "正在生成赛博头像…" : "正在生成你的个性化像素 IP…");
-    try {
-      const heroArtwork = await generatePortrait(photoDataUrl, sourceConfig, controller.signal);
-      if (controller.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
-      if (cyber) setGenerated(previous => previous && { ...previous, heroArtwork });
-      else setPixelArtwork(heroArtwork);
-    } catch (cause) {
-      if (controller.signal.aborted || version !== generationVersion.current) return;
-      setResultError(cause instanceof Error ? cause.message : "头像生成失败，请重试。");
-    } finally {
-      if (avatarRequest.current === controller) avatarRequest.current = null;
-      if (version === generationVersion.current) {
-        setProgress("");
-        setGeneratingAvatar(false);
-      }
     }
   };
 
@@ -547,7 +577,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
           artwork = await generatePortrait(avatarPhoto, result.config, avatarController.signal);
         } catch (cause) {
           if (!cyber) throw cause;
-          avatarError = cause instanceof Error ? cause.message : "赛博头像生成失败，请在设置中重试。";
+          avatarError = cause instanceof Error ? cause.message : "赛博头像生成失败。可回到上一步重新生成。";
         }
         if (avatarController.signal.aborted || version !== generationVersion.current || sourcePhoto !== photoDataRef.current) return;
       }
@@ -577,42 +607,86 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
 
   const editGenerated = (update: (current: DesignConfig) => DesignConfig) => {
     setGenerated((previous) => previous ? update(previous) : previous);
+    setLegacyContentEdited(true);
+    setResultError("");
+  };
+
+  const editResultDraft = (update: (current: ResumeDraftV2) => ResumeDraftV2) => {
+    setResultResume(previous => previous?.status === "ready" && previous.key === resultResumeKey
+      ? { ...previous, draft: update(previous.draft) } : previous);
     setResultError("");
   };
 
   const saveProject = async (): Promise<OwnedProject> => {
-    if (!generated) throw new Error("请先生成作品。");
-    const version = generationVersion.current;
-    const published = toPublishedConfig(await inlineConfigImages(generated));
+    if (!generated || !previewConfig) throw new Error(previewProblem || "请先生成作品。");
+    if (savingProject.current) throw new Error("正在保存，请稍候。");
     if (projectId && projectRevision == null) throw new Error("请重新打开项目后再保存。");
-    const project = projectId && projectRevision != null
-      ? await paymentApi.updateProject(projectId, published, projectRevision)
-      : resultResumeId ? await paymentApi.createProject(published, resultResumeId) : await paymentApi.createProject(published);
-    if (version === generationVersion.current) {
-      setProjectId(project.id);
-      setProjectRevision(project.revision);
-      setProjectPaid(project.paid);
-      setResultResumeId(project.resumeId ?? null);
-      setSavedConfig(generated);
-    }
-    void paymentApi.projects().then(setProjects).catch(() => {});
-    return project;
+    if (sharedDraft && (!projectId || projectRevision == null)) throw new Error("未找到简历对应的项目，请重新生成作品。");
+    const version = generationVersion.current;
+    savingProject.current = true;
+    try {
+      const published = toPublishedConfig(await inlineConfigImages(previewConfig));
+      let project: OwnedProject;
+      if (sharedDraft && projectId && projectRevision != null && resultResumeKey) {
+        const result = await paymentApi.saveResumeProject(projectId, published, projectRevision, {
+          revision: sharedDraft.revision, ...(draftDirty ? { draft: normalizeEditorLinks(sharedDraft) } : {})
+        });
+        if (version === generationVersion.current) {
+          setResultResume({ key: resultResumeKey, status: "ready", draft: result.draft, saved: result.draft });
+          setAgentDraft(result.draft);
+          setConfirmedContent(result.config.content);
+        }
+        project = result;
+      } else {
+        project = projectId && projectRevision != null
+          ? await paymentApi.updateProject(projectId, published, projectRevision)
+          : await paymentApi.createProject(published);
+      }
+      if (version === generationVersion.current) {
+        setProjectId(project.id);
+        setProjectRevision(project.revision);
+        setProjectPaid(project.paid);
+        setResultResumeId(project.resumeId ?? null);
+        setSavedConfig(generated);
+        setLegacyContentEdited(false);
+      }
+      void paymentApi.projects().then(setProjects).catch(() => {});
+      return project;
+    } finally { savingProject.current = false; }
   };
 
   const saveDraft = async () => {
-    if (!generated || exporting) return;
+    if (!generated || exporting || savingProject.current) return false;
     const version = generationVersion.current;
     setExporting(true);
     setResultError("");
     try {
       await saveProject();
+      return version === generationVersion.current;
     } catch (cause) {
-      if (version === generationVersion.current) {
-        setResultError(cause instanceof Error ? cause.message : "草稿保存失败，请重试。");
-      }
+      if (version === generationVersion.current) setResultError(resumeResultError(cause));
+      return false;
     } finally {
       setExporting(false);
     }
+  };
+
+  const returnToStyle = async () => {
+    if (exporting || savingProject.current) return;
+    if ((draftDirty || legacyContentEdited) && !await saveDraft()) return;
+    if (linkedResume && styleResumeId !== linkedResume) {
+      allowResultLeave.current = true;
+      window.location.assign(`/style/${encodeURIComponent(linkedResume)}`);
+      return;
+    }
+    if (generated && "templateId" in generated) setSelectedTemplate((generated as DesignConfigV4).templateId);
+    if (sharedDraft && !draftDirty) {
+      setAgentDraft(sharedDraft);
+      setConfirmedContent(resultProjection?.config?.content ?? null);
+    }
+    setError(resultProjection?.error ?? "");
+    setPhase("quiz");
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const syncShares = async (id: string) => {
@@ -668,20 +742,20 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     try {
       const project = await saveProject();
       if (action === "export") {
-        await deliver(project.id, action, generated);
+        await deliver(project.id, action, previewConfig!);
         return;
       }
       const checked = !project.paid && project.pendingAmountFen ? await paymentApi.reconcile(project.id) : project;
       setProjectPaid(checked.paid);
       if (checked.paid) {
-        await deliver(project.id, action, generated);
+        await deliver(project.id, action, previewConfig!);
       } else {
         const currentOffer = await paymentApi.offer();
         setOffer(currentOffer);
         setQuotedAmountYuan(checked.pendingAmountFen ? (checked.pendingAmountFen / 100).toFixed(2) : currentOffer.priceYuan);
       }
     } catch (cause) {
-      setResultError(cause instanceof Error ? cause.message : "作品保存失败，请重试。");
+      setResultError(resumeResultError(cause));
     } finally {
       setExporting(false);
     }
@@ -696,7 +770,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       const result = await paymentApi.checkout(project.id, paymentIntent);
       if (result.alreadyPaid) {
         setProjectPaid(true);
-        await deliver(project.id, paymentIntent, generated!);
+        await deliver(project.id, paymentIntent, previewConfig!);
       } else {
         if (result.amountYuan !== quotedAmountYuan) {
           setQuotedAmountYuan(result.amountYuan ?? null);
@@ -729,7 +803,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         setResultError("尚未检测到当前项目的有效权益，请先完成支付。");
         return;
       }
-      await deliver(checked.id, paymentIntent, generated);
+      await deliver(checked.id, paymentIntent, previewConfig!);
     } catch (cause) {
       setResultError(cause instanceof Error ? cause.message : "权益检查失败，请重试。");
     } finally {
@@ -760,7 +834,10 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setProjectRevision(project.revision);
     setProjectPaid(project.paid);
     setGenerated(project.config);
-    setSavedConfig(project.config);
+    setResultResume(null);
+    setResumeReadAttempt(attempt => attempt + 1);
+    setLegacyContentEdited(false);
+    setSavedConfig(project.resumeId ? null : project.config);
     setRestoredDelivery(false);
     setResultResumeId(project.resumeId ?? null);
     setPaymentIntent(null);
@@ -876,7 +953,15 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     hasConfirmedResume={Boolean(agentDraft)}
     confirmedContent={confirmedContent}
     styleResumeId={styleResumeId}
-    resultResumeId={resultResumeId}
+    resultResumeId={linkedResume}
+    sharedDraft={sharedDraft}
+    previewConfig={previewConfig}
+    previewProblem={previewProblem}
+    previewLoading={pendingResume}
+    retryReadResume={resumeState?.status === "failed" ? () => {
+      setResultResume(null);
+      setResumeReadAttempt(attempt => attempt + 1);
+    } : undefined}
     selectedTemplate={activeTemplateId}
     generated={generated}
     projectId={projectId}
@@ -889,7 +974,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     quotedAmountYuan={quotedAmountYuan}
     paymentIntent={paymentIntent}
     restoredDelivery={restoredDelivery}
-    draftSaved={Boolean(generated && generated === savedConfig)}
+    draftSaved={Boolean(generated && generated === savedConfig && !draftDirty)}
     shareSnapshot={shareSnapshot}
     resultError={resultError}
     exporting={exporting}
@@ -910,7 +995,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     onApplyAnswers={setAnswers}
     onSelectTemplate={setSelectedTemplate}
     onGenerate={() => void generate()}
-    onRunAvatarGeneration={() => { if (generated) void runAvatarGeneration(generated); }}
+    onEditResultDraft={editResultDraft}
     onEditGenerated={editGenerated}
     onSaveDraft={() => void saveDraft()}
     onRequestDelivery={(action) => void requestDelivery(action)}
@@ -932,14 +1017,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     onCopyShare={() => void copyShare()}
     onRemoveShare={() => void removeShare()}
     onRemoveSavedShare={(id) => void removeSavedShare(id)}
-    onRestartQuiz={() => {
-      if (resultResumeId && styleResumeId !== resultResumeId) {
-        window.location.assign(`/style/${encodeURIComponent(resultResumeId)}`);
-        return;
-      }
-      setError("");
-      setPhase("quiz");
-      window.scrollTo({ top: 0, behavior: "instant" });
-    }}
+    onRestartQuiz={() => void returnToStyle()}
   />;
 }

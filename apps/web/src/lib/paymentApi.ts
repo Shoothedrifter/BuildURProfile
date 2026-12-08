@@ -1,4 +1,5 @@
 import type { DesignConfig } from "../../../../packages/contracts/src/config";
+import type { ResumeDraftV2 } from "../../../../packages/contracts/src/resume-draft";
 import { csrfToken } from "./sessionApi";
 
 export type OwnedProject = { id: string; resumeId?: string; config: DesignConfig; revision: number; paid: boolean; pendingAction: "share" | "export" | "github-pages" | null; pendingAmountFen: number | null };
@@ -26,6 +27,8 @@ export const paymentApi = {
   project: (id: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`),
   createProject: (config: DesignConfig, resumeId?: string) => request<OwnedProject>("/api/projects", "POST", { config, resumeId }),
   updateProject: (id: string, config: DesignConfig, revision: number) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config, revision }),
+  saveResumeProject: (id: string, config: DesignConfig, revision: number, resumeEdit: { revision: number; draft?: ResumeDraftV2 }) =>
+    request<OwnedProject & { draft: ResumeDraftV2 }>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config, revision, resumeEdit }),
   showRecoveryId: (id: string) => request<{ recoveryId: string }>(`/api/projects/${encodeURIComponent(id)}/recovery-id`, "POST"),
   // The old Cookie can disappear without the current tab being reloaded.
   restoreProject: (recoveryId: string) => request<OwnedProject>("/api/projects/restore", "POST", { recoveryId }, true),

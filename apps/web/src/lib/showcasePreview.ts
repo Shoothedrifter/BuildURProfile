@@ -7,6 +7,7 @@ const noncePattern = /^[a-f0-9]{32}$/;
 export type PreviewSnapshot = {
   config: DesignConfig;
   sample?: boolean;
+  resumeId?: string;
 };
 
 type PreviewMessage =
@@ -40,7 +41,7 @@ export function readPreviewMessage(event: MessageEvent, peer: Window | null | un
 }
 
 /** Send an in-memory snapshot to a tab opened by the same user gesture. */
-export function openShowcasePreview(config: DesignConfig, options: { sample?: boolean } = {}): Promise<void> {
+export function openShowcasePreview(config: DesignConfig, options: Omit<PreviewSnapshot, "config"> = {}): Promise<void> {
   return new Promise((resolve, reject) => {
     const nonce = createPreviewNonce();
     const tab = window.open(previewUrl(nonce), "_blank");
@@ -58,7 +59,7 @@ export function openShowcasePreview(config: DesignConfig, options: { sample?: bo
       const message = readPreviewMessage(event, tab, nonce);
       if (message?.action === "ready" && !sent) {
         sent = true;
-        sendPreviewMessage(tab, { nonce, action: "snapshot", snapshot: { config, sample: options.sample } });
+        sendPreviewMessage(tab, { nonce, action: "snapshot", snapshot: { config, sample: options.sample, ...(options.resumeId ? { resumeId: options.resumeId } : {}) } });
       } else if (message?.action === "received" && sent) {
         dispose();
         resolve();

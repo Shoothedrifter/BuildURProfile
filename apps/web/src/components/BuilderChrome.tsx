@@ -16,8 +16,6 @@ const phaseStep: Record<Exclude<WorkflowPhase, "landing" | "mock">, number> = {
   delivery: 4
 };
 
-export type WorkflowStepTarget = { href?: string; onClick?: () => void };
-
 type ProofButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "quiet";
   ref?: Ref<HTMLButtonElement>;
@@ -35,30 +33,23 @@ export function ProofCard({ children, className = "", as: Tag = "div", ...props 
   return <Tag className={`proof-card ${className}`.trim()} {...props}>{children}</Tag>;
 }
 
-export function WorkflowProgress({ phase, targets = {} }: {
-  phase: WorkflowPhase;
-  targets?: Partial<Record<number, WorkflowStepTarget>>;
-}) {
+export function WorkflowProgress({ phase }: { phase: WorkflowPhase }) {
   const active = phase === "landing" || phase === "mock" ? 0 : phaseStep[phase];
   return <nav className="proof-progress" aria-label="生成进度">
     <ol>
       {progressSteps.map((label, index) => {
         const step = index + 1;
-        const target = targets[step];
-        const content = <><span className="workflow-step-number" aria-hidden="true">{step}</span> {label}</>;
-        return <li key={label} className={step === active ? "is-active" : step < active ? "is-done" : ""} aria-current={step === active ? "step" : undefined}>
-          {target?.href ? <a href={target.href}>{content}</a>
-            : target?.onClick ? <button type="button" onClick={target.onClick}>{content}</button>
-            : <span className="proof-progress-unavailable" aria-disabled="true" title="完成前面步骤后可进入">{content}</span>}
+        return <li key={label} className={step === active ? "is-active" : step < active ? "is-done" : ""}
+          aria-current={step === active ? "step" : undefined}>
+          <span className="workflow-step"><span className="workflow-step-number" aria-hidden="true">{step}</span> {label}</span>
         </li>;
       })}
     </ol>
   </nav>;
 }
 
-export function StepHeader({ number, title, description }: { number: number; title: string; description: string }) {
+export function StepHeader({ title, description }: { title: string; description: string }) {
   return <header className="proof-step-heading">
-    <p>制作流程 / {String(number).padStart(2, "0")}</p>
     <h1>{title}</h1>
     <span>{description}</span>
   </header>;
@@ -220,11 +211,10 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
   </div>;
 }
 
-export function WorkflowChrome({ children, navigation, action, progress, onHome, onStart }: {
+export function WorkflowChrome({ children, phase, action, onHome, onStart }: {
   children: ReactNode;
-  navigation?: ReactNode;
+  phase: WorkflowPhase;
   action: ReactNode;
-  progress?: ReactNode;
   onHome?: () => void;
   onStart?: () => void;
 }) {
@@ -237,12 +227,11 @@ export function WorkflowChrome({ children, navigation, action, progress, onHome,
   };
 
   return <div className="proof-page workflow-ui">
-    <header className={navigation ? "proof-nav workflow-nav" : "proof-nav workflow-nav workflow-nav--compact"}>
+    <header className="proof-nav workflow-nav">
       {brand(104, 54, "proof-brand")}
-      {navigation}
+      <WorkflowProgress phase={phase} />
       <div className="workflow-nav-action">{action}</div>
     </header>
-    {progress}
     <main className="proof-main">{children}</main>
     <footer className="proof-footer workflow-footer">
       {brand(88, 46, "workflow-footer-brand")}
@@ -255,23 +244,17 @@ export function WorkflowChrome({ children, navigation, action, progress, onHome,
   </div>;
 }
 
-export function BuilderChrome({ children, projectCount, showNavigation = true, onHome, onStart, onProjects, onSample, onSection }: {
+export function BuilderChrome({ children, phase, back, projectCount, onHome, onStart, onProjects }: {
   children: ReactNode;
+  phase: WorkflowPhase;
+  back?: ReactNode;
   projectCount: number;
-  showNavigation?: boolean;
   onHome: () => void;
   onStart?: () => void;
   onProjects: () => void;
-  onSample: () => void;
-  onSection: (section: "about" | "process") => void;
 }) {
-  return <WorkflowChrome onHome={onHome} onStart={onStart}
-    navigation={showNavigation && <nav aria-label="主导航">
-      <button type="button" onClick={() => onSection("about")}>产品介绍</button>
-      <button type="button" onClick={onSample}>作品集样例</button>
-      <button type="button" onClick={() => onSection("process")}>制作流程</button>
-    </nav>}
-    action={<ProofButton onClick={onProjects} aria-label={`我的项目，共 ${projectCount} 个`}>我的项目</ProofButton>}>
+  return <WorkflowChrome phase={phase} onHome={onHome} onStart={onStart}
+    action={<>{back}<ProofButton onClick={onProjects} aria-label={`我的项目，共 ${projectCount} 个`}>我的项目</ProofButton></>}>
     {children}
   </WorkflowChrome>;
 }

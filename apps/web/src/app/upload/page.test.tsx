@@ -322,8 +322,7 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "queued", progress: 5 });
     const view = render(<UploadPage />);
     const heading = () => document.querySelector(".proof-step-heading")!;
-    // 空态：kick 01，标题与副文案是 Mockup 空态那组
-    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 01");
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("上传简历");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("从你的经历开始制作作品集");
     expect(heading().querySelector("span")).toHaveTextContent("上传 PDF 简历，核对整理结果后再补充作品说明、链接和图片。");
     fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
@@ -332,8 +331,8 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     await screen.findByText(/✓ 页数/);
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     await screen.findByText(/已上传 synthetic\.pdf/);
-    // 解析中：kick 切 02，标题与副文案换成 Mockup 文案
-    expect(heading().querySelector("p")).toHaveTextContent("制作流程 / 02");
+    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+    expect(screen.getByRole("button", { name: "回到上一步" })).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
     expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。");
     expect(screen.getByRole("status")).not.toHaveTextContent("预计");

@@ -86,6 +86,7 @@ async function createRuntime() {
   const generationService = createGenerationService({ db, assetRoot, readResumeSource: (owner,id) => resumeRepository.readSource(owner,id), pixelAvatarEnabled: process.env.PIXEL_AVATAR_ENABLED === "1" });
   // 项目保存时把直出照片内嵌为 data URL，需要读到私有资产区里的本人照片。
   const service = createPaymentService(db, { gateway, paymentConfig: config, configurationError,
+    resumeQueue: resumeRepository.queue,
     readResumeSource: (owner,id) => resumeRepository.readSource(owner,id),
     readPixelAvatarAsset: (sessionId, id) => generationService.readArtworkAsset(sessionId, id),
     readHeroPhotoAsset: (sessionId, id) => generationService.readAsset(sessionId, id, "portrait") });

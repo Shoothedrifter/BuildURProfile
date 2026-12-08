@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ShowcasePage } from "../../ShowcasePage";
 import { PREVIEW_TIMEOUT, previewRequest, readPreviewMessage, sendPreviewMessage } from "../../lib/showcasePreview";
+import { resumeApi } from "../../lib/resumeApi";
 import type { PreviewSnapshot } from "../../lib/showcasePreview";
 
 export default function PreviewPage() {
@@ -50,7 +51,9 @@ export default function PreviewPage() {
   }, [template]);
 
   if (snapshot) {
-    return <ShowcasePage config={snapshot.config} samplePreview={snapshot.sample} key={String(template)} />;
+    const resumeId = snapshot.resumeId;
+    return <ShowcasePage config={snapshot.config} samplePreview={snapshot.sample} key={String(template)}
+      resolveResumeImage={resumeId ? id => resumeApi.imageUrl(resumeId, id) : undefined} />;
   }
 
   return <main style={{ display: "grid", placeItems: "center", minHeight: "80vh", padding: 20, textAlign: "center" }}>

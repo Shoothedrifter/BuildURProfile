@@ -1,12 +1,14 @@
 import { expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { BuilderChrome, WorkflowProgress } from "./BuilderChrome";
 
 it("shows the product logo in the nav and the footer", () => {
-  render(<BuilderChrome projectCount={0} onHome={() => {}} onProjects={() => {}}
-    onSample={() => {}} onSection={() => {}}>
+  render(<BuilderChrome phase="quiz" projectCount={0} onHome={() => {}} onProjects={() => {}}>
     <p>content</p>
   </BuilderChrome>);
+  const progress = within(screen.getByRole("banner")).getByRole("navigation", { name: "生成进度" });
+  expect(within(progress).queryByRole("link")).toBeNull();
+  expect(within(progress).queryByRole("button")).toBeNull();
   const logos = screen.getAllByRole("img", { name: "BuildURProfile" });
   expect(logos).toHaveLength(2);
   logos.forEach((logo) => expect(logo).toHaveAttribute("src", "/logo.png"));

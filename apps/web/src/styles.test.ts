@@ -217,7 +217,7 @@ it("lays out the top bar actions as a wrapping flex row", () => {
   expect(rule).toMatch(/display:\s*flex/);
   expect(rule).toMatch(/flex-wrap:\s*wrap/);
   expect(rule).toMatch(/justify-content:\s*flex-end/);
-  expect(workflowSource).toMatch(/@media \(max-width: 760px\) \{[\s\S]*?\.workflow-nav:has\(\.workflow-nav-action > :nth-child\(2\)\) \.workflow-nav-action\s*\{[^}]*grid-row:\s*3/);
+  expect(workflowSource).toMatch(/@media \(max-width: 1080px\) \{[\s\S]*?\.workflow-nav:has\(\.workflow-nav-action > :nth-child\(3\)\) \.workflow-nav-action\s*\{[^}]*grid-row:\s*3/);
   // 独立状态行已删除，样式不得残留成死规则
   expect(cssSource).not.toMatch(/\.proof-status-row/);
   expect(workflowSource).not.toMatch(/\.proof-status-row/);

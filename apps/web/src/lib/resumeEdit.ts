@@ -1,3 +1,4 @@
+import { validHttpUrl } from "../../../../packages/contracts/src/resume-v2.mjs";
 import type { DraftPresentationHighlight, ResumeDraftItemV2, ResumeDraftV2, ResumeModuleKind } from '../../../../packages/contracts/src/resume-draft';
 import { automaticDraftHighlightIds, extractPresentationHighlights, highlightConflictsWithText, highlightKey, MAX_HIGHLIGHTS } from '../../../../packages/contracts/src/presentation-highlights.mjs';
 
@@ -141,4 +142,24 @@ export function mergeResumeItems(draft: ResumeDraftV2, kind: ResumeModuleKind, f
     editedFields: withEdited(first, 'details', 'sourceText', ...(presentationHighlights === undefined ? [] : ['presentationHighlights'])) });
   section.items = section.items.map((item, order) => ({ ...item, order }));
   return next;
+}
+
+export const hasEditorLinkContent = (link: { url: string; label?: string }) => Boolean(link.url.trim() || link.label?.trim());
+// Legacy basic-info links stay private and only need to match the draft's stored URL shape.
+export const isInvalidEditorLink = (link: { url: string; label?: string }, kind: ResumeModuleKind) => {
+  const url = link.url.trim();
+  return (kind === "basicInfo" ? !/^https?:\/\//.test(url) : !validHttpUrl(url))
+    || [...url].length > 2000 || [...(link.label ?? "")].length > 80;
+};
+
+export function normalizeEditorLinks(raw:ResumeDraftV2):ResumeDraftV2 {
+  const normalized=structuredClone(raw);
+  for(const section of normalized.sections)for(const item of section.items){
+    if(!item.supplements)continue;
+    item.supplements.links=item.supplements.links.filter(hasEditorLinkContent)
+      .map(link=>({...link,url:link.url.trim()}));
+    if(item.supplements.links.some(link => isInvalidEditorLink(link, section.kind)))
+      throw new Error('INVALID_LINK');
+  }
+  return normalized;
 }

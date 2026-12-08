@@ -23,7 +23,7 @@ vi.mock("./lib/generationApi", () => ({ generationApi: { generatePortfolio: vi.f
   generateAvatar: vi.fn(), pixelAvatarEnabled: vi.fn().mockResolvedValue(false),
   resumeGeneration: vi.fn().mockResolvedValue(null), clearSavedGeneration: vi.fn(),
   cancelSavedGeneration: vi.fn().mockResolvedValue(null) } }));
-vi.mock("./lib/resumeApi", () => ({ resumeApi: { read: vi.fn() } }));
+vi.mock("./lib/resumeApi", () => ({ resumeApi: { read: vi.fn(), imageUrl: (resumeId: string, imageId: string) => `/api/resumes/${resumeId}/images/${imageId}` } }));
 vi.mock("./lib/portrait", () => ({ preparePortrait: vi.fn().mockResolvedValue("data:image/jpeg;base64,cG9ydHJhaXQ="),
   preloadPortraitImage: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("./lib/paymentApi", () => ({
@@ -35,6 +35,7 @@ vi.mock("./lib/paymentApi", () => ({
     createProject: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 1, paid: false, pendingAction: null }),
     project: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 1, paid: false, pendingAction: null }),
     updateProject: vi.fn().mockResolvedValue({ id: "project-1", config: null, revision: 2, paid: false, pendingAction: null }),
+    saveResumeProject: vi.fn(),
     showRecoveryId: vi.fn().mockResolvedValue({ recoveryId: "synthetic-recovery-id" }),
     restoreProject: vi.fn(),
     deleteProject: vi.fn().mockResolvedValue({ ok: true }),
@@ -126,7 +127,7 @@ beforeEach(() => {
   vi.mocked(generationApi.generateAvatar).mockReset();
   vi.mocked(generationApi.pixelAvatarEnabled).mockReset().mockResolvedValue(false);
   vi.mocked(generationApi.resumeGeneration).mockReset().mockResolvedValue(null);
-  vi.mocked(resumeApi.read).mockReset();
+  vi.mocked(resumeApi.read).mockReset().mockRejectedValue(Object.assign(new Error("RESUME_NOT_FOUND"), { status: 404 }));
   vi.mocked(generationApi.clearSavedGeneration).mockClear();
   vi.mocked(generationApi.cancelSavedGeneration).mockClear();
   vi.mocked(preparePortrait).mockReset().mockResolvedValue("data:image/jpeg;base64,cG9ydHJhaXQ=");
@@ -135,6 +136,11 @@ beforeEach(() => {
   vi.mocked(paymentApi.createProject).mockReset().mockResolvedValue(project);
   vi.mocked(paymentApi.project).mockReset().mockResolvedValue(project);
   vi.mocked(paymentApi.updateProject).mockReset().mockResolvedValue({ ...project, revision: 2 });
+  vi.mocked(paymentApi.saveResumeProject).mockReset().mockImplementation(async (id, config, revision, edit) => {
+    const draft = edit.draft ?? normalizeResumeDraft(resumeDraftFixture);
+    return { ...project, id, config, revision: revision + 1, resumeId: draft.resumeId,
+      draft: { ...draft, revision: edit.revision + Number(Boolean(edit.draft)) } };
+  });
   vi.mocked(paymentApi.checkout).mockClear();
   vi.mocked(paymentApi.projects).mockReset().mockResolvedValue([]);
   vi.mocked(paymentApi.deleteProject).mockReset().mockResolvedValue({ ok: true });
@@ -216,13 +222,9 @@ describe("showcase builder", () => {
     await waitFor(() => expect(preview.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", pixelArtwork.assetUrl));
     expect(generationApi.generateAvatar).toHaveBeenCalledWith(expect.stringContaining("data:image/"), config, expect.any(AbortSignal));
     expect(vi.mocked(generationApi.generatePortfolio).mock.calls[0][1]).toBeUndefined();
-    expect(JSON.parse(screen.getByTestId("design-config-json").textContent || "{}")).not.toHaveProperty("heroArtwork");
+    expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
+    expect(screen.queryByLabelText("选择个人肖像照片")).toBeNull();
     expect(screen.queryByRole("button", { name: "识别照片特征" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(screen.getByText("更换照片 →"));
-    expect(screen.getAllByLabelText("选择个人肖像照片")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "移除照片" }));
-    expect(preview.getByRole("img", { name: "像素世界风默认角色" })).toBeVisible();
   });
 
   it.each(["remove photo", "leave style"] as const)("cancels pixel IP generation on %s", async action => {
@@ -258,11 +260,10 @@ describe("showcase builder", () => {
     fireEvent.click(await screen.findByRole("button", { name: "我的项目，共 1 个" }));
     fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
     expect(signal.aborted).toBe(true);
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(await screen.findByText("更换照片 →"));
-    expect(screen.getByRole("button", { name: /应用新照片/ })).toBeEnabled();
+    const preview = within(await screen.findByTestId("pixel-world-page"));
     await act(async () => finish(pixelArtwork));
-    expect(JSON.parse(screen.getByTestId("design-config-json").textContent || "{}")).not.toHaveProperty("heroArtwork", pixelArtwork);
+    expect(preview.queryByRole("img", { name: pixelArtwork.alt })).toBeNull();
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
   });
 
   it.each(["generation", "image loading"])("keeps the style step open for retry when pixel IP %s fails", async stage => {
@@ -388,32 +389,33 @@ describe("showcase builder", () => {
       sourceBlockIds: [], confidence: 1, segmentationConfidence: 1, needsReview: false, included: true,
       origin: "user" as const, editedFields: [],
       supplements: { text: "项目补充", links: [], images: [{ imageId: "image_synthetic", caption: "原图片说明" }] } };
+    projectSection.visible = true;
     projectSection.items.push(project);
-    vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft: nextDraft,
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft: nextDraft,
       revision: nextDraft.revision, expiresAt: "2026-12-09T00:00:00Z" });
     const content = projectConfirmedResumeV3(nextDraft);
     vi.mocked(generationApi.generatePortfolio).mockResolvedValueOnce({ config: {
       ...rawConfig, templateId: "cyber-creator-v1", content
-    } as DesignConfigV4 });
+    } as DesignConfigV4, projectId: "project-1", projectRevision: 1, resumeId: nextDraft.resumeId });
     try {
       render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
       await screen.findByRole("heading", { name: "挑选风格与头像" });
       fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       const showcase = await screen.findByTestId("cyber-creator-page");
-      expect(within(showcase).getByRole("img", { name: "原图片说明" })).toHaveAttribute("src", "/api/showcase-media/image_synthetic");
+      expect(within(showcase).getByRole("img", { name: "原图片说明" })).toHaveAttribute("src", `/api/resumes/${nextDraft.resumeId}/images/image_synthetic`);
       fireEvent.change(screen.getByRole("textbox", { name: "图片说明 1" }), { target: { value: "修改后的图片说明" } });
-      expect(within(showcase).getByRole("img", { name: "修改后的图片说明" })).toHaveAttribute("src", "/api/showcase-media/image_synthetic");
+      expect(within(showcase).getByRole("img", { name: "修改后的图片说明" })).toHaveAttribute("src", `/api/resumes/${nextDraft.resumeId}/images/image_synthetic`);
       fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
       fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
-      await waitFor(() => expect(paymentApi.createProject).toHaveBeenCalledWith(expect.objectContaining({
+      await waitFor(() => expect(paymentApi.saveResumeProject).toHaveBeenCalledWith("project-1", expect.objectContaining({
         templateId: "cyber-creator-v1",
         content: expect.objectContaining({ resume: expect.objectContaining({
           sections: expect.arrayContaining([expect.objectContaining({ kind: "projects",
             items: expect.arrayContaining([expect.objectContaining({ itemId: project.itemId,
               supplement: expect.objectContaining({ images: [{ imageId: "image_synthetic", caption: "修改后的图片说明" }] }) })]) })])
         }) })
-      }), nextDraft.resumeId));
+      }), 1, expect.objectContaining({ revision: nextDraft.revision, draft: expect.any(Object) })));
     } finally {
       window.history.replaceState(null, "", "/");
     }
@@ -437,10 +439,13 @@ describe("showcase builder", () => {
     }
   });
 
-  it("lets users revisit completed steps from the progress bar", async () => {
+  it("returns to the previous step from the header while progress stays read-only", async () => {
     render(<App />);
     await reachStyle();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "生成进度" })).getByRole("button", { name: /解析与补充/ }));
+    const progress = within(document.querySelector<HTMLElement>(".workflow-nav")!).getByRole("navigation", { name: "生成进度" });
+    expect(within(progress).queryByRole("button")).toBeNull();
+    expect(within(progress).queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "回到上一步" }));
     expect(screen.getByRole("heading", { name: "让每一段经历，都有证据可循" })).toBeInTheDocument();
   });
 
@@ -489,17 +494,24 @@ describe("showcase builder", () => {
     expect(screen.getByRole("heading", { name: /你的经历.*值得被看见/ })).toBeInTheDocument();
   });
 
-  it("returns to the restored project's resume instead of the resume in the current style URL", async () => {
+  it("loads the restored project's resume even on a different resume's style URL", async () => {
     window.history.replaceState(null, "", "/style/another-resume");
     vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft: resumeDraftFixture as never,
       revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    vi.mocked(resumeApi.read).mockResolvedValueOnce({
+      draft: { ...normalizeResumeDraft(resumeDraftFixture), resumeId: "saved-resume" },
+      revision: 1, expiresAt: "2026-12-09T00:00:00Z"
+    });
     vi.mocked(paymentApi.projects).mockResolvedValueOnce([{ id: "saved-project", resumeId: "saved-resume",
       config: rawConfig as DesignConfig, revision: 1, paid: false, pendingAction: null, pendingAmountFen: null }]);
     try {
       render(<App initialPhase="quiz" styleResumeId="another-resume" />);
       fireEvent.click(await screen.findByRole("button", { name: "我的项目，共 1 个" }));
       fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
-      expect(screen.getByRole("link", { name: "返回编辑详细内容" })).toHaveAttribute("href", "/editor/saved-resume");
+      expect(await screen.findByRole("textbox", { name: "姓名" })).toHaveValue("合成用户");
+      expect(resumeApi.read).toHaveBeenLastCalledWith("saved-resume");
+      expect(screen.getByRole("button", { name: "回到上一步" })).toBeEnabled();
+      expect(screen.queryByText("返回编辑详细内容")).toBeNull();
       expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
     } finally {
       window.history.replaceState(null, "", "/");
@@ -514,7 +526,7 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /继续编辑/ }));
     expect(screen.queryByText("返回编辑详细内容")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "样式" }));
-    expect(screen.getByText(/原简历可能已到期或删除/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "更换模板" })).toBeDisabled();
     expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
   });
 
@@ -608,24 +620,14 @@ describe("showcase builder", () => {
     expect(screen.queryByRole("navigation", { name: "生成进度" })).not.toBeInTheDocument();
   });
 
-  it("keeps legacy product and process navigation anchored to the new launch sections", async () => {
-    const visitedIds: string[] = [];
-    Object.defineProperty(Element.prototype, "scrollIntoView", {
-      configurable: true,
-      value: vi.fn(function (this: Element) { visitedIds.push((this as HTMLElement).id); })
-    });
-    try {
-      render(<App />);
-      openUpload();
-      fireEvent.click(screen.getByRole("button", { name: "制作流程" }));
-      await waitFor(() => expect(visitedIds).toEqual(["check"]));
-
-      openUpload();
-      fireEvent.click(screen.getByRole("button", { name: "产品介绍" }));
-      await waitFor(() => expect(visitedIds).toEqual(["check", "features"]));
-    } finally {
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    }
+  it("shows only progress in the legacy workflow header", () => {
+    render(<App />);
+    openUpload();
+    const header = within(document.querySelector<HTMLElement>(".workflow-nav")!);
+    expect(header.getByRole("navigation", { name: "生成进度" })).toBeVisible();
+    expect(header.queryByText("制作流程")).toBeNull();
+    expect(header.queryByText("产品介绍")).toBeNull();
+    expect(header.queryByText("作品集样例")).toBeNull();
   });
 
   it("accepts a dragged PDF and waits for the explicit parse action", async () => {
@@ -670,12 +672,12 @@ describe("showcase builder", () => {
     expect(screen.queryByRole("heading", { name: "作品配置暂时不可用" })).not.toBeInTheDocument();
   });
 
-  it("opens the advanced configuration without losing the live preview", async () => {
+  it("keeps the live preview without exposing the advanced configuration", async () => {
     render(<App />);
     await reachResult();
     expect(screen.getByRole("button", { name: /发布并获取链接/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByText("高级参数 / 调试信息 →"));
-    expect(screen.getByTestId("design-config-json")).toBeVisible();
+    expect(screen.queryByText(/高级参数|调试信息/)).toBeNull();
+    expect(screen.getByRole("region", { name: "作品预览画布" })).toContainElement(screen.getByTestId("showcase-page"));
     expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
   });
 
@@ -718,8 +720,7 @@ describe("showcase builder", () => {
     render(<App />);
     await screen.findByAltText("旧肖像");
     fireEvent.change(screen.getByRole("textbox", { name: "展示姓名" }), { target: { value: "Edited Person" } });
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    expect(screen.queryByText("更换照片 →")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Edited Person" })).toBeInTheDocument();
   });
   it("restores a completed local avatar task after refresh", async () => {
@@ -732,8 +733,8 @@ describe("showcase builder", () => {
   it("restores a completed no-photo Agent task after refresh", async () => {
     vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config: rawConfig as DesignConfig });
     render(<App />);
-    const json = await screen.findByTestId("design-config-json");
-    expect((JSON.parse(json.textContent ?? "") as DesignConfig).content.profile.name).toBe("Alex Morgan");
+    const preview = within(await screen.findByRole("region", { name: "作品预览画布" }));
+    expect(preview.getByRole("heading", { name: "Alex Morgan" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeInTheDocument();
   });
   it("restores a warm macaron task with its direct hero photo", async () => {
@@ -742,15 +743,14 @@ describe("showcase builder", () => {
     vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config,
       heroPhoto: { assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" } });
     render(<App />);
-    const json = () => JSON.parse(screen.getByTestId("design-config-json").textContent || "{}") as DesignConfigV4;
-    await waitFor(() => expect(json().heroPhoto).toEqual({ assetUrl: "/api/portraits/portrait-id", alt: "合成用户的个人照片" }));
-    expect(await screen.findByTestId("warm-macaron-page")).toBeInTheDocument();
+    const page = within(await screen.findByTestId("warm-macaron-page"));
+    expect(page.getByRole("img", { name: "合成用户的个人照片" })).toHaveAttribute("src", "/api/portraits/portrait-id");
   });
   it("offers cyber portraits independently of the pixel switch and saves the generated artwork", async () => {
     window.history.replaceState(null, "", "/style/resume_synthetic");
     vi.mocked(generationApi.pixelAvatarEnabled).mockResolvedValue(false);
     const draft = { ...normalizeResumeDraft(resumeDraftFixture), revision: 1 };
-    vi.mocked(resumeApi.read).mockResolvedValueOnce({ draft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
     const content = projectConfirmedResumeV3(draft);
     const config = { ...rawConfig, templateId: "cyber-creator-v1", content } as DesignConfigV4;
     const heroArtwork = { styleId: "cyber-lofi-print-v1", assetUrl: "data:image/png;base64,AAAA",
@@ -768,17 +768,10 @@ describe("showcase builder", () => {
     expect(await screen.findByRole("img", { name: heroArtwork.alt })).toHaveAttribute("src", heroArtwork.cutoutAssetUrl);
     expect(generationApi.generateAvatar).toHaveBeenCalledWith(expect.any(String), config, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await waitFor(() => expect(paymentApi.updateProject).toHaveBeenCalledWith(
-      "project-1", expect.objectContaining({ heroArtwork }), 1));
+    await waitFor(() => expect(paymentApi.saveResumeProject).toHaveBeenCalledWith(
+      "project-1", expect.objectContaining({ heroArtwork }), 1, { revision: 1 }));
     await screen.findByText("草稿已保存");
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(screen.getByText("赛博头像 →"));
-    vi.mocked(generationApi.generateAvatar).mockRejectedValueOnce(new Error("赛博头像暂时生成失败"));
-    fireEvent.click(screen.getByRole("button", { name: "应用新照片 →" }));
-    await screen.findByText("赛博头像暂时生成失败");
-    expect(screen.getByRole("img", { name: heroArtwork.alt })).toHaveAttribute("src", heroArtwork.cutoutAssetUrl);
-    fireEvent.click(screen.getByRole("button", { name: "恢复默认头像" }));
-    expect(screen.getByRole("img", { name: "赛博科技默认中性动漫形象" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
   });
   it("offers the cyber technology template and carries it into the generated showcase", async () => {
     render(<App />);
@@ -795,6 +788,42 @@ describe("showcase builder", () => {
     const page = await screen.findByTestId("showcase-page");
     expect(page).toHaveAttribute("data-skin", "dark-tech");
     expect(within(page).getByLabelText("赛博科技立体视觉")).toBeInTheDocument();
+  });
+
+  it("retains fourth-step edits on conflict and saves them before returning to style", async () => {
+    const draft = { ...normalizeResumeDraft(resumeDraftFixture), revision: 2 };
+    window.history.replaceState(null, "", `/style/${draft.resumeId}`);
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft, revision: 2, expiresAt: "2026-12-09T00:00:00Z" });
+    vi.mocked(generationApi.generatePortfolio).mockResolvedValue({
+      config: { ...rawConfig, templateId: "warm-macaron-v1", content: projectConfirmedResumeV3(draft) } as DesignConfigV4,
+      projectId: "project-1", projectRevision: 4, resumeId: draft.resumeId
+    });
+    vi.mocked(paymentApi.saveResumeProject).mockRejectedValueOnce(new Error("REVISION_CONFLICT"));
+    render(<App initialPhase="quiz" styleResumeId={draft.resumeId} />);
+    fireEvent.click(await screen.findByRole("button", { name: /生成我的 Showcase/ }));
+    const name = await screen.findByRole("textbox", { name: "姓名" });
+    expect(name).toHaveValue("合成用户");
+    fireEvent.change(name, { target: { value: "同步后的姓名" } });
+    const canvas = within(screen.getByRole("region", { name: "作品预览画布" }));
+    expect(canvas.getByRole("heading", { name: "同步后的姓名" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "回到上一步" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("简历草稿已在别处更新");
+    expect(name).toHaveValue("同步后的姓名");
+
+    fireEvent.click(screen.getByRole("tab", { name: "样式" }));
+    fireEvent.click(screen.getByRole("button", { name: "更换模板" }));
+    await screen.findByRole("heading", { name: "挑选风格与头像" });
+    const [, , projectRevision, edit] = vi.mocked(paymentApi.saveResumeProject).mock.calls[1];
+    expect(projectRevision).toBe(4);
+    expect(edit.revision).toBe(2);
+    expect(edit.draft?.sections[0].items[0].facts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "name", value: "同步后的姓名", included: true }),
+      expect.objectContaining({ key: "phone", value: "秘密电话", included: false })
+    ]));
+    expect(screen.getByRole("link", { name: "回到上一步" })).toHaveAttribute("href", `/editor/${draft.resumeId}`);
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    expect(generationApi.generatePortfolio).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 3 }), undefined, expect.any(Function));
   });
 
   it("saves the live draft without opening the payment flow", async () => {
@@ -949,7 +978,10 @@ describe("showcase builder", () => {
     expect(screen.queryByText("你的偏好画像")).not.toBeInTheDocument();
     answerAll();
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    const first = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
+    await screen.findByTestId("showcase-page");
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿已保存");
+    const first = vi.mocked(paymentApi.createProject).mock.calls[0][0];
     expect(first.content.profile.name).toBe("黄 琬斐");
     expect(first.content.projects).toHaveLength(2);
     expect(first.content.sourceRefs).toBeUndefined();
@@ -961,31 +993,25 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /更换模板/ }));
     answerAll(4);
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-    const second = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
+    await screen.findByTestId("showcase-page");
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿已保存");
+    const second = vi.mocked(paymentApi.updateProject).mock.calls[0][1];
     expect(second.styleVector).not.toEqual(first.styleVector);
     expect(second.marquee.speed).not.toBe(first.marquee.speed);
     expect(second.stackedCards.scaleStep).not.toBe(first.stackedCards.scaleStep);
     expect(second.content.projects).toEqual(first.content.projects);
   });
 
-  it("updates the visible showcase and JSON from the result editor", async () => {
+  it("uses the live preview edits when confirming publication", async () => {
     render(<App />);
     await reachResult();
-    const before = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
     fireEvent.change(screen.getByRole("textbox", { name: "展示姓名" }), { target: { value: "Edited Person" } });
     expect(screen.getByRole("heading", { name: "Edited Person" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.change(screen.getByRole("slider", { name: "交互强度" }), { target: { value: "92" } });
-    const after = JSON.parse(screen.getByTestId("design-config-json").textContent ?? "") as DesignConfig;
-    expect(after.content.profile.name).toBe("Edited Person");
-    expect(after.marquee.speed).toBeGreaterThan(before.marquee.speed);
-    expect(after.stackedCards.scaleStep).toBeGreaterThan(before.stackedCards.scaleStep);
     fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
     await waitFor(() => expect(paymentApi.createProject).toHaveBeenCalledWith(expect.objectContaining({
-      content: expect.objectContaining({ profile: expect.objectContaining({ name: "Edited Person" }) }),
-      marquee: expect.objectContaining({ speed: after.marquee.speed }),
-      stackedCards: expect.objectContaining({ scaleStep: after.stackedCards.scaleStep })
+      content: expect.objectContaining({ profile: expect.objectContaining({ name: "Edited Person" }) })
     })));
     expect(screen.getByRole("heading", { name: "解锁当前项目" })).toBeInTheDocument();
     expect(screen.getByText("¥1.99")).toBeInTheDocument();
@@ -1177,13 +1203,15 @@ describe("showcase builder", () => {
       mockScrollBoundGeneration();
       answerAll();
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
-      const config = JSON.parse((await screen.findByTestId("design-config-json")).textContent ?? "") as DesignConfig;
+      await screen.findByTestId("showcase-page");
+      fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+      await screen.findByText("草稿已保存");
+      const config = vi.mocked(paymentApi.createProject).mock.calls[0][0];
       expect(config.styleVector.S).toBe(0.75);
       expect(config.marquee.bindToScroll).toBe(true);
       expect(config.stackedCards.enableTilt).toBe(true);
       expect(config.stackedCards.autoPlay).toBe(false);
       expect(screen.getByTestId("marquee-track-0")).toHaveStyle({ animationName: "marquee-travel" });
-      expect(screen.getAllByText(/检测到触屏/).length).toBeGreaterThan(0);
     } finally {
       Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 0 });
     }
@@ -1193,14 +1221,13 @@ describe("showcase builder", () => {
     mockScrollBoundGeneration();
     render(<App />);
     await reachResult();
-    await screen.findByTestId("design-config-json");
-    const output = () => JSON.parse(screen.getByTestId("design-config-json").textContent ?? "") as DesignConfig;
-    expect(output().marquee.bindToScroll).toBe(true);
     expect(screen.getByTestId("marquee-track-0")).toHaveStyle({ animationName: "none" });
     fireEvent.touchStart(window);
     await waitFor(() => expect(screen.getByTestId("marquee-track-0")).toHaveStyle({ animationName: "marquee-travel" }));
-    expect(output().marquee.bindToScroll).toBe(true);
-    expect(output().stackedCards.autoPlay).toBe(false);
-    expect(screen.getAllByText(/检测到触屏/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿已保存");
+    const config = vi.mocked(paymentApi.createProject).mock.calls[0][0];
+    expect(config.marquee.bindToScroll).toBe(true);
+    expect(config.stackedCards.autoPlay).toBe(false);
   });
 });

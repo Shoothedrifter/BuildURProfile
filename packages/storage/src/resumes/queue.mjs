@@ -318,7 +318,7 @@ export function createResumeParseQueue({
       if (!image) throw resumeError(404, 'IMAGE_NOT_FOUND');
       return { contentType: image.content_type, bytes: image.data };
     },
-    async patch(owner, id, input) {
+    async patch(owner, id, input, saveProject) {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw resumeError(400, 'INVALID_DRAFT');
       const {
         revision,
@@ -327,7 +327,11 @@ export function createResumeParseQueue({
       return await transaction(db, async () => {
         const row = await owned(owner, id, true);
         if (row.status !== 'SUCCEEDED' || !row.draft_json) throw resumeError(409, 'DRAFT_NOT_READY');
-        if (revision !== row.revision || draft?.revision !== revision) throw resumeError(409, 'REVISION_CONFLICT');
+        if (revision !== row.revision || ((!saveProject || draft !== undefined) && draft?.revision !== revision))
+          throw resumeError(409, 'REVISION_CONFLICT');
+        const previous = JSON.parse(row.draft_json);
+        if (saveProject && draft === undefined)
+          return await saveProject(normalizeResumeDraft(previous));
         let clean;
         try {
           clean = draft?.version === 'resume-draft-v2'
@@ -344,13 +348,13 @@ export function createResumeParseQueue({
           const found = (await db.prepare(`SELECT COUNT(*) AS n FROM resume_images WHERE resume_id=? AND id IN (${placeholders})`).get(id, ...imageIds)).n;
           if (found !== imageIds.length) throw resumeError(400, 'INVALID_DRAFT');
         }
-        const previous=JSON.parse(row.draft_json);
         const removed=new Set([...draftImageIds(previous)].filter(imageId=>!imageIds.includes(imageId)));
         const pruned=await snapshotPrevious(db,row,now);
         await recordDeletedItems(db,id,normalizeResumeDraft(previous),clean);
         clean.revision = revision + 1;
         await db.prepare('UPDATE resumes SET draft_json=?,revision=?,updated_at=? WHERE id=?').run(JSON.stringify(clean), clean.revision, now(), id);
         await reclaimImages(db,id,new Set([...removed,...pruned]));
+        if (saveProject) return await saveProject(clean);
         return {
           draft: clean,
           revision: clean.revision

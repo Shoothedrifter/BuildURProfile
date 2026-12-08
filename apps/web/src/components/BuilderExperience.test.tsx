@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesignConfig, DesignConfigV4, TemplateId } from "../../../../packages/contracts/src/config";
+import type { DesignConfig, TemplateId } from "../../../../packages/contracts/src/config";
 import type { ResumeDraft } from "../lib/resume";
 import type { OwnedProject } from "../lib/paymentApi";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
@@ -72,7 +72,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     onApplyAnswers: vi.fn(),
     onSelectTemplate: vi.fn(),
     onGenerate: vi.fn(),
-    onRunAvatarGeneration: vi.fn(),
+    onEditResultDraft: vi.fn(),
     onEditGenerated: vi.fn(),
     onSaveDraft: vi.fn(),
     onRequestDelivery: vi.fn(),
@@ -345,11 +345,12 @@ describe("BuilderExperience preset handover", () => {
     expect(screen.getByRole("region", { name: "个人头像 · 可选" })).toHaveClass("proof-card");
   });
 
-  it("places the back link beside generate at the bottom of the right column", () => {
+  it("places the back link in the workflow header", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
     const bar = screen.getByRole("button", { name: /生成我的 Showcase/ }).closest("section")!;
     expect(bar).toHaveClass("proof-style-generate");
-    expect(within(bar).getByRole("link", { name: "← 返回资料" })).toHaveAttribute("href", "/editor/resume_synthetic");
+    expect(within(document.querySelector<HTMLElement>(".workflow-nav")!).getByRole("link", { name: "回到上一步" })).toHaveAttribute("href", "/editor/resume_synthetic");
+    expect(within(bar).queryByRole("link")).toBeNull();
     expect(document.querySelector(".proof-style-actions")).not.toBeInTheDocument();
   });
 
@@ -371,44 +372,23 @@ describe("BuilderExperience preset handover", () => {
   });
 });
 
-describe("BuilderExperience result photo settings", () => {
-  function renderMacaronResult(overrides: Partial<Parameters<typeof BuilderExperience>[0]> = {},
-    heroPhoto?: { assetUrl: string; alt: string }) {
-    const base = createDemoShowcaseConfig("warm-macaron-v1") as DesignConfig;
-    const generated = heroPhoto ? { ...base, heroPhoto } as DesignConfig : base;
-    return { generated, ...renderStyleStep({ phase: "result", generated, ...overrides }) };
-  }
-
-  function openPhotoSettings() {
-    fireEvent.click(screen.getByRole("tab", { name: "设置" }));
-    fireEvent.click(screen.getByText("更换照片 →"));
-  }
-
-  it("swaps the embedded photo through the picker without a vendor task", () => {
-    const { props, generated } = renderMacaronResult({
-      photoDataUrl: "data:image/png;base64,bmV3cGhvdG8=", photoName: "new.png"
-    });
-    openPhotoSettings();
-    expect(screen.getByText("照片可选。将单人照片用作首屏形象。")).toBeInTheDocument();
-    expect(props.onRunAvatarGeneration).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /应用新照片/ }));
-    expect(props.onEditGenerated).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
-    const update = vi.mocked(props.onEditGenerated).mock.calls[0][0];
-    expect((update(generated) as DesignConfigV4).heroPhoto).toEqual({
-      assetUrl: "data:image/png;base64,bmV3cGhvdG8=",
-      alt: "林予安的个人照片"
-    });
-  });
-
-  it("offers removal when the work embeds a photo but no local copy is held", () => {
-    const { props } = renderMacaronResult({ photoDataUrl: null, photoName: "" },
-      { assetUrl: "/api/portraits/expired", alt: "林予安的个人照片" });
-    openPhotoSettings();
-    expect(screen.queryByLabelText("选择个人肖像照片")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /移除作品中的照片/ }));
-    expect(props.onClearPhoto).toHaveBeenCalledOnce();
+describe("BuilderExperience result actions", () => {
+  it("places preview and editing actions around the two panels", () => {
+    const generated = createDemoShowcaseConfig("warm-macaron-v1");
+    const { props } = renderStyleStep({ phase: "result", generated, resultResumeId: "resume_synthetic" });
+    const zoom = screen.getByRole("group", { name: "预览缩放" });
+    expect(zoom.nextElementSibling).toBe(screen.getByRole("button", { name: "在新标签页中预览" }));
+    expect(screen.getByRole("button", { name: "保存草稿" }).parentElement).toHaveTextContent("调整你的网站");
+    expect(screen.getByRole("button", { name: "导出文件" }).nextElementSibling).toBe(screen.getByRole("button", { name: /发布并获取链接/ }));
+    expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "内容" }), { key: "ArrowRight" });
+    const style = screen.getByRole("tab", { name: "样式", selected: true });
+    expect(style).toHaveFocus();
+    const changeTemplate = screen.getByRole("button", { name: "更换模板" });
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(/^更换模板$/);
+    fireEvent.click(changeTemplate);
+    fireEvent.click(within(document.querySelector<HTMLElement>(".workflow-nav")!).getByRole("button", { name: "回到上一步" }));
+    expect(props.onRestartQuiz).toHaveBeenCalledTimes(2);
   });
 });
 

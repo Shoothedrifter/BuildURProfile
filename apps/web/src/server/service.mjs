@@ -1,3 +1,4 @@
+import { withConfirmedResume } from "../../../../packages/contracts/src/resume-draft.ts";
 import {attachOriginalResume} from '../../../../packages/storage/src/generation/public-resume.mjs';
 import { activeResumeProject } from "../../../../packages/storage/src/project-matching.mjs";
 import { createResumeMediaStore } from '../../../../packages/storage/src/generation/resume-media.mjs';
@@ -39,7 +40,7 @@ async function publicProject(project, db, time) {
     pendingAmountFen: pending?.amount_fen ?? null };
 }
 export function createPaymentService(db, { gateway, paymentConfig, configurationError = null, now = () => Date.now(),
-  readResumeSource = null, readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
+  resumeQueue = null, readResumeSource = null, readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
   const media=createResumeMediaStore({db,now});
   // 仅将本人已完成的原创 v10 像素资产叠加到本次导出，不写入项目或分享快照。
   async function embedPixelAvatar(sessionId, config, assetId) {
@@ -131,20 +132,41 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     return await getProject(sessionId, id);
     });
   }
-  async function updateProject(sessionId, projectId, config, expectedRevision) {
-    return await transaction(db,async ()=>{
-    const existing = await ownedProject(db, sessionId, projectId, true);
-    if (expectedRevision !== undefined && expectedRevision !== existing.revision) {
-      throw new ServiceError(409, "作品已在别处更新，请重新打开项目后再编辑。");
-    }
-    const json = cleanConfig(await embedHeroPhoto(sessionId, config));
-    if (existing.config_json === json) return await getProject(sessionId, projectId);
-    await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
-      .run(json, now(), projectId);
-    await media.attachProject(sessionId,projectId,JSON.parse(json));
-    await media.pruneProject(projectId);
-    return await getProject(sessionId, projectId);
-    });
+  async function updateProject(sessionId, projectId, config, expectedRevision, resumeEdit) {
+    const save = async (draft) => {
+      const existing = await ownedProject(db, sessionId, projectId, true);
+      if (expectedRevision !== undefined && expectedRevision !== existing.revision)
+        throw new ServiceError(409, "作品已在别处更新，请重新打开项目后再编辑。");
+      if (draft && existing.resume_id !== draft.resumeId) notFound();
+      if (!draft && resumeQueue && existing.resume_id && await editableResume(db, sessionId, existing.resume_id, now()))
+        throw new ServiceError(409, "请重新打开项目，从最新的简历草稿继续编辑。");
+      let updated = config;
+      if (draft) {
+        try { updated = withConfirmedResume(config, draft); }
+        catch (error) {
+          const message = error.message;
+          throw new ServiceError(400, message === "Name and email or phone required"
+            ? "请填写姓名，以及邮箱或电话。" : message);
+        }
+      }
+      const json = cleanConfig(await embedHeroPhoto(sessionId, updated));
+      if (existing.config_json !== json) {
+        await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
+          .run(json, now(), projectId);
+        if (draft) await media.copyToProject(sessionId, draft.resumeId, projectId, JSON.parse(json));
+        else await media.attachProject(sessionId, projectId, JSON.parse(json));
+        await media.pruneProject(projectId);
+      }
+      const project = await getProject(sessionId, projectId);
+      return draft ? { ...project, draft } : project;
+    };
+    if (resumeEdit === undefined) return await transaction(db, () => save());
+    if (!resumeQueue || !resumeEdit || !Number.isSafeInteger(resumeEdit.revision) || resumeEdit.revision < 1)
+      throw new ServiceError(400, "简历草稿版本无效，请重新打开项目。");
+    const project = await ownedProject(db, sessionId, projectId);
+    if (!project.resume_id) throw new ServiceError(409, "此项目没有关联可编辑的简历。");
+    // Generation already locks the resume before the project. Use that order here too.
+    return await resumeQueue.patch(sessionId, project.resume_id, resumeEdit, save);
   }
   async function listProjects(sessionId) {
     const time = now();

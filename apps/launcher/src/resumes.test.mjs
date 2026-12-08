@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createRequestHandler, dispatchWebRequest } from '../../web/src/server/http.mjs';
+import { createPaymentService } from '../../web/src/server/service.mjs';
 
 import { pdf } from './test-fixtures/resume-pdf.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource } from '../../../packages/storage/src/resumes/candidates.mjs';
@@ -16,11 +17,16 @@ async function setup(t) {
  t.after(async ()=>{await db.close();rmSync(root,{recursive:true,force:true});});
  const {createResumeRepository}=await import('../../../packages/storage/src/resumes/repository.mjs');
  const repo=createResumeRepository({db,root,now:()=>time});
- const handler=createRequestHandler({db,service:{},resumeRepository:repo,secret:Buffer.alloc(32,7)});
+ const service=createPaymentService(db,{paymentConfig:null,resumeQueue:repo.queue,now:()=>time});
+ const handler=createRequestHandler({db,service,resumeRepository:repo,secret:Buffer.alloc(32,7)});
  const session=await dispatchWebRequest(new Request('http://test/api/session'),handler);
  const cookie=session.headers.get('set-cookie').split(';')[0],csrf=(await session.json()).csrfToken;
  const request=(path,method='GET',body,extra={})=>dispatchWebRequest(new Request('http://test/api/resumes/'+path,{method,headers:{cookie,'x-csrf-token':csrf,'content-type':'application/pdf','x-file-name':'fixture.pdf',...extra},...(body?{body}: {})}),handler);
- return {root,db,repo,request,handler,advance:(ms=30*86400000)=>{time+=ms;}};
+ const projectRequest=(path='',method='GET',body,headers={})=>dispatchWebRequest(new Request('http://test/api/projects'+path,{
+  method,headers:{cookie,'x-csrf-token':csrf,'content-type':'application/json',...headers},
+  ...(body ? {body:JSON.stringify(body)} : {})
+ }),handler);
+ return {root,db,repo,request,projectRequest,handler,advance:(ms=30*86400000)=>{time+=ms;}};
 }
 async function readyResume(t, configureDraft = () => {}) {
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
@@ -67,6 +73,70 @@ test('first completion shows nonempty modules and later saves keep the chosen or
  assert.equal(reopened.sections.find(section => section.order === 0).kind, 'other');
  assert.equal(reopened.sections.find(section => section.kind === 'projects').order, 2);
  assert.equal(reopened.sections.find(section => section.kind === 'projects').visible, false);
+});
+
+test('linked project saves use the shared resume and roll back on project conflicts', async t => {
+ const s = await readyResume(t, draft => {
+  const education = draft.sections.find(section => section.kind === 'education');
+  const original = draft.sections[0].items[0];
+  education.items = [{ ...original, itemId: 'linked_education', title: '测试教育条目', facts: [] }];
+ });
+ const config = JSON.parse(readFileSync('apps/web/src/demo/config.json','utf8'));
+ const created = await s.projectRequest('', 'POST', { config, resumeId: s.resumeId });
+ assert.equal(created.status, 201);
+ const project = await created.json();
+ const path = '/' + project.id;
+ const read = async () => (await (await s.request(s.resumeId)).json()).draft;
+ const name = draft => draft.sections[0].items.flatMap(item => item.facts).find(fact => fact.key === 'name');
+
+ const fromEditor = await read();
+ name(fromEditor).value = '第二步姓名';
+ const uploaded = await s.request(s.resumeId + '/images', 'POST', png1x1, { 'content-type': 'image/png' });
+ assert.equal(uploaded.status, 201);
+ const { imageId } = await uploaded.json();
+ fromEditor.sections.find(section => section.kind === 'education').items[0].supplements = {
+  text: '第二步补充', links: [], images: [{ imageId, caption: '随后加入的图片' }]
+ };
+ const savedEditor = await s.request(s.resumeId, 'PATCH', JSON.stringify({ revision: fromEditor.revision, draft: fromEditor }));
+ assert.equal(savedEditor.status, 200);
+ const synced = await s.projectRequest(path, 'PUT', { config, revision: project.revision, resumeEdit: { revision: 2 } });
+ assert.equal(synced.status, 200);
+ const snapshot = await synced.json();
+ assert.equal(snapshot.config.content.profile.name, '第二步姓名');
+ assert.equal(snapshot.draft.revision, 2);
+ const linkedImage = await s.db.prepare('SELECT media_id FROM project_media WHERE project_id=?').get(project.id);
+ assert.equal(linkedImage.media_id, imageId);
+ const download = await s.projectRequest(path + '/export', 'POST');
+ assert.equal(download.status, 200);
+ assert.ok((await download.json()).url.includes('/api/downloads/'));
+ assert.equal((await read()).revision, 2);
+
+ const fromResult = await read();
+ name(fromResult).value = '第四步姓名';
+ const edit = { revision: fromResult.revision, draft: fromResult };
+ assert.equal((await s.projectRequest(path, 'PUT', { config, revision: project.revision, resumeEdit: edit })).status, 409);
+ assert.equal(name(await read()).value, '第二步姓名');
+ assert.equal((await s.projectRequest(path, 'PUT', { config, revision: snapshot.revision })).status, 409);
+ assert.equal((await s.projectRequest(path, 'PUT', { config, revision: snapshot.revision, resumeEdit: edit }, { 'x-csrf-token': '' })).status, 403);
+ const saved = await s.projectRequest(path, 'PUT', { config, revision: snapshot.revision, resumeEdit: edit });
+ assert.equal(saved.status, 200);
+ const updated = await saved.json();
+ assert.equal(name(await read()).value, '第四步姓名');
+ assert.equal(updated.config.content.profile.name, '第四步姓名');
+ assert.equal(updated.draft.revision, 3);
+ assert.equal((await s.projectRequest(path, 'PUT', { config, revision: updated.revision, resumeEdit: edit })).status, 409);
+
+ const invalid = await read();
+ name(invalid).value = '';
+ const rejected = await s.projectRequest(path, 'PUT', { config, revision: updated.revision, resumeEdit: { revision: 3, draft: invalid } });
+ assert.equal(rejected.status, 400);
+ assert.equal((await read()).revision, 3);
+ assert.equal((await (await s.projectRequest(path)).json()).config.content.profile.name, '第四步姓名');
+
+ s.advance();
+ const expired = await (await s.projectRequest(path)).json();
+ assert.equal(expired.resumeId, undefined);
+ assert.equal((await s.projectRequest(path, 'PUT', { config, revision: expired.revision })).status, 200);
 });
 
 test('resume history is bounded, owner-only and restoring creates a new revision',async t=>{
