@@ -440,3 +440,50 @@ async def test_total_request_deadline_applies_independently_of_httpx(monkeypatch
     assert cancelled.is_set()
     assert str(error.value) == "PROVIDER_TIMEOUT"
     assert not error.value.retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('scores', 'expected'), [
+    ({'blue': 1}, 'blue'),
+    ({'white': 1}, 'white'),
+    ({'unknown': 1}, 'unknown'),
+    ({'red': 0.69, 'pink': 0.31}, 'unknown'),
+    ({'red': 0.70, 'pink': 0.30}, 'red'),
+    ({'blue': 0.50, 'navy': 0.50}, 'unknown'),
+])
+async def test_clothing_is_classified_in_the_same_request_and_uncertainty_keeps_default(scores, expected):
+    assert hasattr(cloudflare_pixel_vision, 'CloudflarePixelVisionProviderV4'), 'clothing classifier is missing'
+    requests = []
+    choices = dict(TRAITS_V2, hair_layers='face_framing', below_shoulder_locks='visible', wispy_fringe='visible')
+    colors = {'black','gray','white','beige','brown','red','orange','yellow','green','teal','blue','navy','purple','pink','unknown'}
+
+    def respond(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        assert len(payload['images']) == 1
+        assert set(payload['questions']) == set(OPTIONS_V3) | {'clothing_color'}
+        assert set(payload['questions']['clothing_color']['criteria']) == colors
+        answers = {key: answer(key, value, options=OPTIONS_V3) for key, value in choices.items()}
+        choice = max(scores, key=scores.get)
+        answers['clothing_color'] = {'type': 'choice', 'choice': choice,
+            'probabilities': dict.fromkeys(colors, 0) | scores, 'confidence': 1}
+        return httpx.Response(200, json={'result': {'answers': answers}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        provider = cloudflare_pixel_vision.CloudflarePixelVisionProviderV4(account_id=ACCOUNT_ID, api_token=TOKEN, http=http)
+        result = await provider.classify(portrait())
+    assert len(requests) == 1
+    assert result.clothing_color == expected
+    assert (result.hair_length, result.bangs, result.hair_layers) == ('long', 'wispy', 'face_framing')
+
+
+@pytest.mark.asyncio
+async def test_clothing_classifier_rejects_a_legacy_response_without_the_color_field():
+    assert hasattr(cloudflare_pixel_vision, 'CloudflarePixelVisionProviderV4'), 'clothing classifier is missing'
+    choices = dict(TRAITS_V2, hair_layers='none', below_shoulder_locks='absent', wispy_fringe='absent')
+    answers = {key: answer(key, value, options=OPTIONS_V3) for key, value in choices.items()}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'result': {'answers': answers}}))) as http:
+        provider = cloudflare_pixel_vision.CloudflarePixelVisionProviderV4(account_id=ACCOUNT_ID, api_token=TOKEN, http=http)
+        with pytest.raises(ImageProviderError) as error:
+            await provider.classify(portrait())
+    assert error.value.code == 'PIXEL_TRAITS_INVALID'

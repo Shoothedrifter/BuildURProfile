@@ -380,7 +380,7 @@ test("failed asset metadata insert does not leave a private portrait file", asyn
   } finally { await db.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test("new Pixel World photo tasks are local, session-owned and use the layered hair workflow", async (t) => {
+test("new Pixel World photo tasks are local, session-owned and use the clothing-aware workflow", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "burp-pixel-photo-"));
   const db = await openDatabase();
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
@@ -395,8 +395,11 @@ test("new Pixel World photo tasks are local, session-owned and use the layered h
   const task = await service.enqueue("owner", options);
   assert.equal((await service.enqueue("owner", options)).id, task.id);
   assert.equal((await db.prepare("SELECT style_id FROM generations WHERE id=?").get(task.id)).style_id, "pixel-halfbody-v1");
-  const lease = await closed.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true });
-  assert.equal(lease?.workflow_version, "python-agent-v10");
+  assert.equal(await closed.leaseNext({supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true}), null);
+  assert.equal(await closed.leaseNext({supportsPixelWorld: true, supportsPixelClothingAvatar: "true"}), null);
+  assert.equal(await closed.leaseNext({supportsPixelClothingAvatar: true}), null);
+  const lease = await closed.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
+  assert.equal(lease?.workflow_version, "python-agent-v11");
 
   const directPhoto = await closed.savePortrait("owner", png);
   assert.match(directPhoto.id, /^[a-f0-9-]{36}$/);
@@ -408,7 +411,7 @@ test("new Pixel World photo tasks are local, session-owned and use the layered h
     templateId: config.templateId, portraitAssetId, idempotencyKey: "pixel-with-brief" }), { status: 400 });
 });
 
-for (const workflowVersion of ["python-agent-v7", "python-agent-v8", "python-agent-v9"]) {
+for (const workflowVersion of ["python-agent-v7", "python-agent-v8", "python-agent-v9", "python-agent-v10"]) {
   test(`retrying an existing ${workflowVersion} Pixel World photo request preserves its original workflow`, async (t) => {
     const root = mkdtempSync(join(tmpdir(), "burp-pixel-replay-"));
     const db = await openDatabase();
@@ -424,7 +427,7 @@ for (const workflowVersion of ["python-agent-v7", "python-agent-v8", "python-age
     await db.prepare("UPDATE generations SET workflow_version=? WHERE id=?").run(workflowVersion, task.id);
 
     assert.equal((await service.enqueue("owner", request)).id, task.id);
-    assert.equal((await service.leaseNext({ supportsPixelWorld: true, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true })).workflow_version, workflowVersion);
+    assert.equal((await service.leaseNext({ supportsPixelWorld: true, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true, supportsPixelLayeredHairAvatar: true })).workflow_version, workflowVersion);
     now += 86400001;
     assert.equal((await service.enqueue("owner", request)).id, task.id);
     await assert.rejects(async () => await service.enqueue("owner", { ...request, idempotencyKey: "expired-new" }), { status: 404 });
@@ -432,7 +435,7 @@ for (const workflowVersion of ["python-agent-v7", "python-agent-v8", "python-age
   });
 }
 
-for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-agent-v10"]) {
+for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-agent-v10", "python-agent-v11"]) {
   test(`a stored ${workflowVersion} Pixel World candidate gets one completion lease after the retry cap`, async (t) => {
     const root = mkdtempSync(join(tmpdir(), "burp-pixel-completion-"));
     const db = await openDatabase();
@@ -444,10 +447,10 @@ for (const workflowVersion of ["python-agent-v8", "python-agent-v9", "python-age
     const photo = await service.savePortrait("owner", png);
     const task = await service.enqueue("owner", { config: { ...expected.config, templateId: "pixel-world-v1" },
       portraitAssetId: photo.id, idempotencyKey: "completion-after-last-attempt" });
-    if (workflowVersion !== "python-agent-v10") {
+    if (workflowVersion !== "python-agent-v11") {
       await db.prepare("UPDATE generations SET workflow_version=? WHERE id=?").run(workflowVersion, task.id);
     }
-    const caps = { supportsPixelWorld: true, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true, supportsPixelLayeredHairAvatar: true };
+    const caps = { supportsPixelWorld: true, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true };
     const initialLease = await service.leaseNext(caps);
     assert.equal(initialLease?.workflow_version, workflowVersion);
     const assetId = await service.storeOutput(task.id,
@@ -730,7 +733,7 @@ test("an attached Pixel World candidate with a missing file cannot be reused", a
     const portrait = await service.savePortrait("a", png);
     const task = await service.enqueue("a", { portraitAssetId: portrait.id, idempotencyKey: "missing-result",
       config: { ...config, templateId: "pixel-world-v1" } });
-    const lease = await service.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true });
+    const lease = await service.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
     const assetId = await service.storeOutput(task.id, { bytes: Buffer.from(png.split(",")[1], "base64"), mime: "image/png" }, lease.lease_token);
     assert.equal(await service.outputExists(assetId), true);
     rmSync(join(root, assetId));

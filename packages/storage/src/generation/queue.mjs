@@ -13,11 +13,12 @@ export const WORKFLOW_VERSION = "python-agent-v2";
 export const PIXEL_LAYER_WORKFLOW_VERSION = "python-agent-v8";
 export const PIXEL_DETAILED_WORKFLOW_VERSION = "python-agent-v9";
 export const PIXEL_LAYERED_HAIR_WORKFLOW_VERSION = "python-agent-v10";
+export const PIXEL_CLOTHING_WORKFLOW_VERSION = "python-agent-v11";
 export const PIXEL_CANDIDATE_EXPIRED_MESSAGE = "候选头像已过期，请重新选择照片。";
 
 export function isPixelCandidateWorkflow(version) {
   return version === PIXEL_LAYER_WORKFLOW_VERSION || version === PIXEL_DETAILED_WORKFLOW_VERSION ||
-    version === PIXEL_LAYERED_HAIR_WORKFLOW_VERSION;
+    version === PIXEL_LAYERED_HAIR_WORKFLOW_VERSION || version === PIXEL_CLOTHING_WORKFLOW_VERSION;
 }
 
 function directPhotoAlt(config) {
@@ -111,7 +112,7 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     }
     const id = randomUUID(), time = now();
     const resumeVersion = (brief ?? config)?.content?.resume?.version;
-    const workflowVersion = templateId === "pixel-world-v1" && portraitAssetId ? PIXEL_LAYERED_HAIR_WORKFLOW_VERSION
+    const workflowVersion = templateId === "pixel-world-v1" && portraitAssetId ? PIXEL_CLOTHING_WORKFLOW_VERSION
       : templateId === "pixel-world-v1" ? "python-agent-v7"
       : templateId ? "python-agent-v6"
       : resumeVersion === "resume-v3" ? "python-agent-v4"
@@ -123,7 +124,8 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     return getTask(sessionId, id);
   }
   async function leaseNext({ supportsPresentationHighlights = true, supportsPixelWorld = false, supportsPixelLayerAvatar = false,
-    supportsPixelDetailedAvatar = false, supportsPixelLayeredHairAvatar = false } = {}) {
+    supportsPixelDetailedAvatar = false, supportsPixelLayeredHairAvatar = false, supportsPixelClothingAvatar = false } = {}) {
+    const canLeaseClothing = supportsPixelWorld === true && supportsPixelClothingAvatar === true;
     const canLeaseLayeredHair = supportsPixelWorld === true && supportsPixelLayeredHairAvatar === true;
     return transaction(db, async () => {
       await db.prepare(`UPDATE generations SET status='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=?
@@ -141,11 +143,12 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
             AND (?::boolean OR workflow_version <> '${PIXEL_LAYER_WORKFLOW_VERSION}')
             AND (?::boolean OR workflow_version <> '${PIXEL_DETAILED_WORKFLOW_VERSION}')
             AND (?::boolean OR workflow_version <> '${PIXEL_LAYERED_HAIR_WORKFLOW_VERSION}')
+            AND (?::boolean OR workflow_version <> '${PIXEL_CLOTHING_WORKFLOW_VERSION}')
             AND (?::boolean OR NOT EXISTS (
               SELECT 1 WHERE jsonb_path_exists(COALESCE(brief_json, config_json, '{}')::jsonb, '$.content.resume.sections.**.presentationHighlights')
             ))
           ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).get(time, time, supportsPixelWorld, supportsPixelLayerAvatar,
-            supportsPixelDetailedAvatar, canLeaseLayeredHair, supportsPresentationHighlights);
+            supportsPixelDetailedAvatar, canLeaseLayeredHair, canLeaseClothing, supportsPresentationHighlights);
         if (!row) return null;
         // A task with a stored candidate can finalize once without classifying the photo again.
         const canFinalize = isPixelCandidateWorkflow(row.workflow_version) && row.output_asset_id && row.attempt_count === maxAttempts;

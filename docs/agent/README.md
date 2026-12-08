@@ -49,7 +49,7 @@ Cloudflare 适配器使用 `@cf/black-forest-labs/flux-2-klein-4b`，经 `httpx`
 
 仅在需要处理旧版已入队肖像任务时，运行 `npm run setup:avatar` 安装固定提交 `17880b82ea35c1fe1ec4b8f907a053d314df464f` 的 Wibi 资源到私有 `data/wibi-style-pinned/`。旧赛博任务使用「低清晰印刷感动漫」，采用极近景构图。旧版「复古扁平动画头」配方仅供已入队任务兼容读取。Node 校验资源哈希后，通过有效租约把配方交给 Python。
 
-像素世界风的基础作品使用 `python-agent-v7`，由 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。新的像素头像任务使用 `python-agent-v10` 和 `avatar.pixel.v4`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。已入队的 v7、v8、v9 任务分别使用 `avatar.pixel.v1`、`avatar.pixel.v2`、`avatar.pixel.v3`。
+像素世界风的基础作品使用 `python-agent-v7`，由 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。新的像素头像任务使用 `python-agent-v11` 和 `avatar.pixel.v5`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。同一次识别还判断上半身外层衣服主色，覆盖肩部和胸前；外套优先于内搭，多色或花纹衣服只在有明确主色时选色，裁切、遮挡、暗光或不确定时保留默认白衣。支持黑、灰、白、米、棕、红、橙、黄、绿、青、蓝、藏蓝、紫、粉。Agent 只在固定服装蒙版内按原衣料明暗换色，皮肤、五官、透明轮廓和覆盖衣服的头发保持不变。蒙版位于 `resources/pixel-avatar-v4/allow-clothing.png`，由 v1 固定底稿 y≥823 的衣料色块生成，SHA-256 固定在合成模块中；旧保护蒙版不变。已入队的 v7、v8、v9、v10 任务分别使用 `avatar.pixel.v1`、`avatar.pixel.v2`、`avatar.pixel.v3`、`avatar.pixel.v4`。
 
 照片字节、识别分布、响应正文和供应商密钥只用于当前操作。分层任务复用有效候选时省去识别调用。已绑定候选到期或照片到期时提示重新选照片。超时、取消与有限重试规则见[架构与协议](../shared/architecture.md)。
 
@@ -66,7 +66,7 @@ npm run test:agent
 
 覆盖 Python Skills、完整图、TS/Python 规则对照、模拟图像响应及 Node 私有接口。真实图像 API 需要单独验收，模拟测试不能证明人物相似度、内容安全或供应商费用。
 
-像素世界风的原创 v10 个人头像可用于会话内编辑预览与单文件 HTML 导出。Web 交付端核验资产来源、有效期与会话归属后内嵌图片，公开分享仍使用模板默认角色。
+像素世界风的原创 v10 / v11 个人头像可用于会话内编辑预览与单文件 HTML 导出。Web 交付端核验资产来源、有效期与会话归属后内嵌图片，公开分享仍使用模板默认角色。
 
 生产启用像素头像后，使用合成肖像验证供应商访问、输出质量和用量。文件格式校验不能替代视觉验收。
 

@@ -185,13 +185,16 @@ test("Pixel World workers lease only their advertised avatar versions", async t 
   const olderWorker = { ...worker, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true };
   assert.equal((await request("lease", olderWorker)).status, 204);
   assert.equal((await request("lease", { ...olderWorker, supportsPixelLayeredHairAvatar: "true" })).status, 204);
-  assert.equal((await request("lease", { workerId: worker.workerId, supportsPixelLayeredHairAvatar: true })).status, 204);
+  assert.equal((await request("lease", { workerId: worker.workerId, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true })).status, 204);
   assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(currentAvatar.id)).attempt_count, 0);
-  const currentResponse = await request("lease", { ...worker, supportsPixelLayeredHairAvatar: true });
+  assert.equal((await request("lease", { ...olderWorker, supportsPixelLayeredHairAvatar: true })).status, 204);
+  assert.equal((await request("lease", { ...olderWorker, supportsPixelClothingAvatar: "true" })).status, 204);
+  assert.equal((await request("lease", { workerId: worker.workerId, supportsPixelClothingAvatar: true })).status, 204);
+  const currentResponse = await request("lease", { ...worker, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
   assert.equal(currentResponse.status, 200);
   const currentLease = await currentResponse.json();
   assert.equal(currentLease.id, currentAvatar.id);
-  assert.equal(currentLease.workflowVersion, "python-agent-v10");
+  assert.equal(currentLease.workflowVersion, "python-agent-v11");
 
   const avatarLeases = [layeredLease, detailedLease, currentLease];
   for (const avatarLease of avatarLeases) {
@@ -246,7 +249,7 @@ test("the current Pixel World avatar publishes actionable failures without resch
   for (const [errorCode, message] of Object.entries(cases)) {
     const task = await service.enqueue("owner", { config, portraitAssetId: photo.id, idempotencyKey: errorCode });
     if (errorCode === "PIXEL_PHOTO_EXPIRED") now += 24 * 60 * 60 * 1000;
-    const lease = await (await request("lease", { workerId: "pixel", supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true })).json();
+    const lease = await (await request("lease", { workerId: "pixel", supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true })).json();
     assert.equal(lease.id, task.id);
     if (errorCode === "PIXEL_PHOTO_EXPIRED") {
       const headers = { "x-agent-lease": lease.leaseToken };

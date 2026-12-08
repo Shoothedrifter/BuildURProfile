@@ -41,7 +41,7 @@ async function publicProject(project, db, time) {
 export function createPaymentService(db, { gateway, paymentConfig, configurationError = null, now = () => Date.now(),
   readResumeSource = null, readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
   const media=createResumeMediaStore({db,now});
-  // 仅将本人已完成的原创 v10 像素资产叠加到本次导出，不写入项目或分享快照。
+  // 仅将本人已完成的原创 v10 / v11 像素资产叠加到本次导出，不写入项目或分享快照。
   async function embedPixelAvatar(sessionId, config, assetId) {
     if (assetId == null) return config;
     const unavailable = () => new ServiceError(400, "个人像素头像不可用或已过期，请重新生成后导出。");
@@ -49,7 +49,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
         typeof assetId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(assetId)) throw unavailable();
     const asset = await db.prepare(`SELECT a.id FROM avatar_assets a JOIN generations g ON g.output_asset_id=a.id
       WHERE a.id=? AND a.owner_session_id=? AND g.owner_session_id=? AND a.kind='hero' AND a.expires_at>?
-      AND g.status='SUCCEEDED' AND g.style_id='pixel-halfbody-v1' AND g.workflow_version='python-agent-v10'`)
+      AND g.status='SUCCEEDED' AND g.style_id='pixel-halfbody-v1' AND g.workflow_version IN ('python-agent-v10','python-agent-v11')`)
       .get(assetId, sessionId, sessionId, now());
     if (!asset) throw unavailable();
     let image;

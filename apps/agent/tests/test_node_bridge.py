@@ -42,7 +42,7 @@ async def postgres_checkpoints():
 async def test_real_node_bridge_pixel_avatar_stays_private(tmp_path):
     import base64
     import httpx
-    from buildurprofile_agent.providers.cloudflare_pixel_vision import CloudflarePixelVisionProviderV3
+    from buildurprofile_agent.providers.cloudflare_pixel_vision import CloudflarePixelVisionProviderV4
 
     token = "p" * 64
     proc = subprocess.Popen(["node", "apps/agent/tests/fixtures/pixel-bridge-server.mjs"], cwd=ROOT,
@@ -65,7 +65,7 @@ async def test_real_node_bridge_pixel_avatar_stays_private(tmp_path):
         choices = {"subject": "usable", "hair_length": "short", "hair_tie": "loose", "bangs": "straight",
                    "hair_color": "blue", "glasses": "none", "headwear": "none", "earwear": "none",
                    "neckwear": "none", "below_shoulder_locks": "visible", "wispy_fringe": "visible",
-                   "hair_layers": "face_framing"}
+                   "hair_layers": "face_framing", "clothing_color": "pink"}
 
         def cloudflare_response(request):
             body = json.loads(request.content)
@@ -96,18 +96,19 @@ async def test_real_node_bridge_pixel_avatar_stays_private(tmp_path):
                 assert await client.lease("legacy_worker") is None
                 assert await client.lease("v8_worker", supports_pixel_layer_avatar=True) is None
                 assert await client.lease("v9_worker", supports_pixel_detailed_avatar=True) is None
-                task = await client.lease("pixel_worker", supports_pixel_layered_hair_avatar=True)
-                assert task and task.id == queued["id"] and task.workflow_version == "python-agent-v10"
-                provider = CloudflarePixelVisionProviderV3(account_id="a" * 32, api_token="test-token", http=cf)
+                assert await client.lease("v10_worker", supports_pixel_layered_hair_avatar=True) is None
+                task = await client.lease("pixel_worker", supports_pixel_clothing_avatar=True)
+                assert task and task.id == queued["id"] and task.workflow_version == "python-agent-v11"
+                provider = CloudflarePixelVisionProviderV4(account_id="a" * 32, api_token="test-token", http=cf)
                 async with postgres_checkpoints() as saver:
                     await process_task(task, client, object(), default_registry(), saver, "pixel_worker",
-                                       pixel_layered_hair_vision=provider)
+                                       pixel_clothing_vision=provider)
                     assert len(requests) == 1
                     async for record in saver.alist(None):
                         snapshot = json.dumps(record.checkpoint, default=str)
                         assert image_b64 not in snapshot and requests[0] not in snapshot
                         private_traits = ("hair_length", "bangs", "hair_layers", "below_shoulder_locks",
-                                          "wispy_fringe", "probabilities")
+                                          "wispy_fringe", "clothing_color", "probabilities")
                         assert not any(f'"{field}"' in snapshot for field in private_traits)
             finally:
                 await client.close()
@@ -122,6 +123,8 @@ async def test_real_node_bridge_pixel_avatar_stays_private(tmp_path):
                 for point in ((657, 513), (477, 1035)):
                     red, green, blue, alpha = candidate.getpixel(point)
                     assert blue > green > red and alpha == 255
+                red, green, blue, alpha = candidate.getpixel((600, 1100))
+                assert red > blue > green and alpha == 255
                 red, green, blue, alpha = candidate.getpixel((621, 477))
                 assert red > green > blue and alpha == 255
             await other.get("/api/session")
