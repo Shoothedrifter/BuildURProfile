@@ -289,7 +289,10 @@ describe("showcase builder", () => {
     vi.mocked(generationApi.generatePortfolio).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     try {
       render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
-      fireEvent.click(await screen.findByRole("button", { name: /像素世界风/ }));
+      const pixelTemplate = await screen.findByRole("button", { name: /像素世界风/ });
+      expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /我的项目/ })).toBeVisible();
+      fireEvent.click(pixelTemplate);
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       expect(screen.getByRole("button", { name: /赛博科技/ })).toBeDisabled();
       finish({ config: { ...rawConfig, templateId: "pixel-world-v1", content: projectConfirmedResumeV3(draft) } as DesignConfigV4 });

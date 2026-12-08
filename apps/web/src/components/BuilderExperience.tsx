@@ -401,6 +401,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const progressNumber = phase === "upload" ? 1 : phase === "confirm" ? 2 : phase === "quiz" ? 3 : phase === "result" || phase === "delivery" ? 4 : 0;
 
   return <BuilderChrome projectCount={projects.length}
+    showNavigation={phase !== "quiz"}
     onHome={() => goLanding()}
     onStart={() => goLanding("upload")}
     onProjects={() => setProjectsOpen(true)}
