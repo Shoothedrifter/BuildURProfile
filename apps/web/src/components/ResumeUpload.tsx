@@ -7,6 +7,8 @@ import { ProofButton, ProofCard, StepHeader } from "./BuilderChrome";
 
 const savedResumeKey = "burp-agent-resume-id";
 const savedFileKey = "burp-agent-file-id";
+const sampleResumeUrl = "/sample/resume-example.pdf";
+const sampleResumeName = "示例简历.pdf";
 
 // 解析阶段 → 四步列表里「正在进行」的步骤号（首行「已上传」恒为完成）
 const STAGE_STEP: Record<string, 1 | 2 | 3> = {
@@ -81,12 +83,17 @@ export function ResumeUpload({ renderLayout }: {
   const [progress, setProgress] = useState<number | undefined>();
   // 解析已用时（秒）：从首次拿到 stage 起算
   const [elapsed, setElapsed] = useState(0);
+  const [parseDelayed, setParseDelayed] = useState(false);
   const [error, setError] = useState("");
   // 记录最近一次失败的 errorCode，用于附带操作提示
   const [errorCode, setErrorCode] = useState("");
   const [ocrAvailable, setOcrAvailable] = useState(false);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
   const [check, setCheck] = useState<Check>({ status: "idle" });
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleError, setSampleError] = useState("");
+  const [sampleSelected, setSampleSelected] = useState(false);
+  const sampleRequest = useRef<AbortController | null>(null);
   // 拖拽高亮：用计数器而非布尔值，避免拖入子元素时 dragleave 误触发导致闪烁
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -100,6 +107,11 @@ export function ResumeUpload({ renderLayout }: {
   // 否则用户会被强制弹回编辑器、永远回不到上传页换新简历。
   const sessionStarted = useRef(false);
 
+  useEffect(() => () => {
+    sampleRequest.current?.abort();
+    sampleRequest.current = null;
+  }, []);
+
   useEffect(() => {
     const id = sessionStorage.getItem(savedResumeKey);
     const storedFileId = sessionStorage.getItem(savedFileKey);
@@ -111,8 +123,9 @@ export function ResumeUpload({ renderLayout }: {
     if (!resumeId) return;
     const current = ++sequence.current;
     let timer: ReturnType<typeof setTimeout>;
-    // 超时兜底 90s：Agent 正常 30–90s 完成，超过只提示不中断，刷新后仍可继续查看
-    const deadline = Date.now() + 90_000;
+    setParseDelayed(false);
+    // 90 秒只切换等待文案。任务是否超时由服务端决定，客户端继续轮询同一任务。
+    const delayNoticeAt = Date.now() + 90_000;
     const poll = async () => {
       try {
         const next = await resumeApi.status(resumeId);
@@ -145,12 +158,7 @@ export function ResumeUpload({ renderLayout }: {
         setStatus("");
         setStage(next.stage ?? "queued");
         setProgress(next.progress ?? 0);
-        if (Date.now() >= deadline) {
-          setBusy(false);
-          setStage(undefined);
-          setError("解析仍在进行。刷新页面可继续查看，也可取消后重试。");
-          return;
-        }
+        if (Date.now() >= delayNoticeAt) setParseDelayed(true);
         timer = setTimeout(poll, 1500);
       } catch (cause) {
         if (current === sequence.current) {
@@ -164,9 +172,18 @@ export function ResumeUpload({ renderLayout }: {
     return () => { sequence.current++; clearTimeout(timer); };
   }, [resumeId]);
 
+  const cancelSampleLoad = () => {
+    sampleRequest.current?.abort();
+    sampleRequest.current = null;
+    setSampleLoading(false);
+    setSampleError("");
+  };
+
   // 回到空态：取消未完成的任务、清掉持久化 ID 与所有解析状态；同时作废在途预检，
   // 否则先选的文件晚到的预检结果会写进新文件的红框（同步校验分支不经过 preflightSeq）
   const resetFile = () => {
+    cancelSampleLoad();
+    setSampleSelected(false);
     if (resumeId) void resumeApi.cancel(resumeId).catch(() => {});
     sequence.current++;
     preflightSeq.current++;
@@ -175,10 +192,11 @@ export function ResumeUpload({ renderLayout }: {
     sessionStorage.removeItem(savedFileKey);
     setFile(null); setFileId(null); setResumeId(null); setPages(null); setEmptyPages(0); setDoneResumeId(null);
     setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setErrorCode(""); setOcrAvailable(false);
+    setParseDelayed(false);
     setCheck({ status: "idle" });
   };
 
-  const choose = (next: File | undefined) => {
+  const choose = (next: File | undefined, source: "upload" | "sample" = "upload") => {
     if (!next || busy) return;
     // 不是 PDF：文件选择器已限制类型，只有拖拽会走到这里；清掉上一份文件的状态再提示
     if (!next.name.toLowerCase().endsWith(".pdf") || next.type && next.type !== "application/pdf") {
@@ -194,6 +212,7 @@ export function ResumeUpload({ renderLayout }: {
     }
     resetFile();
     setFile(next);
+    setSampleSelected(source === "sample");
     // 前端预检：选中瞬间取页数与加密状态，不等上传；seq 守卫丢弃过期结果
     const seq = ++preflightSeq.current;
     setCheck({ status: "checking" });
@@ -218,9 +237,41 @@ export function ResumeUpload({ renderLayout }: {
     });
   };
 
+  const chooseSample = async () => {
+    if (busy || sampleRequest.current) return;
+    const controller = new AbortController();
+    sampleRequest.current = controller;
+    setSampleLoading(true);
+    setSampleError("");
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(sampleResumeUrl, { signal: controller.signal, credentials: "same-origin" });
+      if (!response.ok) throw new Error("SAMPLE_UNAVAILABLE");
+      const bytes = await response.arrayBuffer();
+      // 改选个人文件或离开页面后，晚到的响应不能覆盖当前选择。
+      if (sampleRequest.current !== controller) return;
+      if (controller.signal.aborted || new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
+        throw new Error("SAMPLE_UNAVAILABLE");
+      }
+      choose(new File([bytes], sampleResumeName, { type: "application/pdf" }), "sample");
+    } catch {
+      if (sampleRequest.current === controller) {
+        setSampleError("示例简历暂时无法载入，请重试，或选择自己的 PDF。");
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (sampleRequest.current === controller) {
+        sampleRequest.current = null;
+        setSampleLoading(false);
+      }
+    }
+  };
+
   // 移除文件回到空态：同时作废在途预检，避免它晚到后把 check 又写回去
   const remove = () => {
     if (busy) return;
+    cancelSampleLoad();
+    setSampleSelected(false);
     preflightSeq.current++;
     setFile(null); setPages(null); setCheck({ status: "idle" });
     setError(""); setErrorCode("");
@@ -231,6 +282,7 @@ export function ResumeUpload({ renderLayout }: {
     if (resumeId) setResumeId(null);
     sessionStarted.current = true;
     setBusy(true); setError(""); setErrorCode("");
+    setParseDelayed(false);
     // 上传成功后再失败（parse 阶段）不算校验失败：fileId 已有，走「重新解析原 PDF」路径
     let uploaded = false;
     try {
@@ -277,10 +329,12 @@ export function ResumeUpload({ renderLayout }: {
   const validationFailed = Boolean(file && error && !fileId && !parsing && VALIDATION_CODES.has(errorCode));
   // 拖拽框可见：空态或校验失败态；解析中（含刷新恢复、没有本地文件的解析）不显示
   const dropZoneVisible = (!parsing && !file) || validationFailed;
+  const sampleVisible = !file && !busy && (!resumeId || Boolean(doneResumeId)) && (!fileId || Boolean(doneResumeId));
   // 描述按是否仍在解析区分
   const heading = parsing || (error && fileId)
     ? { title: "正在整理你的经历…", description: parsing
-        ? "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
+        ? parseDelayed ? "整理时间比平时稍长，仍在处理中。完成后会自动进入核对，可随时取消。"
+          : "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
         : "解析未完成，可在下方重试或换一份文件。" }
     : { title: "从你的经历开始制作作品集", description: validationFailed
         ? "选中的文件未通过校验，修正后即可继续。"
@@ -303,6 +357,22 @@ export function ResumeUpload({ renderLayout }: {
 
   const content = <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
       <StepHeader {...heading} />
+      {sampleVisible && <ProofCard as="section" className="proof-sample-resume" aria-labelledby="proof-sample-title" aria-busy={sampleLoading}>
+        <div className="proof-sample-copy">
+          <span className="proof-file-thumb" aria-hidden="true" />
+          <div>
+            <h2 id="proof-sample-title">没有准备简历？先快速体验</h2>
+            <p>用一份完整的示例简历，体验从 PDF 到作品集的制作过程。</p>
+          </div>
+        </div>
+        <div className="proof-sample-actions">
+          <ProofButton variant="primary" disabled={sampleLoading} onClick={() => void chooseSample()}>
+            {sampleLoading ? "正在载入示例…" : "使用示例简历 →"}
+          </ProofButton>
+          <a className="proof-button proof-button--quiet" href={sampleResumeUrl} target="_blank" rel="noopener noreferrer">预览 PDF ↗</a>
+        </div>
+        {sampleError && <p className="proof-sample-error" role="alert">{sampleError}</p>}
+      </ProofCard>}
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
           {/* 失败横幅放在拖拽框上方：主句 + 部分原因附带的解法句 */}
@@ -354,6 +424,7 @@ export function ResumeUpload({ renderLayout }: {
             <span className="proof-file-thumb" aria-hidden="true" />
             <div>
               <strong>{file.name}</strong>
+              {sampleSelected && <span className="proof-file-meta">示例简历</span>}
               <span className="proof-file-meta">{(file.size / 1_048_576).toFixed(1)}MB
                 {check.status === "checking" ? <span> 正在检查文件…</span>
                   : check.status === "ok" ? <b className="ok"> ✓ 页数 {check.pageCount} / 20 · 未加密</b>

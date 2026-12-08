@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import UploadPage from "./page";
 import { ResumeUpload } from "../../components/ResumeUpload";
@@ -335,7 +336,7 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
   } finally { vi.useRealTimers(); }
 });
 
-it("shows the timeout notice only after the 90 second deadline", async () => {
+it("90 秒后提示仍在处理并继续轮询，恢复的任务完成后仍可继续核对", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(0);
   try {
@@ -347,12 +348,43 @@ it("shows the timeout notice only after the 90 second deadline", async () => {
     act(() => { vi.setSystemTime(89_000); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    // 91 秒：超过 90s deadline，给超时提示
+    // 91 秒只是等待提示，服务端尚在 RUNNING 时不能停止轮询或允许重复提交。
     act(() => { vi.setSystemTime(91_000); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
-    expect(await screen.findByRole("alert")).toHaveTextContent("解析仍在进行");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelector('.proof-step-heading')).toHaveTextContent('整理时间比平时稍长');
+    expect(screen.getByRole('status')).toHaveTextContent('AI 正在整理条目');
+    expect(screen.getByLabelText('选择或拖入 PDF 简历')).toBeDisabled();
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId:'resume-1',status:'SUCCEEDED' });
+    expect(await screen.findByRole('link',{name:/继续核对/},{timeout:3000})).toBeInTheDocument();
     view.unmount();
   } finally { vi.useRealTimers(); }
+});
+
+it('本次上传超过 90 秒后完成仍自动进入编辑器，不重复上传或解析', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(resumeApi.upload).mockResolvedValue({fileId:'file-slow',pageCount:1});
+    vi.mocked(resumeApi.parse).mockResolvedValue({resumeId:'resume-slow',status:'QUEUED'});
+    vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'RUNNING',stage:'format_items',progress:60});
+    const view = render(<StrictMode><ResumeUpload /></StrictMode>);
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('选择或拖入 PDF 简历'),{
+        target:{files:[new File(['%PDF-synthetic'],'synthetic.pdf',{type:'application/pdf'})]}
+      });
+    });
+    await act(async () => {fireEvent.click(screen.getByRole('button',{name:'上传并解析简历 →'}));});
+    await act(async () => {await vi.advanceTimersByTimeAsync(91_500);});
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.querySelector('.proof-step-heading')).toHaveTextContent('整理时间比平时稍长');
+    expect(screen.getByRole('status')).toHaveTextContent('AI 正在整理条目');
+    vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'SUCCEEDED'});
+    await act(async () => {await vi.advanceTimersByTimeAsync(1500);});
+    expect((globalThis as Record<string,unknown>).locationAssignSpy).toHaveBeenCalledWith('/editor/resume-slow');
+    expect(resumeApi.upload).toHaveBeenCalledTimes(1);
+    expect(resumeApi.parse).toHaveBeenCalledTimes(1);
+    view.unmount();
+  } finally {vi.useRealTimers();}
 });
 
 it("shows a file chip with the preflight page count and gates the upload until it finishes", async () => {

@@ -1,9 +1,14 @@
 """Text model adapter: siliconflow chat.completions 路径与 Qwen3 思考开关。"""
 
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+import httpx
+from openai import APITimeoutError
+
+from buildurprofile_agent.providers import text_model
 
 from buildurprofile_agent.providers.text_model import (
     FallbackTextModel, FormattedOutputError, OpenAIResumeTextModel, ResumeTextModelError,
@@ -138,8 +143,8 @@ def test_build_text_model_missing_all_keys(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_run_with_fallback_retries_same_candidate_before_switching():
-    # 候选一首次输出未过内容校验 → 同候选重采样（新一次 LLM 调用）即可成功，不换候选
+async def test_run_with_fallback_does_not_resample_failed_candidate():
+    # 输出校验失败即切换；同候选再次采样会挤占备用候选的预算。
     flaky = SequenceModel({"v": 1}, [])
     second = SequenceModel({"v": 2}, [])
     seen = []
@@ -151,13 +156,13 @@ async def test_run_with_fallback_retries_same_candidate_before_switching():
             raise FormattedOutputError("PARSE_FAILED: formatted number absent from source")
         return answer
 
-    assert await FallbackTextModel([flaky, second]).run_with_fallback(attempt) == {"v": 1}
-    assert seen == [flaky, flaky]
+    assert await FallbackTextModel([flaky, second]).run_with_fallback(attempt) == {"v": 2}
+    assert seen == [flaky, second]
 
 
 @pytest.mark.asyncio
 async def test_run_with_fallback_switches_on_formatted_output_error():
-    # 候选一连续 3 次输出都不合格（单次失败率 ~50% 的实测背景）→ 用尽重采样才换候选二
+    # 内容校验失败即换下一个候选，不重复生成同一批内容。
     first = SequenceModel({"v": 1}, [])
     second = SequenceModel({"v": 2}, [])
     seen = []
@@ -170,12 +175,12 @@ async def test_run_with_fallback_switches_on_formatted_output_error():
         return answer
 
     assert await FallbackTextModel([first, second]).run_with_fallback(attempt) == {"v": 2}
-    assert seen == [first, first, first, second]
+    assert seen == [first, second]
 
 
 @pytest.mark.asyncio
 async def test_run_with_fallback_switches_on_text_model_error():
-    first = SequenceModel({}, [ResumeTextModelError(reason="RATE_LIMITED", retryable=True)] * 3)
+    first = SequenceModel({}, [ResumeTextModelError(reason="RATE_LIMITED", retryable=True)])
     second = SequenceModel({"ok": True}, [])
     calls = []
 
@@ -184,7 +189,7 @@ async def test_run_with_fallback_switches_on_text_model_error():
         return await candidate.generate_json("n", {}, "p")
 
     assert await FallbackTextModel([first, second]).run_with_fallback(attempt) == {"ok": True}
-    assert calls == [first, first, first, second]
+    assert calls == [first, second]
 
 
 @pytest.mark.asyncio
@@ -234,3 +239,131 @@ async def test_single_candidate_run_with_fallback_passes_errors_through():
 
     with pytest.raises(FormattedOutputError):
         await model.run_with_fallback(bad)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider', ['siliconflow', 'openai', 'zai'])
+async def test_owned_sdk_client_has_no_hidden_retry_and_is_closed(monkeypatch, provider):
+    client = chat_client('{}')
+    client.responses = SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(output_text='{}')))
+    client.close = AsyncMock()
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(text_model, 'AsyncOpenAI', factory)
+    model = OpenAIResumeTextModel(provider=provider, model='m', api_key='synthetic-key')
+    assert await model.generate_json('n', {}, 'synthetic prompt') == {}
+    assert factory.call_args.kwargs['max_retries'] == 0
+    assert factory.call_args.kwargs['timeout'] == 90
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_injected_sdk_client_keeps_its_owners_lifetime():
+    client = chat_client('{}')
+    client.close = AsyncMock()
+    model = OpenAIResumeTextModel(provider='siliconflow', model='m', client=client)
+    assert await model.generate_json('n', {}, 'p') == {}
+    client.close.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sdk_timeout_remains_a_distinct_retryable_timeout():
+    client = chat_client('{}')
+    client.chat.completions.create.side_effect = APITimeoutError(request=httpx.Request('POST', 'https://model.example.test'))
+    model = OpenAIResumeTextModel(provider='siliconflow', model='m', client=client)
+    with pytest.raises(ResumeTextModelError) as error:
+        await model.generate_json('n', {}, 'synthetic prompt')
+    assert error.value.reason == 'REQUEST_TIMEOUT'
+    assert error.value.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_request_wall_timeout_cancels_call_and_closes_owned_client(monkeypatch):
+    cancelled = asyncio.Event()
+    async def stalled(**kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+    client = chat_client('{}')
+    client.chat.completions.create.side_effect = stalled
+    client.close = AsyncMock()
+    monkeypatch.setattr(text_model, 'AsyncOpenAI', Mock(return_value=client))
+    monkeypatch.setattr(text_model, 'REQUEST_TIMEOUT_SECONDS', .02, raising=False)
+    model = OpenAIResumeTextModel(provider='siliconflow', model='m', api_key='synthetic-key')
+    with pytest.raises(ResumeTextModelError) as error:
+        await asyncio.wait_for(model.generate_json('n', {}, 'p'), .5)
+    assert error.value.reason == 'REQUEST_TIMEOUT'
+    assert cancelled.is_set()
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('entry', ['generate_json', 'run_with_fallback'])
+async def test_stalled_candidate_leaves_budget_for_next_candidate(monkeypatch, entry):
+    monkeypatch.setattr(text_model, 'FALLBACK_TIMEOUT_SECONDS', .12, raising=False)
+    cancelled = asyncio.Event()
+    class Stalled:
+        async def generate_json(self, *args):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+    second = SequenceModel({'ok': True}, [])
+    chain = FallbackTextModel([Stalled(), second])
+    async def attempt(candidate):
+        return await candidate.generate_json('n', {}, 'p')
+    result = (chain.generate_json('n', {}, 'p') if entry == 'generate_json'
+              else chain.run_with_fallback(attempt))
+    assert await asyncio.wait_for(result, .5) == {'ok': True}
+    assert cancelled.is_set()
+    assert second.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_all_timed_out_candidates_finish_inside_one_operation_budget(monkeypatch):
+    monkeypatch.setattr(text_model, 'FALLBACK_TIMEOUT_SECONDS', .09, raising=False)
+    cancelled = []
+    class Stalled:
+        async def generate_json(self, *args):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(self)
+    models = [Stalled(), Stalled(), Stalled()]
+    with pytest.raises(ResumeTextModelError) as error:
+        await asyncio.wait_for(FallbackTextModel(models).generate_json('n', {}, 'p'), .5)
+    assert error.value.reason == 'REQUEST_TIMEOUT'
+    assert error.value.retryable is True
+    assert cancelled == models
+
+
+@pytest.mark.asyncio
+async def test_fast_failures_leave_their_unused_budget_for_the_last_candidate(monkeypatch):
+    monkeypatch.setattr(text_model, 'FALLBACK_TIMEOUT_SECONDS', .15)
+    first = SequenceModel({}, [ResumeTextModelError(reason='AUTH_FAILED')])
+    second = SequenceModel({}, [ResumeTextModelError(reason='INVALID_OUTPUT')])
+    class HealthySlow:
+        async def generate_json(self, *args):
+            # 超过初始每候选的 50ms 配额，但前两个候选几乎未消耗时间。
+            await asyncio.sleep(.08)
+            return {'ok':True}
+    assert await asyncio.wait_for(FallbackTextModel([first,second,HealthySlow()]).generate_json('n',{},'p'), .5) == {'ok':True}
+
+
+@pytest.mark.asyncio
+async def test_external_cancellation_never_starts_a_fallback_candidate():
+    started, cancelled = asyncio.Event(), asyncio.Event()
+    class Stalled:
+        async def generate_json(self, *args):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+    second = SequenceModel({'ok': True}, [])
+    task = asyncio.create_task(FallbackTextModel([Stalled(), second]).generate_json('n', {}, 'p'))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cancelled.is_set() and second.calls == 0

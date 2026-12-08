@@ -35,7 +35,7 @@ EXTRACTION_ERROR_CODES = frozenset({
 })
 MODEL_ERROR_CODES = frozenset({
     "CONFIG_INVALID", "CONFIG_MISSING", "INVALID_OUTPUT", "AUTH_FAILED", "MODEL_OR_ENDPOINT",
-    "RATE_LIMITED", "REQUEST_INVALID", "PROVIDER_ERROR", "NETWORK_ERROR",
+    "RATE_LIMITED", "REQUEST_INVALID", "PROVIDER_ERROR", "NETWORK_ERROR", "REQUEST_TIMEOUT",
 })
 
 
@@ -52,7 +52,8 @@ def resume_parse_failure(error: Exception) -> ResumeParseFailure:
         return ResumeParseFailure(error.code, retryable=error.code == "OCR_TIMEOUT")
     if isinstance(error, ResumeTextModelError):
         reason = error.reason if error.reason in MODEL_ERROR_CODES else "PARSER_ERROR"
-        return ResumeParseFailure("PARSE_FAILED", retryable=error.retryable is True, reason=reason)
+        code = "PARSE_TIMEOUT" if reason == "REQUEST_TIMEOUT" else "PARSE_FAILED"
+        return ResumeParseFailure(code, retryable=error.retryable is True, reason=reason)
     if isinstance(error, TimeoutError):
         return ResumeParseFailure("PARSE_TIMEOUT", retryable=True)
     if isinstance(error, httpx.TransportError):

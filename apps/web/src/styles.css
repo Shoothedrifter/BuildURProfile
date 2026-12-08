@@ -799,6 +799,24 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .home-upload .proof-upload-layout { margin-top: 12px; }
 .home-upload .proof-upload-main { gap: 14px; }
 .home-upload .proof-actions { margin-top: 0; gap: 12px; }
+.home-upload .proof-sample-resume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 24px;
+  margin: 0 0 24px;
+  padding: 22px 24px;
+  background: var(--proof-accent-soft);
+}
+.proof-sample-copy { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.proof-sample-copy > div { min-width: 0; }
+.proof-sample-copy h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.5; }
+.proof-sample-copy p { margin: 0; font-size: 14px; line-height: 1.7; color: var(--proof-muted); }
+.proof-sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.proof-sample-error { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.7; color: var(--workflow-danger); }
+@media (max-width: 860px) {
+  .home-upload .proof-sample-resume { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+}
 /* 拖拽框：300px 高的虚线框（upload.html .dropzone）。只改线宽与线型、不写颜色：
    基础规则已给 --proof-line，这里若用 border 简写会同特异性后置压掉悬停实线与校验失败的红边 */
 .home-upload .proof-upload-card { min-height: 300px; padding: 34px 24px; gap: 14px; border-width: 1.5px; border-style: dashed; }

@@ -225,7 +225,8 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
         items = answer.get("items") if isinstance(answer, dict) else None
         if not isinstance(items, list) or len(items) != len(anchors):
             raise FormattedOutputError("PARSE_FAILED: formatted anchor count")
-        by_id = {anchor["anchorId"]: anchor for anchor in anchors}
+        # 候选未通过全部校验前，核对标记只在该次尝试内修改。
+        by_id = {anchor["anchorId"]: dict(anchor) for anchor in anchors}
         too_long = [by_id[item["anchorId"]] for item in items
                     if isinstance(item, dict) and isinstance(item.get("anchorId"), str)
                     and item["anchorId"] in by_id and isinstance(item.get("details"), str)
@@ -259,9 +260,16 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
                     or not isinstance(item["details"], str) or len(item["details"]) > 12000):
                 raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
             if kind != anchor["kind"]:
-                if anchor["kind"] != "other" or (not canonical and confidence < .9):
+                if anchor["kind"] != "other":
+                    if not canonical:
+                        raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
+                    # Canonical 来源计划已确定模块。摘要模型的分类建议不覆盖来源，
+                    # 也不使整份简历失败；保留原模块并提示用户核对。
+                    item["kind"] = anchor["kind"]
+                    anchor["needsReview"] = True
+                elif not canonical and confidence < .9:
                     raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
-                if canonical and (kind == "basicInfo" or min(anchor["confidence"], confidence) < .9):
+                elif canonical and (kind == "basicInfo" or min(anchor["confidence"], confidence) < .9):
                     item["kind"] = "other"
                     anchor["needsReview"] = True
             if (len(item["details"]) > detail_limit(anchor)
@@ -270,6 +278,9 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
                     or item["title"].strip() == item["details"].strip() and len(item["details"]) > 80):
                 raise FormattedOutputError("PARSE_FAILED: unformatted source copy")
             if _grounded_output(item, anchor):
+                anchor["needsReview"] = True
+        for anchor in anchors:
+            if by_id[anchor["anchorId"]].get("needsReview"):
                 anchor["needsReview"] = True
         return [next(item for item in items if item["anchorId"] == anchor["anchorId"])
                 for anchor in anchors]

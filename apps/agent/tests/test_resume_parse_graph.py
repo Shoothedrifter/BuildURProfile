@@ -396,7 +396,7 @@ async def test_canonical_formatter_bounds_batch_size_concurrency_and_lifetime(mo
     (stage, failure) for stage in ("validate_source", "extract_layout", "classify_sections", "map_design_modules",
                                   "format_items", "verify_evidence", "complete_draft")
     for failure in ("validation", "cancel")
-] + [("format_items", "timeout"), ("format_items", "provider"), ("format_items", "lease")])
+] + [("format_items", "timeout"), ("format_items", "provider"), ("format_items", "request_timeout"), ("format_items", "lease")])
 async def test_resume_graph_checkpoint_excludes_private_exception_payload(failing_stage, failure, caplog):
     from pydantic import ValidationError
     from buildurprofile_agent.contracts import DraftFact
@@ -422,6 +422,8 @@ async def test_resume_graph_checkpoint_excludes_private_exception_payload(failin
                     raise TimeoutError(marker)
                 if failure == "provider":
                     raise ResumeTextModelError(reason=marker, retryable=True)
+                if failure == "request_timeout":
+                    raise ResumeTextModelError(reason="REQUEST_TIMEOUT", retryable=True)
                 if failure == "lease":
                     raise LeaseLost(marker)
                 with pytest.raises(ValidationError) as error:
@@ -443,7 +445,8 @@ async def test_resume_graph_checkpoint_excludes_private_exception_payload(failin
     await process_resume_task(task, client, object(), default_registry(), saver)
     assert (client.failed, client.retryable) == {
         "cancel": ("CANCELLED", None), "lease": (None, None), "timeout": ("PARSE_TIMEOUT", True),
-        "provider": ("PARSE_FAILED", True), "validation": ("PARSE_FAILED", False)
+        "provider": ("PARSE_FAILED", True), "request_timeout": ("PARSE_TIMEOUT", True),
+        "validation": ("PARSE_FAILED", False)
     }[failure]
     assert client.completed is None
     assert saver.writes
@@ -476,6 +479,47 @@ async def test_canonical_formatter_preserves_uncertain_or_identity_reclassificat
         "source": materialize_source(layout, plan), "anchors": materialize_anchors(layout, plan),
     }, grants={"text_model": Model()})
     assert [item["kind"] for item in result] == ["basicInfo", expected_kind]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('source_kind', 'proposed_kind'), [
+    ('projects', 'workExperience'), ('education', 'projects'),
+    ('campusExperience', 'education'), ('skills', 'basicInfo'),
+])
+async def test_canonical_formatter_keeps_fixed_source_kind_and_marks_disagreement(source_kind, proposed_kind):
+    from buildurprofile_agent.layout_contracts import materialize_anchors, materialize_source
+    fixture = json.loads((Path(__file__).resolve().parents[3] / 'packages/contracts/fixtures/resume-layout-golden.v1.json').read_text())
+    fixture['plan']['anchors'][1].update(kind=source_kind, needsReview=False)
+    anchors = materialize_anchors(fixture['layout'], fixture['plan'])
+    class Model:
+        async def generate_json(self, *args):
+            return {'items':[dict(anchorId='a1',kind=proposed_kind,title='合成条目',details='',confidence=.95)]}
+    result = await default_registry().run('resume.format.v3', {
+        'source':materialize_source(fixture['layout'],fixture['plan']), 'anchors':anchors,
+    }, grants={'text_model':Model()})
+    assert [item['kind'] for item in result] == ['basicInfo', source_kind]
+    assert anchors[1]['needsReview'] is True
+
+
+@pytest.mark.asyncio
+async def test_rejected_candidate_does_not_leave_review_flags_on_the_winning_candidate():
+    from buildurprofile_agent.layout_contracts import materialize_anchors, materialize_source
+    from buildurprofile_agent.providers.text_model import FallbackTextModel
+    fixture = json.loads((Path(__file__).resolve().parents[3] / 'packages/contracts/fixtures/resume-layout-golden.v1.json').read_text())
+    fixture['plan']['anchors'][1].update(kind='projects', needsReview=False)
+    anchors = materialize_anchors(fixture['layout'], fixture['plan'])
+    class Bad:
+        async def generate_json(self, *args):
+            # 新数字必须使该候选失败；尝试改分类带来的核对标记不能泄漏到下一个候选。
+            return {'items':[dict(anchorId='a1',kind='education',title='合成条目',details='准确率 987654321%',confidence=.95)]}
+    class Good:
+        async def generate_json(self, *args):
+            return {'items':[dict(anchorId='a1',kind=anchors[1]['kind'],title='合成条目',details='',confidence=.95)]}
+    result = await default_registry().run('resume.format.v3', {
+        'source':materialize_source(fixture['layout'],fixture['plan']), 'anchors':anchors,
+    }, grants={'text_model':FallbackTextModel([Bad(),Good()])})
+    assert result[1]['details'] == ''
+    assert anchors[1]['needsReview'] is False
 
 
 @pytest.mark.asyncio

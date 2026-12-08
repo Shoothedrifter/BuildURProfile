@@ -383,9 +383,63 @@ async def test_format_anchors_switches_candidate_when_number_grounding_fails():
                                  "details": "- 完成模型训练", "confidence": .9}]})
     formatted = await format_anchors(raw, anchors, FallbackTextModel([bad, good]))
     assert formatted[0]["details"] == "- 完成模型训练"
-    # bad 候选输出恒不可回源：先耗尽同候选 3 次重采样，再换 good
-    assert bad.calls == ["resume_format_v1"] * 3
+    # bad 候选输出恒不可回源：立即切换，保留备用候选的执行预算。
+    assert bad.calls == ["resume_format_v1"]
     assert good.calls == ["resume_format_v1"]
+
+
+@pytest.mark.asyncio
+async def test_invalid_candidate_does_not_exhaust_formatter_skill_before_fallback():
+    import asyncio
+    from dataclasses import replace
+    from buildurprofile_agent.skills.registry import default_registry
+    raw = source("项目甲", "完成模型训练")
+    anchors = align_anchors(raw, {"version": "resume-parse-plan-v1", "anchors": [
+        {"anchorId": "a0", "kind": "projects", "page": 1, "text": "项目甲\n完成模型训练"}]})
+    class SlowInvalid(FakeModel):
+        async def generate_json(self, *args):
+            await asyncio.sleep(.04)
+            return await super().generate_json(*args)
+    bad = SlowInvalid({"items": [{"anchorId": "a0", "kind": "projects", "title": "项目甲",
+                                 "details": "训练准确率提升 90%", "confidence": .9}]})
+    good = FakeModel({"items": [{"anchorId": "a0", "kind": "projects", "title": "项目甲",
+                                "details": "- 完成模型训练", "confidence": .9}]})
+    registry = default_registry()
+    registry._skills['resume.format.v1'] = replace(registry._skills['resume.format.v1'], timeout_seconds=.1)
+    result = await registry.run('resume.format.v1', {'source': raw, 'anchors': anchors},
+                                grants={'text_model': FallbackTextModel([bad, good])})
+    assert result[0]['details'] == '- 完成模型训练'
+    assert bad.calls == ['resume_format_v1']
+    assert good.calls == ['resume_format_v1']
+
+
+@pytest.mark.asyncio
+async def test_compaction_retry_stays_inside_the_same_candidate_budget(monkeypatch):
+    import asyncio
+    from buildurprofile_agent.providers import text_model
+    monkeypatch.setattr(text_model, 'FALLBACK_TIMEOUT_SECONDS', .12)
+    raw = source('项目甲', '完成模型训练' * 80)
+    anchors = align_anchors(raw, {'version':'resume-parse-plan-v1','anchors':[
+        {'anchorId':'a0','kind':'projects','page':1,'text':'项目甲\n'+'完成模型训练'*80}]})
+    cancelled = asyncio.Event()
+    class NeedsCompaction:
+        calls = 0
+        async def generate_json(self, *args):
+            self.calls += 1
+            if self.calls == 1:
+                return {'items':[dict(anchorId='a0',kind='projects',title='项目甲',
+                                      details='完成模型训练'*80,confidence=.9)]}
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+    first = NeedsCompaction()
+    good = FakeModel({'items':[dict(anchorId='a0',kind='projects',title='项目甲',
+                                   details='- 完成模型训练',confidence=.9)]})
+    result = await asyncio.wait_for(format_anchors(raw, anchors, FallbackTextModel([first, good])), .5)
+    assert result[0]['details'] == '- 完成模型训练'
+    assert first.calls == 2 and cancelled.is_set()
+    assert good.calls == ['resume_format_v1']
 
 
 @pytest.mark.asyncio
