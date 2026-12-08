@@ -134,3 +134,31 @@ test("Pixel World offline export opens project files in the continuous showcase 
     } finally { direct.window.close(); }
   } finally { dom.window.close(); }
 });
+
+
+test("cyber education export keeps local selection, complete records and embedded gallery styles", async () => {
+  const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
+  const entry = (itemId, order, title, details) => ({ itemId, order, title, details, facts: [], supplement: { text: "", links: [], images: [] } });
+  const config = { ...expected.config, templateId: "cyber-creator-v1", content: { ...expected.config.content,
+    resume: { version: "resume-v3", sections: [
+      { kind: "education", order: 0, items: [entry("masters", 0, "明川大学", "合成硕士学习记录"), entry("bachelors", 1, "知行理工大学", "合成本科学习记录")] }
+    ] } } };
+  const dom = new JSDOM(buildStaticHtml(JSON.parse(cleanConfig(config))), {
+    url: "file:///tmp/education-export.html#share=test-token", runScripts: "dangerously", pretendToBeVisual: true
+  });
+  try {
+    const document = dom.window.document;
+    const deadline = Date.now() + 2000;
+    while (!document.querySelector(".cyber-education-cover") && Date.now() < deadline) await delay(20);
+    const first = document.querySelector('[aria-label="查看学历档案：明川大学"]');
+    assert.equal(first?.getAttribute("aria-pressed"), "true");
+    assert.equal(dom.window.getComputedStyle(document.querySelector(".cyber-education-rail")).display, "flex");
+    const next = document.querySelector('[aria-label="下一条学历"]');
+    next.click();
+    await delay(30);
+    assert.equal(document.querySelector('[aria-label="查看学历档案：知行理工大学"]')?.getAttribute("aria-pressed"), "true");
+    assert.equal(document.querySelector('[aria-label="知行理工大学学习记录"]')?.getAttribute("aria-hidden"), "false");
+    assert.ok(document.querySelector('[aria-label="知行理工大学学习记录"]').textContent.includes("合成本科学习记录"));
+    assert.equal(dom.window.location.hash, "#share=test-token");
+  } finally { dom.window.close(); }
+});
