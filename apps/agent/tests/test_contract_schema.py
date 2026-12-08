@@ -256,3 +256,24 @@ def test_private_highlight_can_move_between_modules_while_unchecked():
     row['sourceBlockId'] = 'another_item'
     with pytest.raises(ValueError, match='Highlight evidence must belong to its item'):
         ResumeDraftV2.model_validate(raw)
+
+
+def test_pixel_traits_v4_clothing_schema_is_strict_and_keeps_v3_immutable():
+    import pytest
+    from pydantic import ValidationError
+    from buildurprofile_agent import contracts
+
+    assert hasattr(contracts, 'PixelAvatarTraitsV4'), 'clothing traits boundary is missing'
+    sample = {'subject': 'usable', 'hair_length': 'long', 'hair_tie': 'loose', 'hair_layers': 'face_framing',
+              'bangs': 'wispy', 'hair_color': 'blue', 'glasses': 'none', 'headwear': 'none',
+              'earwear': 'unknown', 'neckwear': 'none', 'clothing_color': 'blue'}
+    model = contracts.PixelAvatarTraitsV4
+    assert model.model_validate(sample).model_dump() == sample
+    for value in ('#123456', 'striped', None):
+        with pytest.raises(ValidationError):
+            model.model_validate(sample | {'clothing_color': value})
+    with pytest.raises(ValidationError):
+        model.model_validate({key: value for key, value in sample.items() if key != 'clothing_color'})
+    with pytest.raises(ValidationError):
+        contracts.PixelAvatarTraitsV3.model_validate(sample)
+    assert json.loads((ROOT / 'pixel-avatar-traits.v4.json').read_text()) == model.model_json_schema()

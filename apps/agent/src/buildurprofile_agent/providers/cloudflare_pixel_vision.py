@@ -13,7 +13,7 @@ from typing import TypeVar
 import httpx
 from PIL import Image, ImageOps
 
-from ..contracts import PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3
+from ..contracts import PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3, PixelAvatarTraitsV4
 from ..transport.node_api import Portrait
 from .base import ImageProviderError
 from .cloudflare_images import API_ROOT
@@ -218,7 +218,40 @@ QUESTIONS_V3 = {
     },
 }
 
-_Traits = TypeVar("_Traits", PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3)
+QUESTIONS_V4 = {
+    **QUESTIONS_V3,
+    "clothing_color": {
+        "type": "choice",
+        "instructions": (
+            "What is the dominant color of the primary person's visible outermost upper-body clothing, "
+            "across the shoulders and chest? For a jacket over a shirt use the jacket. For patterns or "
+            "multiple colors choose the color covering the largest garment area only if clearly dominant. "
+            "Ignore skin, hair, scarves, accessories, background and lighting casts. Do not infer clothing "
+            "below the crop. Choose unknown when shoulders/chest are cropped, obscured, too dark, or "
+            "no single garment color dominates."
+        ),
+        "criteria": {
+            "black": "Black or near-black upper-body garment.",
+            "gray": "Gray, charcoal or silver garment with no clear hue.",
+            "white": "White, ivory or near-white garment.",
+            "beige": "Beige, cream, tan or khaki garment, visibly warmer and darker than white.",
+            "brown": "Brown or chocolate garment.",
+            "red": "Red, burgundy or maroon garment.",
+            "orange": "Orange, terracotta or coral-orange garment.",
+            "yellow": "Yellow, gold or mustard garment.",
+            "green": "Green, olive, sage or forest-green garment.",
+            "teal": "Teal, turquoise or blue-green garment.",
+            "blue": "Blue, sky-blue or denim-blue garment, lighter than navy.",
+            "navy": "Dark navy or midnight-blue garment with a clear blue hue.",
+            "purple": "Purple, violet or lavender garment.",
+            "pink": "Pink, dusty rose or pastel-pink garment.",
+            "unknown": "Clothing is absent, cropped, hidden, unclear or has no clearly dominant color.",
+        },
+    },
+}
+
+
+_Traits = TypeVar("_Traits", PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3, PixelAvatarTraitsV4)
 _TRAIT_THRESHOLDS = {
     "subject": Decimal("0.80"),
     # This refinement only changes the silhouette of already recognized loose long hair.
@@ -306,7 +339,7 @@ def _read_traits(response: httpx.Response, questions: dict, traits_model: type[_
             field: _select_answer(field, answer, questions[field]["criteria"])
             for field, answer in answers.items()
         }
-        if traits_model is PixelAvatarTraitsV3:
+        if issubclass(traits_model, PixelAvatarTraitsV3):
             if traits.pop("below_shoulder_locks") == "visible":
                 traits["hair_length"] = "long"
             if traits.pop("wispy_fringe") == "visible" and traits["bangs"] in ("straight", "unknown"):
@@ -376,3 +409,8 @@ class CloudflarePixelVisionProviderV2(_CloudflarePixelVisionProvider):
 class CloudflarePixelVisionProviderV3(_CloudflarePixelVisionProvider):
     async def classify(self, portrait: Portrait) -> PixelAvatarTraitsV3:
         return await self._classify(portrait, QUESTIONS_V3, PixelAvatarTraitsV3)
+
+
+class CloudflarePixelVisionProviderV4(_CloudflarePixelVisionProvider):
+    async def classify(self, portrait: Portrait) -> PixelAvatarTraitsV4:
+        return await self._classify(portrait, QUESTIONS_V4, PixelAvatarTraitsV4)

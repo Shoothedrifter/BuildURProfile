@@ -8,10 +8,10 @@ from typing import Any, NotRequired, TypedDict
 import httpx
 from langgraph.graph import END, START, StateGraph
 
-from . import PIXEL_DETAILED_WORKFLOW, PIXEL_IMAGE_WORKFLOW, PIXEL_LAYERED_HAIR_WORKFLOW, PIXEL_LAYER_WORKFLOW
+from . import PIXEL_CLOTHING_WORKFLOW, PIXEL_DETAILED_WORKFLOW, PIXEL_IMAGE_WORKFLOW, PIXEL_LAYERED_HAIR_WORKFLOW, PIXEL_LAYER_WORKFLOW
 from .contracts import (
     clean_brief, clean_config, GenerationBriefV2, DesignConfigV2, GenerationBriefV3, DesignConfigV3,
-    GenerationBriefV4, DesignConfigV4, PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3,
+    GenerationBriefV4, DesignConfigV4, PixelAvatarTraits, PixelAvatarTraitsV2, PixelAvatarTraitsV3, PixelAvatarTraitsV4,
 )
 from .providers.base import GeneratedImage, ImageProviderError
 from .skills.registry import SkillRegistry
@@ -21,7 +21,7 @@ from .transport.node_api import AgentTask, NodeAgentClient, Portrait
 
 
 SUPPORTED_WORKFLOWS = ("python-agent-v2", "python-agent-v3", "python-agent-v4", "python-agent-v5", "python-agent-v6",
-                       PIXEL_IMAGE_WORKFLOW, PIXEL_LAYER_WORKFLOW, PIXEL_DETAILED_WORKFLOW, PIXEL_LAYERED_HAIR_WORKFLOW)
+                       PIXEL_IMAGE_WORKFLOW, PIXEL_LAYER_WORKFLOW, PIXEL_DETAILED_WORKFLOW, PIXEL_LAYERED_HAIR_WORKFLOW, PIXEL_CLOTHING_WORKFLOW)
 DESIGN_SKILLS = ("assessment.score.v1", "design.map.v1", "resume.compose.v2")
 AVATAR_SKILL = "avatar.wibi.v1"
 QA_SKILL = "artifact.qa.v1"
@@ -77,14 +77,24 @@ def render_layered_hair_pixel_layers(traits: PixelAvatarTraitsV3) -> GeneratedIm
     return image
 
 
+def render_clothed_pixel_layers(traits: PixelAvatarTraitsV4) -> GeneratedImage:
+    from .skills.pixel_avatar_clothing import render_clothed_pixel_avatar
+
+    image = render_clothed_pixel_avatar(traits)
+    if image is None:
+        raise ImageProviderError("PIXEL_NO_SUPPORTED_TRAITS")
+    return image
+
+
 def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: Any,
                            registry: SkillRegistry, *, checkpointer: Any = None, pixel_provider: Any = None,
                            pixel_vision: Any = None, pixel_detailed_vision: Any = None,
-                           pixel_layered_hair_vision: Any = None) -> Any:
+                           pixel_layered_hair_vision: Any = None, pixel_clothing_vision: Any = None) -> Any:
     layered_workflows = {
         PIXEL_LAYER_WORKFLOW: ("avatar.pixel.v2", pixel_vision, render_pixel_layers),
         PIXEL_DETAILED_WORKFLOW: ("avatar.pixel.v3", pixel_detailed_vision, render_detailed_pixel_layers),
         PIXEL_LAYERED_HAIR_WORKFLOW: ("avatar.pixel.v4", pixel_layered_hair_vision, render_layered_hair_pixel_layers),
+        PIXEL_CLOTHING_WORKFLOW: ("avatar.pixel.v5", pixel_clothing_vision, render_clothed_pixel_layers),
     }
     layered = layered_workflows.get(task.workflow_version)
     pixel = layered is not None or task.workflow_version == PIXEL_IMAGE_WORKFLOW

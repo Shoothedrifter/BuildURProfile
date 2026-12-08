@@ -44,6 +44,10 @@ class PixelAvatarTraitsV3(PixelAvatarTraitsV2):
     hair_layers: Literal["face_framing", "none", "unknown"]
 
 
+class PixelAvatarTraitsV4(PixelAvatarTraitsV3):
+    clothing_color: Literal["black", "gray", "white", "beige", "brown", "red", "orange", "yellow", "green", "teal", "blue", "navy", "purple", "pink", "unknown"]
+
+
 class Profile(StrictModel):
     name: str = Field(min_length=1, max_length=12000)
     role: str = Field(max_length=12000)

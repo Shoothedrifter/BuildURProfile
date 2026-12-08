@@ -44,7 +44,7 @@ test("concurrent checkout reuses one pending order and a server price snapshot",
   assert.equal((await db.prepare("SELECT amount_fen FROM orders").get()).amount_fen, 199);
 });
 
-test("an owned v10 pixel IP can be exported while project persistence and hosted sharing stay default", async t => {
+test("an owned v11 pixel IP can be exported while project persistence and hosted sharing stay default", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-delivery-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
   const base = pixelConfig();
@@ -53,8 +53,8 @@ test("an owned v10 pixel IP can be exported while project persistence and hosted
   const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
   const photo = await generation.savePortrait("owner", `data:image/png;base64,${image}`);
   const task = await generation.enqueue("owner", { config: base, portraitAssetId: photo.id, idempotencyKey: "delivery-preview" });
-  const lease = await generation.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true });
-  assert.equal(lease?.workflow_version, "python-agent-v10");
+  const lease = await generation.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
+  assert.equal(lease?.workflow_version, "python-agent-v11");
   const assetId = await generation.storeOutput(task.id, { bytes: Buffer.from(image, "base64"), mime: "image/png" }, lease.lease_token);
   assert.equal(await generation.complete(task.id, { config: base, leaseToken: lease.lease_token }), true);
   const { heroArtwork, config: unchanged } = await generation.getTask("owner", task.id);
@@ -81,6 +81,9 @@ test("an owned v10 pixel IP can be exported while project persistence and hosted
   const personalized = await exporter.issueDownload("owner", id, options);
   const exported = (await exporter.getDownload("owner", personalized.token, options)).config;
   assert.equal(exported.heroArtwork?.assetUrl, `data:image/png;base64,${image}`);
+  await db.prepare("UPDATE generations SET workflow_version='python-agent-v10' WHERE id=?").run(task.id);
+  assert.equal((await exporter.getDownload("owner", personalized.token, options)).config.heroArtwork.assetUrl, exported.heroArtwork.assetUrl);
+  await db.prepare("UPDATE generations SET workflow_version='python-agent-v11' WHERE id=?").run(task.id);
   const personalHtml = buildStaticHtml(exported, "", "");
   assert.ok(personalHtml.includes(`data:image/png;base64,${image}`));
   assert.ok(!personalHtml.includes(`data:image/svg+xml;base64,${art}`));
@@ -90,7 +93,7 @@ test("an owned v10 pixel IP can be exported while project persistence and hosted
   await assert.rejects(() => exporter.issueDownload("other", otherProject.id, options), { status: 400 });
   await assert.rejects(() => exporter.getDownload("other", personalized.token, options), { status: 404 });
   await assert.rejects(() => exporter.issueDownload("owner", id, {pixelAvatarAssetId:"invalid"}), { status: 400 });
-  for (const [field, value, restore] of [["workflow_version", "python-agent-v9", "python-agent-v10"],
+  for (const [field, value, restore] of [["workflow_version", "python-agent-v9", "python-agent-v11"],
     ["style_id", "wibi-v1", "pixel-halfbody-v1"], ["status", "FAILED", "SUCCEEDED"]]) {
     await db.prepare(`UPDATE generations SET ${field}=? WHERE id=?`).run(value, task.id);
     await assert.rejects(() => exporter.issueDownload("owner", id, options), { status: 400 });
@@ -138,7 +141,7 @@ test("personal pixel HTML routes preserve the avatar selection and enforce CSRF 
   const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
   const photo = await generation.savePortrait(owner, `data:image/png;base64,${image}`);
   const task = await generation.enqueue(owner, {config: base, portraitAssetId: photo.id, idempotencyKey: "http-personal"});
-  const lease = await generation.leaseNext({supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true});
+  const lease = await generation.leaseNext({supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true});
   const assetId = await generation.storeOutput(task.id, {bytes: Buffer.from(image, "base64"), mime:"image/png"}, lease.lease_token);
   await generation.complete(task.id, {config:base, leaseToken:lease.lease_token});
   const path = `/api/projects/${project.id}/export?pixelAvatarAssetId=${assetId}`;

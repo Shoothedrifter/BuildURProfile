@@ -36,7 +36,7 @@ def failure_code(error: Exception) -> tuple[str, bool]:
 async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
                        registry: SkillRegistry, checkpointer: Any, worker_id: str = "agent_test",
                        *, pixel_provider: Any = None, pixel_vision: Any = None,
-                       pixel_detailed_vision: Any = None, pixel_layered_hair_vision: Any = None) -> None:
+                       pixel_detailed_vision: Any = None, pixel_layered_hair_vision: Any = None, pixel_clothing_vision: Any = None) -> None:
     processing: asyncio.Task | None = None
     reason: list[Exception] = []
 
@@ -65,7 +65,8 @@ async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
         graph = build_generation_graph(task, client, provider, registry, checkpointer=checkpointer,
                                        pixel_provider=pixel_provider, pixel_vision=pixel_vision,
                                        pixel_detailed_vision=pixel_detailed_vision,
-                                       pixel_layered_hair_vision=pixel_layered_hair_vision)
+                                       pixel_layered_hair_vision=pixel_layered_hair_vision,
+                                       pixel_clothing_vision=pixel_clothing_vision)
         processing = asyncio.create_task(graph.ainvoke(task_input(task), config={"configurable": {
             "thread_id": f"{task.id}:{task.lease_token}"}}))
         heart = asyncio.create_task(renew())
@@ -205,7 +206,7 @@ async def worker_loop(client: NodeAgentClient, provider: Any, checkpointer: Any,
                       *, registry: SkillRegistry | None = None,
                       worker_id: str | None = None, poll_seconds: float = 2.0, wait_ms: int = 20_000, pixel_provider: Any = None,
                       pixel_vision: Any = None, pixel_detailed_vision: Any = None,
-                      pixel_layered_hair_vision: Any = None) -> None:
+                      pixel_layered_hair_vision: Any = None, pixel_clothing_vision: Any = None) -> None:
     registry = registry or default_registry()
     worker_id = worker_id or f"agent_{socket.gethostname().split('.')[0]}_{uuid.uuid4().hex[:8]}"
     if len(worker_id) > 100 or not all(c.isalnum() or c in "_-" for c in worker_id):
@@ -214,13 +215,15 @@ async def worker_loop(client: NodeAgentClient, provider: Any, checkpointer: Any,
         return await client.lease(worker_id, wait_ms=wait_ms,
             supports_pixel_layer_avatar=pixel_vision is not None,
             supports_pixel_detailed_avatar=pixel_detailed_vision is not None,
-            supports_pixel_layered_hair_avatar=pixel_layered_hair_vision is not None)
+            supports_pixel_layered_hair_avatar=pixel_layered_hair_vision is not None,
+            supports_pixel_clothing_avatar=pixel_clothing_vision is not None)
 
     async def process(task):
         await process_task(task, client, provider, registry, checkpointer, worker_id,
                            pixel_provider=pixel_provider, pixel_vision=pixel_vision,
                            pixel_detailed_vision=pixel_detailed_vision,
-                           pixel_layered_hair_vision=pixel_layered_hair_vision)
+                           pixel_layered_hair_vision=pixel_layered_hair_vision,
+                           pixel_clothing_vision=pixel_clothing_vision)
 
     await consume_tasks(client, worker_id, lease, process, poll_seconds)
 

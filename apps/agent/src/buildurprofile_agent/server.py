@@ -17,7 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from .providers import create_image_provider
 from .providers.cloudflare_pixel_vision import (
-    CloudflarePixelVisionProvider, CloudflarePixelVisionProviderV2, CloudflarePixelVisionProviderV3,
+    CloudflarePixelVisionProvider, CloudflarePixelVisionProviderV2, CloudflarePixelVisionProviderV3, CloudflarePixelVisionProviderV4,
 )
 from .transport.node_api import NodeAgentClient
 from .worker import worker_loop, resume_worker_loop
@@ -66,6 +66,7 @@ async def lifespan(app: FastAPI):
             pixel_provider=pixel_provider, pixel_vision=CloudflarePixelVisionProvider(),
             pixel_detailed_vision=CloudflarePixelVisionProviderV2(),
             pixel_layered_hair_vision=CloudflarePixelVisionProviderV3(),
+            pixel_clothing_vision=CloudflarePixelVisionProviderV4(),
             worker_id=os.getenv("AGENT_WORKER_ID") or None))
         resume_worker = asyncio.create_task(resume_worker_loop(client, saver, wait_ms=wait_ms,
             worker_id=os.getenv("AGENT_RESUME_WORKER_ID") or None))
