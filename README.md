@@ -1,12 +1,12 @@
 # BuildURProfile
 
-将文本型 PDF 简历转成可编辑的交互式作品集网页（Showcase）。浏览器本地负责解析与确认简历内容，Python LangGraph 通过版本化 Skills 生成展示配置，Next.js 全栈应用统一承载前端界面、会话权限、任务队列、支付宝支付与作品集交付。
+将 PDF 简历转成可编辑的交互式作品集网页（Showcase）。上传原件后由服务端 Agent 解析，用户核对草稿并选择固定模板；Python LangGraph 通过版本化 Skills 生成展示配置，Next.js 全栈应用统一承载前端界面、会话权限、任务队列、支付宝支付与作品集交付。
 
 ## 目录
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/web` | Next.js（App Router）全栈应用：浏览器 PDF 解析、编辑展示、API Route Handlers 与服务端业务 |
+| `apps/web` | Next.js（App Router）全栈应用：PDF 上传、草稿核对、编辑展示、API Route Handlers 与服务端业务 |
 | `apps/launcher` | 启动编排、服务端契约测试（支付/生成/内部桥接）与 Docker 部署入口 |
 | `apps/agent` | Python LangGraph、Skills 和图像服务适配器 |
 | `packages` | 共享合同、TS Skills、资源校验与 PostgreSQL 持久化 |

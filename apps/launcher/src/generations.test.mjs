@@ -187,7 +187,7 @@ test("production policy requires confirmed brief and denies portrait generation 
     await assert.rejects(async () => await service.enqueue("owner", { brief, portraitAssetId: "avatar", styleId: "lofi-print-anime",
       idempotencyKey: "portrait" }), /暂不支持照片/);
     await assert.rejects(async () => await service.enqueueResume("owner", { resumeId: "missing", revision: 1,
-      role: brief.role, templateId: "cyber-creator-v1", portraitAssetId: uploaded.id, idempotencyKey: "vendor-photo" }), /不存在/);
+      role: brief.role, templateId: "cyber-creator-v1", portraitAssetId: uploaded.id, idempotencyKey: "vendor-photo" }), { status: 400 });
     assert.equal((await service.enqueue("owner", { brief, idempotencyKey: "text" })).status, "QUEUED");
   } finally { await db.close(); rmSync(root, { recursive: true, force: true }); }
 });
@@ -535,7 +535,7 @@ test("warm macaron delivers the uploaded photo directly without a vendor portrai
   await assert.rejects(async () => await service.enqueueResume("owner", { resumeId: draft.resumeId, revision: 1, role: brief.role,
     templateId: "warm-v1", photoAssetId: photo.id, idempotencyKey: "warm-direct" }), { status: 400 });
   await assert.rejects(async () => await service.enqueueResume("owner", { resumeId: draft.resumeId, revision: 1, role: brief.role,
-    answers: {}, photoAssetId: photo.id, idempotencyKey: "legacy-direct" }), { status: 400 });
+    answers: {}, photoAssetId: photo.id, idempotencyKey: "legacy-direct" }), { status: 410 });
   await assert.rejects(async () => await service.enqueueResume("owner", { ...input, photoAssetId: "0b7fe4b9-0000-4000-8000-000000000000",
     idempotencyKey: "macaron-missing" }), { status: 404 });
   const foreign = await service.savePortrait("other", png);

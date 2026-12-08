@@ -15,7 +15,6 @@ type LaunchPageProps = {
   onProjects: () => void;
   // 带上对比场景当前选中的模板：完整样例按同一模板打开
   onSample: (templateId: TemplateId) => void;
-  onLegacyParse: () => void;
 };
 
 const navigation = [
@@ -310,7 +309,7 @@ function Tips({ offer }: { offer?: Offer | null }) {
   </section>;
 }
 
-export function LaunchPage({ projectCount, offer, onProjects, onSample, onLegacyParse }: LaunchPageProps) {
+export function LaunchPage({ projectCount, offer, onProjects, onSample }: LaunchPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const { active, navigate } = useJourneyNavigation(root);
 
@@ -342,7 +341,6 @@ export function LaunchPage({ projectCount, offer, onProjects, onSample, onLegacy
 
     <footer className="journey-footer">
       <a href="#intro">BuildURProfile</a>
-      <button type="button" className="journey-footer-legacy" onClick={onLegacyParse}>使用浏览器解析（兼容）</button>
     </footer>
   </div>;
 }

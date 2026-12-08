@@ -1,4 +1,5 @@
 import { ServiceError } from "../service.mjs";
+import { validateResumeGenerationRequest } from "../../../../../packages/contracts/src/generation-request.ts";
 
 /** Session and CSRF checks are completed by the HTTP shell before this router runs. */
 export async function handleGenerationRoutes({ req, res, url, parts, sessionId, service,
@@ -18,13 +19,20 @@ export async function handleGenerationRoutes({ req, res, url, parts, sessionId, 
   }
   if (req.method === "POST" && url.pathname === "/api/generations") {
     // Legacy portrait regeneration may contain already embedded editor images.
-    // New briefs are independently capped at 256 KiB by cleanGenerationBrief.
+    // Stored drafts are independently projected and capped by cleanGenerationBrief.
     const input = await bodyJson(req, 9 * 1024 * 1024);
-    if (!input?.resumeId && !input?.brief && !(input?.portraitAssetId && input?.config)) {
-      throw new ServiceError(400, "请先确认简历内容并完成测评。未上传照片时不能提交旧版配置。");
+    // Existing config avatar jobs remain supported. Retired briefs must never be
+    // smuggled into that branch, even when they include a config and portrait.
+    if (input && (Object.hasOwn(input, 'resumeId') || Object.hasOwn(input, 'brief') || Object.hasOwn(input, 'answers'))) {
+      const request = validateResumeGenerationRequest(input);
+      sendJson(res, 201, await service.enqueueResume(sessionId, request)); return true;
     }
-    if (!input.resumeId && ["resume-v2","resume-v3"].includes(input.brief?.content?.resume?.version)) throw new ServiceError(400,"请使用已保存草稿生成作品。");
-    sendJson(res, 201, input.resumeId ? await service.enqueueResume(sessionId, input) : await service.enqueue(sessionId, input)); return true;
+    if (!(input?.portraitAssetId && input?.config)) {
+      throw new ServiceError(400, "请先上传并确认简历，再选择模板生成作品。");
+    }
+    const avatarKeys = ['portraitAssetId', 'styleId', 'idempotencyKey', 'config'];
+    if (Object.keys(input).some(key => !avatarKeys.includes(key))) throw new ServiceError(400, '头像生成请求无效。');
+    sendJson(res, 201, await service.enqueue(sessionId, input)); return true;
   }
   if (req.method === "GET" && parts[1] === "generations" && parts.length === 3) {
     sendJson(res, 200, await service.getTask(sessionId, parts[2])); return true;

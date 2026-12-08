@@ -5,7 +5,7 @@ import { LaunchPage } from "./LaunchPage";
 vi.mock("./HomeEngagement", () => ({ HomeEngagement: () => <span aria-label="首页统计" /> }));
 
 function renderLaunchPage() {
-  const actions = { onProjects: vi.fn(), onSample: vi.fn(), onLegacyParse: vi.fn() };
+  const actions = { onProjects: vi.fn(), onSample: vi.fn() };
   return { ...render(<LaunchPage projectCount={2} {...actions} />), actions };
 }
 
@@ -50,9 +50,8 @@ describe("LaunchPage", () => {
     expect(actions.onSample).toHaveBeenLastCalledWith("pixel-world-v1");
     fireEvent.click(screen.getByRole("button", { name: "我的项目，共 2 个" }));
     expect(actions.onProjects).toHaveBeenCalledOnce();
-    // 兼容入口保留在页脚
-    fireEvent.click(screen.getByRole("button", { name: "使用浏览器解析（兼容）" }));
-    expect(actions.onLegacyParse).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: /浏览器解析/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("选择 PDF 简历")).not.toBeInTheDocument();
   });
 
   it("presents the four product features in order", () => {
@@ -238,7 +237,7 @@ it("reveals a next-screen link only after the scrollable screen content reaches 
 });
 
 it("uses the confirmed production offer and avoids displaying a sandbox price as the public price", () => {
-  const actions = { onProjects: vi.fn(), onSample: vi.fn(), onLegacyParse: vi.fn() };
+  const actions = { onProjects: vi.fn(), onSample: vi.fn() };
   const offer = { configured: true, mode: "production" as const, priceFen: 299, priceYuan: "2.99", service: "", shareDays: 7 };
   const { rerender } = render(<LaunchPage projectCount={0} {...actions} offer={offer} />);
   expect(screen.getByText(/每个项目 ¥2.99/)).toBeInTheDocument();

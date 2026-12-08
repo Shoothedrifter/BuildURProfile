@@ -6,6 +6,7 @@ import { activeResumeProject } from "./project-matching.mjs";
 import { createAssetStore } from "./generation/assets.mjs";
 import { createGenerationQueue } from "./generation/queue.mjs";
 import { CYBER_AVATAR_STYLE_ID, listAvatarStyles, PIXEL_AVATAR_STYLE_ID } from "../../skills/src/avatar-catalog.ts";
+import { validateResumeGenerationRequest } from '../../contracts/src/generation-request.ts';
 
 export { cleanGenerationBrief } from "./generation/brief.mjs";
 
@@ -29,19 +30,14 @@ export function createGenerationService({ db, assetRoot = "data/avatar-assets", 
     readShowcaseMedia: media.read,
     cleanupResumeMedia: media.cleanup,
     async enqueueResume(owner, input) {
-      const allowed=['resumeId','revision','role','answers','templateId','idempotencyKey','portraitAssetId','styleId','photoAssetId'];
-      if (!input || Object.keys(input).some(k=>!allowed.includes(k)) || typeof input.resumeId!=='string' || !Number.isInteger(input.revision) || typeof input.idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(input.idempotencyKey)) throw new ServiceError(400,'简历生成请求无效。');
-      if (input.templateId !== undefined && input.answers !== undefined) throw new ServiceError(400,'模板生成不需要测评答案。');
-      if (input.templateId === 'pixel-world-v1' && (input.portraitAssetId || input.styleId)) {
-        throw new ServiceError(400,'请先生成基础作品，再添加个人像素头像。');
-      }
+      input = validateResumeGenerationRequest(input);
       const photoAssetId = input.photoAssetId ?? null;
       // 照片直出仅暖调马卡龙：不产生肖像生成任务，也不与供应商肖像参数混用。
       if (photoAssetId !== null && (typeof photoAssetId !== 'string' || input.templateId !== 'warm-macaron-v1' || input.portraitAssetId || input.styleId)) {
         throw new ServiceError(400,'个人照片直出仅支持暖调马卡龙模板，且不能与肖像生成参数混用。');
       }
       const request=JSON.stringify({resumeId:input.resumeId,revision:input.revision,role:input.role,
-        ...(input.templateId === undefined ? {answers:input.answers && Object.fromEntries(Object.entries(input.answers).sort(([a],[b])=>a.localeCompare(b)))} : {templateId:input.templateId}),
+        templateId:input.templateId,
         portraitAssetId:input.portraitAssetId ?? null,styleId:input.styleId ?? null,...(photoAssetId ? {photoAssetId} : {})});
       return await transaction(db,async ()=>{
         await db.prepare('SELECT id FROM sessions WHERE id=? FOR NO KEY UPDATE').get(owner);
@@ -56,7 +52,7 @@ export function createGenerationService({ db, assetRoot = "data/avatar-assets", 
         }
         let content; try {content=projectConfirmedResumeV3(normalizeResumeDraft(JSON.parse(row.draft_json)));} catch(error){throw new ServiceError(400,error.message);}
         const task=await queue.enqueue(owner,{idempotencyKey:input.idempotencyKey,portraitAssetId:input.portraitAssetId,styleId:input.styleId,
-          brief:{role:input.role,...(input.templateId === undefined ? {answers:input.answers} : {templateId:input.templateId}),content}});
+          brief:{role:input.role,templateId:input.templateId,content}});
         await media.materialize(owner,row.id,task.id,{content});
         const project = await activeResumeProject(db, owner, row.id);
         await db.prepare('UPDATE generations SET resume_request_json=?,base_project_id=?,base_project_revision=? WHERE id=?')

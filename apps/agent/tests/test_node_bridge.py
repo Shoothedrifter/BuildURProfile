@@ -1,6 +1,7 @@
 """Actual Node HTTP lease → Python LangGraph → Node completion contract."""
 
 import asyncio
+import base64
 import io
 import json
 import os
@@ -24,6 +25,70 @@ from buildurprofile_agent.worker import process_task, process_resume_task
 
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("template_id,photo", [
+    ("cyber-creator-v1", False), ("pixel-world-v1", False),
+    ("warm-macaron-v1", False), ("warm-macaron-v1", True),
+])
+async def test_current_http_creation_runs_graph_and_keeps_selected_template(template_id, photo):
+    import httpx
+
+    token = "d" * 64
+    proc = subprocess.Popen(["node", "apps/agent/tests/fixtures/current-generation-bridge.mjs"], cwd=ROOT,
+                            env={**os.environ, "AGENT_SERVICE_TOKEN": token},
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        endpoint = json.loads(await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), timeout=15))
+        async with httpx.AsyncClient(base_url=endpoint["baseUrl"], trust_env=False,
+                                     headers={"cookie": endpoint["cookie"], "x-csrf-token": endpoint["csrfToken"]}) as http:
+            retired = await http.post("/api/generations", json={"brief": {}, "idempotencyKey": "retired"})
+            assert retired.status_code == 410
+            assert retired.json()["errorCode"] == "LEGACY_GENERATION_RETIRED"
+            request = dict(resumeId=endpoint["resumeId"], revision=1, role="frontend-creative-developer",
+                           templateId=template_id, idempotencyKey="current-graph")
+            if photo:
+                photo_bytes = io.BytesIO()
+                Image.new("RGB", (256, 256), (240, 210, 190)).save(photo_bytes, format="PNG")
+                uploaded = await http.post("/api/portraits", json={"dataUrl": "data:image/png;base64," +
+                    base64.b64encode(photo_bytes.getvalue()).decode()})
+                assert uploaded.status_code == 201
+                request["photoAssetId"] = uploaded.json()["id"]
+            queued = await http.post("/api/generations", json=request)
+            assert queued.status_code == 201
+            task_id = queued.json()["id"]
+            client = NodeAgentClient(endpoint["baseUrl"], token)
+            try:
+                task = await client.lease("current_template_worker")
+                assert task and task.id == task_id
+                assert task.workflow_version == ("python-agent-v7" if template_id == "pixel-world-v1" else "python-agent-v6")
+                assert task.brief["templateId"] == template_id
+                assert "answers" not in task.brief
+                # No provider is available: the no-photo graph and direct macaron
+                # photo must never make an image-provider request.
+                await process_task(task, client, object(), default_registry(), MemorySaver(), "current_template_worker")
+            finally:
+                await client.close()
+            result = (await http.get("/api/generations/" + task_id)).json()
+            assert result["status"] == "SUCCEEDED"
+            assert result["config"]["templateId"] == template_id
+            assert result["config"]["content"]["resume"]["version"] == "resume-v3"
+            assert result["config"]["content"]["profile"]["name"] == "合成用户"
+            assert "秘密电话" not in json.dumps(result["config"], ensure_ascii=False)
+            assert "sourceRefs" not in result["config"]["content"]
+            project = (await http.get("/api/projects/" + result["projectId"])).json()
+            assert project["id"] == result["projectId"]
+            assert project["config"]["templateId"] == template_id
+            if photo:
+                assert project["config"]["heroPhoto"]["assetUrl"].startswith("data:image/png;base64,")
+    finally:
+        proc.terminate()
+        try:
+            await asyncio.wait_for(asyncio.to_thread(proc.wait), timeout=10)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await asyncio.to_thread(proc.wait)
 
 
 @asynccontextmanager

@@ -1,46 +1,23 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesignConfig, TemplateId } from "../../../../packages/contracts/src/config";
-import type { ResumeDraft } from "../lib/resume";
+import type { DesignConfig } from "../../../../packages/contracts/src/config";
+import type { CurrentTemplateId } from "../../../../packages/contracts/src/generation-request";
+import { normalizeResumeDraft } from "../../../../packages/contracts/src/resume-draft";
+import resumeDraftFixture from "../../../../packages/contracts/fixtures/resume-draft.v1.json";
 import type { OwnedProject } from "../lib/paymentApi";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
 import { RESULT_INSPECTOR_WIDTH_KEY, SOURCE_PANEL_WIDTH_KEY } from "./SourceColumnResizer";
 import { BuilderExperience } from "./BuilderExperience";
 
-const emptyField = (value = "") => ({ value, source: value, page: 1, included: true });
-/** 浏览器解析草稿的最小形态：仅触发 quiz 渲染与预设答案应用路径。 */
-const browserDraft = {
-  version: "resume-candidate-v2",
-  name: emptyField("林予安"),
-  email: emptyField("lin@example.test"),
-  basicInfo: [], jobIntent: [], selfEvaluation: [], education: [], workExperience: [],
-  campusExperience: [], projects: [], awards: [], skills: [], other: []
-} as ResumeDraft;
-
-const macaronAnswers = {
-  "e-presence": 3,
-  "e-type": 2,
-  "k-pace": 2,
-  "k-cards": 2,
-  "p-tone": 2,
-  "p-strength": 2,
-  "s-browse": 2,
-  "s-control": 2
-};
-
 function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>[0]> = {}) {
   const props = {
     phase: "quiz" as const,
-    fileName: "",
-    selectedFile: null,
     progress: "",
     error: "",
-    draft: null,
-    hasConfirmedResume: true,
-    confirmedContent: null,
+    confirmedContent: createDemoShowcaseConfig("warm-macaron-v1").content,
     styleResumeId: "resume_synthetic",
     resultResumeId: null,
-    selectedTemplate: null as TemplateId | null,
+    selectedTemplate: "warm-macaron-v1" as CurrentTemplateId,
     generated: null,
     projectId: null,
     projectPaid: false,
@@ -61,15 +38,8 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     generatingAvatar: false,
     pixelAvatarAvailability: "disabled" as const,
     onPhaseChange: vi.fn(),
-    onSelectFile: vi.fn(),
-    onParseFile: vi.fn(),
     onPhoto: vi.fn(),
     onClearPhoto: vi.fn(),
-    onUpdateSingle: vi.fn(),
-    onUpdateGroup: vi.fn(),
-    onReclassify: vi.fn(),
-    onConfirm: vi.fn(),
-    onApplyAnswers: vi.fn(),
     onSelectTemplate: vi.fn(),
     onGenerate: vi.fn(),
     onEditResultDraft: vi.fn(),
@@ -228,11 +198,10 @@ describe("BuilderExperience photo gating", () => {
     expect(screen.getByLabelText("选择个人肖像照片")).toBeInTheDocument();
   });
 
-  it("still blocks vendor photo generation for non-macaron templates", () => {
-    const { generate } = renderStyleStep({ selectedTemplate: "warm-v1", pixelAvatarAvailability: "enabled",
+  it("requires removing the selected photo when pixel generation is disabled", () => {
+    const { generate } = renderStyleStep({ selectedTemplate: "pixel-world-v1", pixelAvatarAvailability: "disabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
-    expect(screen.queryByLabelText("选择个人肖像照片")).not.toBeInTheDocument();
-    expect(screen.getByText(/当前模板暂不支持照片生成/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "移除照片" })).toBeVisible();
     expect(generate()).toBeDisabled();
   });
 
@@ -259,24 +228,23 @@ describe("BuilderExperience preset handover", () => {
     expect(screen.queryByRole("button", { name: /大胆实验/ })).not.toBeInTheDocument();
   });
 
-  it("selects the macaron template and applies the warm answer combination", () => {
-    const { props } = renderStyleStep({ hasConfirmedResume: false, draft: browserDraft });
-    fireEvent.click(screen.getByRole("button", { name: /暖调马卡龙/ }));
+  it("changes the selected template when its card is pressed", () => {
+    const { props } = renderStyleStep({ selectedTemplate: "cyber-creator-v1" });
+    fireEvent.click(screen.getByRole("button", { name: "暖调马卡龙" }));
     expect(props.onSelectTemplate).toHaveBeenCalledWith("warm-macaron-v1");
-    expect(props.onApplyAnswers).toHaveBeenCalledWith(macaronAnswers);
   });
 
   it("renders the real macaron hero preview with the default portrait", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1" });
     expect(document.querySelector(".macaron-template-preview")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "你的名字的默认形象" }))
+    expect(screen.getByRole("img", { name: "林予安的默认形象" }))
       .toHaveAttribute("src", "/warm-macaron-default.svg");
     expect(screen.getByText(/马卡龙样张展示真实模板首屏/)).toBeInTheDocument();
   });
 
   it("shows the uploaded photo directly in the macaron hero preview", () => {
     renderStyleStep({ selectedTemplate: "warm-macaron-v1", photoDataUrl: "data:image/png;base64,aGVsbG8=" });
-    expect(screen.getByRole("img", { name: "你的名字的个人照片" }))
+    expect(screen.getByRole("img", { name: "林予安的个人照片" }))
       .toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
   });
 
@@ -375,7 +343,8 @@ describe("BuilderExperience preset handover", () => {
 describe("BuilderExperience result actions", () => {
   it("places preview and editing actions around the two panels", () => {
     const generated = createDemoShowcaseConfig("warm-macaron-v1");
-    const { props } = renderStyleStep({ phase: "result", generated, resultResumeId: "resume_synthetic" });
+    const { props } = renderStyleStep({ phase: "result", generated, resultResumeId: "resume_synthetic",
+      sharedDraft: normalizeResumeDraft(resumeDraftFixture) });
     const zoom = screen.getByRole("group", { name: "预览缩放" });
     expect(zoom.nextElementSibling).toBe(screen.getByRole("button", { name: "在新标签页中预览" }));
     expect(screen.getByRole("button", { name: "保存草稿" }).parentElement).toHaveTextContent("调整你的网站");

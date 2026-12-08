@@ -12,7 +12,6 @@ import {createProjectRecovery} from '../../web/src/server/project-recovery.mjs';
 const fixture=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/resume-draft.v1.json',import.meta.url)));
 const source=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/resume-source.v1.json',import.meta.url)));
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=','base64');
-const answers={'e-presence':2,'e-type':2,'k-pace':2,'k-cards':2,'p-tone':1,'p-strength':2,'s-browse':2,'s-control':2};
 async function setup(t){
  const db=await openDatabase(),root=mkdtempSync(join(tmpdir(),'enrichment-'));let time=Date.parse(source.uploadedAt);
  t.after(async ()=>{await db.close();rmSync(root,{recursive:true,force:true});});
@@ -23,7 +22,7 @@ async function setup(t){
  for(const b of source.blocks)await db.prepare('INSERT INTO resume_blocks VALUES(?,?,?)').run(draft.resumeId,b.blockId,JSON.stringify(b));
  const queue=createResumeParseQueue({db,repository:{},now:()=>time});
  const service=createGenerationService({db,assetRoot:root,now:()=>time});
- const input={resumeId:draft.resumeId,revision:1,role:'frontend-creative-developer',answers,idempotencyKey:'request1'};
+ const input={resumeId:draft.resumeId,revision:1,role:'frontend-creative-developer',templateId:'cyber-creator-v1',idempotencyKey:'request1'};
  return {db,queue,service,draft,input,advance:()=>{time+=31*86400000;}};
 }
 function addSyntheticProject(draft){
@@ -33,7 +32,7 @@ function addSyntheticProject(draft){
  draft.sections.find(section=>section.kind==='projects').items=[item];
  return item;
 }
-test('new confirmed generation carries user module order in v4 brief',async (t)=>{
+test('new confirmed generation carries user module order in template brief',async (t)=>{
  const s=await setup(t),draft=normalizeResumeDraft(s.draft);
  const projects=draft.sections.find(section=>section.kind==='projects');
  projects.visible=true;
@@ -42,7 +41,7 @@ test('new confirmed generation carries user module order in v4 brief',async (t)=
  await s.db.prepare('UPDATE resumes SET draft_json=? WHERE id=?').run(JSON.stringify(draft),draft.resumeId);
  const task=await s.service.enqueueResume('owner',s.input);
  const row=await s.db.prepare('SELECT brief_json,workflow_version FROM generations WHERE id=?').get(task.id);
- assert.equal(row.workflow_version,'python-agent-v4');
+ assert.equal(row.workflow_version,'python-agent-v6');
  const resume=JSON.parse(row.brief_json).content.resume;
  assert.equal(resume.version,'resume-v3');
  assert.deepEqual(resume.sections.slice(0,2).map(section=>section.kind),['projects','basicInfo']);
@@ -57,7 +56,7 @@ test('template generation binds the selected template without hidden assessment 
  const brief=JSON.parse(row.brief_json);
  assert.equal(brief.templateId,'cyber-creator-v1');
  assert.equal(brief.answers,undefined);
- await assert.rejects(async ()=>await s.service.enqueueResume('owner',{...input,templateId:'warm-v1'}),e=>e.status===409);
+ await assert.rejects(async ()=>await s.service.enqueueResume('owner',{...input,templateId:'warm-macaron-v1'}),e=>e.status===409);
  await assert.rejects(async ()=>await s.service.enqueueResume('owner',{...input,revision:2}),e=>e.status===409);
  await assert.rejects(async ()=>await s.service.enqueueResume('other',{...input,idempotencyKey:'other'}));
 });
@@ -70,7 +69,7 @@ test('Pixel World queues a confirmed revision exactly once', async (t) => {
  const task = await s.service.enqueueResume('owner', input);
  assert.equal((await s.service.enqueueResume('owner', input)).id, task.id);
  await assert.rejects(async () => await s.service.enqueueResume('owner', {...input, revision:revision + 1}), {status:409});
- await assert.rejects(async () => await s.service.enqueueResume('owner', {...input, templateId:'warm-v1'}), {status:409});
+ await assert.rejects(async () => await s.service.enqueueResume('owner', {...input, templateId:'warm-macaron-v1'}), {status:409});
  await assert.rejects(async () => await s.service.enqueueResume('other', input), {status:404});
  const lease = await s.service.leaseNext({ supportsPixelWorld:true });
  assert.equal(lease.workflow_version, 'python-agent-v7');
@@ -96,7 +95,7 @@ test('server projects exact revision, materializes only selected media atomicall
  await assert.rejects(async ()=>await s.service.enqueueResume('owner',{...s.input,revision:1}));
  const task=await s.service.enqueueResume('owner',s.input);assert.equal((await s.service.enqueueResume('owner',s.input)).id,task.id);
  const row=await s.db.prepare('SELECT * FROM generations WHERE id=?').get(task.id);
- assert.equal(row.workflow_version,'python-agent-v4');assert.doesNotMatch(row.brief_json,/sourceBlockIds|confidence|秘密电话/);
+ assert.equal(row.workflow_version,'python-agent-v6');assert.doesNotMatch(row.brief_json,/sourceBlockIds|confidence|秘密电话/);
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,1);
  assert.deepEqual((await s.service.readShowcaseMedia('owner',id)).bytes,png);
  await assert.rejects(async ()=>await s.service.readShowcaseMedia('other',id));
@@ -124,13 +123,13 @@ test('items flagged for review are enqueued like any other item',async t=>{
  assert.equal((await s.db.prepare('SELECT count(*) n FROM generations WHERE id=?').get(task.id)).n,1);
 });
 
-test('successful v3 task creates exactly one unpaid project and retains media beyond PDF expiry',async t=>{
+test('successful template task creates exactly one unpaid project and retains media beyond PDF expiry',async t=>{
  const s=await setup(t),item=addSyntheticProject(s.draft),id=(await s.queue.saveImage('owner',s.draft.resumeId,'image/png',png,item.itemId)).imageId;
  item.supplements={text:'正文补充',links:[{label:'主页',url:'https://example.test'}],images:[{imageId:id,caption:'图片说明'}]};
  s.input.revision=(await s.queue.patch('owner',s.draft.resumeId,{revision:1,draft:s.draft})).revision;
  const task=await s.service.enqueueResume('owner',s.input), leased=await s.service.leaseNext();
  const base=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/agent-golden.v1.json',import.meta.url))).expected.config;
- const config={...base,content:JSON.parse(leased.brief_json).content};
+ const config={...base,templateId:s.input.templateId,content:JSON.parse(leased.brief_json).content};
  assert.equal(await s.service.complete(task.id,{leaseToken:leased.lease_token,config}),true);
  const result=await s.service.getTask('owner',task.id);assert.ok(result.projectId);
  assert.equal(result.resumeId,s.draft.resumeId);
@@ -168,7 +167,7 @@ test("the latest generation updates the same paid project and recovery transfers
   const { imageId } = await s.queue.saveImage("owner", s.draft.resumeId, "image/png", png, item.itemId);
   item.supplements.images.push({ imageId, caption: "作品图片" });
   const { revision } = await s.queue.patch("owner", s.draft.resumeId, { revision: 1, draft: s.draft });
-  const { answers: _answers, ...input } = s.input;
+  const input = s.input;
   const base = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;
 
   const start = async (idempotencyKey, templateId) => {
@@ -331,12 +330,12 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
  const i=projectItem;i.included=true;i.needsReview=false;i.supplements={text:'合成补充正文',links:[{label:'合成主页',url:'https://example.test/work'}],images:[{imageId,caption:'合成图片说明'}]};
  campus.items[0].presentationHighlights[0].selected=true;
  const saved=await(await request(`/api/resumes/${parsed.resumeId}`,'PATCH',{revision:1,draft:parsedDraft})).json();assert.equal(saved.revision,2);
- assert.equal((await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:1,role:'frontend-creative-developer',answers,idempotencyKey:'stale'})).status,409);
- const queued=await(await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:2,role:'frontend-creative-developer',answers,idempotencyKey:'generation'})).json();assert.ok(queued.id);
+ assert.equal((await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:1,role:'frontend-creative-developer',templateId:'cyber-creator-v1',idempotencyKey:'stale'})).status,409);
+ const queued=await(await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:2,role:'frontend-creative-developer',templateId:'cyber-creator-v1',idempotencyKey:'generation'})).json();assert.ok(queued.id);
  const agentHeaders={authorization:`Bearer ${token}`};
- const worker=await(await request('/api/_internal/agent/lease','POST',{workerId:'fake_generator',supportsPresentationHighlights:true},agentHeaders,true)).json();assert.equal(worker.workflowVersion,'python-agent-v4');
+ const worker=await(await request('/api/_internal/agent/lease','POST',{workerId:'fake_generator',supportsPresentationHighlights:true},agentHeaders,true)).json();assert.equal(worker.workflowVersion,'python-agent-v6');
  const base=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/agent-golden.v1.json',import.meta.url))).expected.config;
- const completion=await request(`/api/_internal/agent/tasks/${worker.id}/complete`,'POST',{leaseToken:worker.leaseToken,config:{...base,content:worker.brief.content}},agentHeaders,true);assert.equal(completion.status,200);
+ const completion=await request(`/api/_internal/agent/tasks/${worker.id}/complete`,'POST',{leaseToken:worker.leaseToken,config:{...base,templateId:worker.brief.templateId,content:worker.brief.content}},agentHeaders,true);assert.equal(completion.status,200);
  const result=await(await request(`/api/generations/${queued.id}`)).json();assert.ok(result.projectId);
  assert.deepEqual(highlightStates(result.config),[[],[publicMetric]]);
  const project=await payments.getProject((await db.prepare('SELECT owner_session_id FROM projects WHERE id=?').get(result.projectId)).owner_session_id,result.projectId);assert.equal(project.paid,false);
@@ -415,7 +414,7 @@ test('reuses the project for a repeat generation and for saving the equivalent p
     const queued = await s.service.enqueueResume('owner', {...s.input,idempotencyKey:key});
     const lease = await s.service.leaseNext();
     assert.equal(lease.id,queued.id);
-    await s.service.complete(queued.id,{leaseToken:lease.lease_token,config:{...base,content:JSON.parse(lease.brief_json).content}});
+    await s.service.complete(queued.id,{leaseToken:lease.lease_token,config:{...base,templateId:s.input.templateId,content:JSON.parse(lease.brief_json).content}});
     return s.service.getTask('owner',queued.id);
   }
   const first = await generate('first');

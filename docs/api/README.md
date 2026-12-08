@@ -12,7 +12,7 @@
 | `http.mjs` | 请求分发器、匿名会话签名、CSRF 校验、Web Fetch `Request`/`Response` 适配 |
 | `service.mjs` | 项目、订单、支付资格、分享和下载权限领域服务 |
 | `config.mjs`、`gateway.mjs` | 支付配置校验、沙箱凭据读取与官方支付宝 SDK |
-| `routes/generations.mjs` | 浏览器生成任务与资产路由 |
+| `routes/generations.mjs` | 已保存简历的模板生成、合法头像任务与资产路由；拒绝旧 brief / answers 新建 |
 | `routes/internal-agent.mjs` | 服务令牌与租约保护的 Python Agent 私有协议 |
 | `export.mjs` | 用户作品集（Showcase）单文件 HTML 导出 |
 | `pixel-font.mjs` | Fusion Pixel 像素字体子集化服务，按需产出 woff2（OFL 许可，完整字体不进公开目录） |

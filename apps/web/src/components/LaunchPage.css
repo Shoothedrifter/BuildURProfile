@@ -526,18 +526,6 @@
   font-size: 13px;
 }
 .journey-footer a { grid-column: 2; color: var(--journey-ink); font-weight: 750; }
-.journey-footer-legacy {
-  justify-self: end;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--journey-muted);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.journey-footer-legacy:hover { color: var(--journey-ink); }
 
 @media (max-width: 960px) {
   .journey-header { gap: 14px; padding-inline: 16px; }

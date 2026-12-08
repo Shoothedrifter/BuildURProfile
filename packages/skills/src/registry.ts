@@ -1,13 +1,11 @@
 import type { DesignConfig, JobRole, ResumeContent, StructuredResumeV1, StyleVector } from "../../contracts/src/config.ts";
-import type { ResumeCandidateV2 } from "../../contracts/src/resume-candidate.ts";
 import { isAssessmentComplete, scoreAnswers } from "./assessment.ts";
 import { styleToConfig } from "./mapping.ts";
 import { COMPATIBLE_AVATAR_RECIPE_IDS } from "./avatar-catalog.ts";
 
 export type SkillRuntime = "browser" | "api" | "worker";
 export type SkillUsage = "preview" | "commercial";
-export type SkillCapability = "extractPdfText" | "parseResumePages" | "validateResumeDraft" | "toResumeContent" |
-  "readPortrait" | "storeOutput" | "outputExists" | "existingOutput" | "imageProvider" | "loadStyleRecipe";
+export type SkillCapability = "readPortrait" | "storeOutput" | "outputExists" | "existingOutput" | "imageProvider" | "loadStyleRecipe";
 export type SkillLicense = Readonly<{ id: string; commercialAllowed: boolean }>;
 export type SkillDescriptor = Readonly<{
   id: string;
@@ -27,7 +25,6 @@ export type SkillContext = Readonly<{
 }>;
 
 const knownCapabilities = new Set<SkillCapability>([
-  "extractPdfText", "parseResumePages", "validateResumeDraft", "toResumeContent",
   "readPortrait", "storeOutput", "outputExists", "existingOutput", "imageProvider", "loadStyleRecipe"
 ]);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -41,18 +38,6 @@ const validConfig = (value: unknown): value is DesignConfig => isRecord(value) &
   isRecord(value.marquee) && isRecord(value.stackedCards) && isRecord(value.content) &&
   isRecord(value.content.profile) && isRecord(value.content.expertise) && Array.isArray(value.content.projects);
 const validTextList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 100 && value.every(isString);
-const candidateModules = ["basicInfo", "jobIntent", "selfEvaluation", "education", "workExperience", "campusExperience", "projects", "awards", "skills", "other"] as const;
-const validCandidateField = (value: unknown): boolean => isRecord(value) &&
-  Object.keys(value).every((key) => ["value", "source", "page", "included", "label", "fieldKey"].includes(key)) &&
-  isString(value.value) && isString(value.source) && Number.isInteger(value.page) && Number(value.page) >= 1 &&
-  typeof value.included === "boolean" &&
-  (value.label === undefined || isString(value.label)) && (value.fieldKey === undefined || isString(value.fieldKey));
-function validCandidate(value: unknown): value is ResumeCandidateV2 {
-  return isRecord(value) && value.version === "resume-candidate-v2" &&
-    Object.keys(value).every((key) => ["version", "name", "email", ...candidateModules].includes(key)) &&
-    validCandidateField(value.name) && validCandidateField(value.email) &&
-    candidateModules.every((key) => Array.isArray(value[key]) && value[key].length <= 100 && value[key].every(validCandidateField));
-}
 const resumeModules = ["selfEvaluation", "education", "workExperience", "projects", "awards", "campusExperience", "skills", "other"] as const;
 const validFact = (value: unknown): boolean => isRecord(value) && Object.keys(value).every((key) => ["key", "label", "value"].includes(key)) &&
   ["key", "label", "value"].every((key) => isString(value[key]));
@@ -191,35 +176,6 @@ const wibi: SkillLicense = { id: "MIT AND LicenseRef-Wibi-Personal-NonCommercial
 
 export function createDefaultSkillRegistry() {
   const registry = createSkillRegistry();
-  registry.register({ id: "resume.extract.v1", version: "1.0.0", runtime: ["browser"], capabilities: ["extractPdfText"],
-    timeoutMs: 2 * 60 * 1_000, license: internal,
-    validateInput: (input) => isRecord(input) && isRecord(input.file) && isString(input.file.name) &&
-      input.file.name.toLowerCase().endsWith(".pdf") && (input.onProgress === undefined || typeof input.onProgress === "function"),
-    validateOutput: (output) => isRecord(output) && isString(output.text) && Array.isArray(output.pages) && output.pages.every(isString),
-    execute: async ({ file, onProgress }: { file: unknown; onProgress?: (done: number, total: number) => void }, tools: any,
-      { signal }: { signal: AbortSignal }) => {
-      const result = await tools.extractPdfText(file, onProgress, signal);
-      if (signal.aborted) throw new Error("PDF 读取已取消。");
-      return result;
-    } });
-  registry.register({ id: "resume.parse.v3", version: "3.0.0", runtime: ["browser"], capabilities: ["parseResumePages"],
-    timeoutMs: 5_000, license: internal,
-    validateInput: (input) => isRecord(input) && Array.isArray(input.pages) && input.pages.length > 0 && input.pages.every(isString),
-    validateOutput: (output) => isRecord(output) && validCandidate(output.draft),
-    execute: ({ pages }: { pages: string[] }, tools: any) => ({ draft: tools.parseResumePages(pages) }) });
-  registry.register({ id: "resume.confirm.v3", version: "3.0.0", runtime: ["browser"],
-    capabilities: ["validateResumeDraft", "toResumeContent"], timeoutMs: 5_000, license: internal,
-    validateInput: (input) => isRecord(input) && validCandidate(input.draft),
-    validateOutput: (output) => isRecord(output) && validTextList(output.problems) &&
-      (output.problems.length > 0 ? output.content === undefined : validContent(output.content) && !("sourceRefs" in output.content)),
-    execute: ({ draft }: { draft: ResumeCandidateV2 }, tools: any) => {
-      const problems = tools.validateResumeDraft(draft);
-      if (!validTextList(problems)) throw new Error("简历确认结果无效。");
-      if (problems.length) return { problems };
-      const content = tools.toResumeContent(draft);
-      if (!validContent(content)) throw new Error("简历展示内容无效。");
-      return { problems: [], content: publicContent(content) };
-    } });
   registry.register({ id: "assessment.score.v1", version: "1.0.0", runtime: ["browser", "worker"], capabilities: [],
     timeoutMs: 1_000, license: internal,
     validateInput: (input) => isRecord(input) && isRecord(input.answers) && isAssessmentComplete(input.answers as Record<string, number>),

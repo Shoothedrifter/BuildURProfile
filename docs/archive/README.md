@@ -11,5 +11,6 @@
 | [2026-11-16](2026-11-16-integration-and-module-display.md) | `integration` 合并、Marshui 支付交付规则与解析页模块级展示决定 |
 | [2026-12-08](2026-12-08-canonical-resume-parsing.md) | 统一来源解析、版面与隐私修复、版本兼容和 TDD 验收 |
 | [2026-12-08](2026-12-08-basic-info-alignment.md) | 参照 integration 的基本信息单表单、联系方式门槛与兼容验收 |
+| [2026-12-09](2026-12-09-browser-resume-retirement.md) | 浏览器解析退役、统一新建合同、历史兼容与测试修复 |
 
 首批归档整理于 2026-11-07。重复步骤和临时排障细节已删去，原始文档可通过 Git 历史追溯。后续过程记录使用带日期文件名，仅保留重要决定、结果与未验证事项。

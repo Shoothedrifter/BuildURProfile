@@ -15,7 +15,7 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 | 模块 | 所有权与依赖 |
 | --- | --- |
-| `apps/web` | Next.js App Router 全栈应用；新流程负责私有 PDF 上传与 Agent 草稿确认，旧浏览器解析为兼容入口；服务端独占项目、支付、任务、会话与资产存储 |
+| `apps/web` | Next.js App Router 全栈应用；负责私有 PDF 上传与 Agent 草稿确认，历史作品和已入队任务保留兼容；服务端独占项目、支付、任务、会话与资产存储 |
 | `apps/launcher` | 启动、联调、集成测试与容器化部署入口；协调 Next.js 服务与 Python Agent 生命周期 |
 | `apps/agent` | 唯一生成任务消费者；独立 Python Skill 注册表；通过私有 HTTP 读写本任务，不访问支付卷 |
 | `packages/contracts` | TypeScript 类型、Node 校验、版本化 JSON Schema 和跨语言黄金样例 |
@@ -34,7 +34,7 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 简历上传后由独立队列和 LangGraph 图解析。默认新任务使用 `resume-parse-v4/v5`，Web 依据私有原件或本机 OCR 文字生成 `resume-parse-plan-v1`，再由 Agent 对齐来源块并格式化。已排队的 v2/v3 继续按各自合同执行。启用 `RESUME_CANONICAL_ENABLED=1` 后，新任务使用 `resume-parse-v6/v7`。Web 在 Agent 提取的统一版面上划分条目并保存私有快照，Agent 根据引用生成来源块并用 `resume.format.v3` 整理普通条目。用户主动选择 OCR 时，仅识别缺少原生文字的扫描页。Web 入库时从快照重新物化并验证来源、条目归属、原文和身份事实。模型失败保留可重试状态或按错误结束任务。版本和模型配置见 [Agent 文档](../agent/README.md)。
 
-十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。旧浏览器解析作为兼容入口，候选只留浏览器内存。
+十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，已有任务按 ID 查询、取消和继续执行。
 
 校园经历和荣誉奖项按条目保存 `presentationHighlights`。来源定位和未勾选候选留在私有草稿。公开 `resume-v3` 省略该字段时兼容旧展示，空数组表示已关闭高亮，有值时只包含用户确认的成果。
 

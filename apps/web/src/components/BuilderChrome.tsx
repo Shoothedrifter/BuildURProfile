@@ -7,6 +7,8 @@ import "./workflow-ui.css";
 
 export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result" | "delivery" | "mock";
 
+export type BuilderAppPhase = Exclude<WorkflowPhase, "upload" | "confirm">;
+
 const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成网站"] as const;
 const phaseStep: Record<Exclude<WorkflowPhase, "landing" | "mock">, number> = {
   upload: 1,
@@ -211,12 +213,11 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
   </div>;
 }
 
-export function WorkflowChrome({ children, phase, action, onHome, onStart }: {
+export function WorkflowChrome({ children, phase, action, onHome }: {
   children: ReactNode;
   phase: WorkflowPhase;
   action: ReactNode;
   onHome?: () => void;
-  onStart?: () => void;
 }) {
   const brand = (width: number, height: number, className?: string) => {
     const logo = <img src="/logo.png" alt="BuildURProfile" width={width} height={height} />;
@@ -235,25 +236,20 @@ export function WorkflowChrome({ children, phase, action, onHome, onStart }: {
     <main className="proof-main">{children}</main>
     <footer className="proof-footer workflow-footer">
       {brand(88, 46, "workflow-footer-brand")}
-      <a href="/upload" onClick={onStart ? event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        onStart();
-      } : undefined}>开始制作</a>
+      <a href="/upload">开始制作</a>
     </footer>
   </div>;
 }
 
-export function BuilderChrome({ children, phase, back, projectCount, onHome, onStart, onProjects }: {
+export function BuilderChrome({ children, phase, back, projectCount, onHome, onProjects }: {
   children: ReactNode;
-  phase: WorkflowPhase;
+  phase: BuilderAppPhase;
   back?: ReactNode;
   projectCount: number;
   onHome: () => void;
-  onStart?: () => void;
   onProjects: () => void;
 }) {
-  return <WorkflowChrome phase={phase} onHome={onHome} onStart={onStart}
+  return <WorkflowChrome phase={phase} onHome={onHome}
     action={<>{back}<ProofButton onClick={onProjects} aria-label={`我的项目，共 ${projectCount} 个`}>我的项目</ProofButton></>}>
     {children}
   </WorkflowChrome>;
