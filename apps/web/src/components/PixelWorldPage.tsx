@@ -1,3 +1,4 @@
+import {PixelPointerTrail} from "./PixelPointerTrail";
 import {PixelExperienceIntro} from "./PixelExperienceIntro";
 import {PixelAwardArchive} from "./PixelAwardArchive";
 import {usePixelFont} from "../lib/usePixelFont";
@@ -277,6 +278,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
   }
 
   return <div ref={root} className="pixel-world" data-testid="pixel-world-page" onPointerDown={onRipple}>
+    <PixelPointerTrail enabled={motion.fine && !motion.reduced}/>
     <header className="pixel-header" onKeyDown={event => {
       if (event.key === "Escape" && menuOpen) {
         setMenuOpen(false);
