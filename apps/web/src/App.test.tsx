@@ -289,10 +289,17 @@ describe("showcase builder", () => {
     vi.mocked(generationApi.generatePortfolio).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     try {
       render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
-      const pixelTemplate = await screen.findByRole("button", { name: /像素世界风/ });
+      await screen.findByRole("button", { name: "像素世界风" });
       expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /我的项目/ })).toBeVisible();
-      fireEvent.click(pixelTemplate);
+      const preview = within(screen.getByRole("region", { name: "首屏实时预览" }));
+      for (const template of ["赛博科技", "暖调马卡龙", "像素世界风"]) {
+        fireEvent.click(screen.getByRole("button", { name: template }));
+        expect(preview.getByText(template)).toBeVisible();
+        expect(preview.getAllByText("合成用户").length).toBeGreaterThan(0);
+        expect(preview.queryByText("前端 / 创意开发者")).not.toBeInTheDocument();
+        expect(preview.queryByText("求职意向")).not.toBeInTheDocument();
+      }
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       expect(screen.getByRole("button", { name: /赛博科技/ })).toBeDisabled();
       finish({ config: { ...rawConfig, templateId: "pixel-world-v1", content: projectConfirmedResumeV3(draft) } as DesignConfigV4 });

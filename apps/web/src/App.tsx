@@ -877,7 +877,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     confirmedContent={confirmedContent}
     styleResumeId={styleResumeId}
     resultResumeId={resultResumeId}
-    role={role}
     selectedTemplate={activeTemplateId}
     generated={generated}
     projectId={projectId}

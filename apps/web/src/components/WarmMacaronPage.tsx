@@ -94,16 +94,16 @@ function MacaronHero({ model, publicResume, defaultPhotoUrl = "/warm-macaron-def
 }
 
 /** 模板挑选页共享真实首屏（对齐像素风 PixelTemplatePreview）：无正文区块与联系入口，
- *  仅问候、姓名、岗位、介绍与形象；photo 为已上传照片的 data URL，缺省走默认形象。 */
-export function MacaronTemplatePreview({ name, role, intro, photo }: {
-  name: string; role: string; intro: string; photo?: string | null;
+ *  仅问候、姓名、介绍与形象；photo 为已上传照片的 data URL，缺省走默认形象。 */
+export function MacaronTemplatePreview({ name, intro, photo }: {
+  name: string; intro: string; photo?: string | null;
 }) {
   const displayName = name.trim() || "你的名字";
   const model: WarmMacaronModel = {
     hero: {
       greeting: GREETING,
       name: displayName,
-      role: role.trim(),
+      role: "",
       intro: intro.trim() || "用你的经历，讲述自己的故事。",
       contact: {},
       photo: photo ? { assetUrl: photo, alt: `${displayName}的个人照片` } : null

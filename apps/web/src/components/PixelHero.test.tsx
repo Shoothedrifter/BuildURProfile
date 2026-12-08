@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { PixelHero, PixelTemplatePreview } from "./PixelHero";
 
 it("uses the real pixel hero and full portrait stage in the template preview", () => {
-  const { container } = render(<PixelTemplatePreview name="合成用户" role="开发者" intro="简短介绍" />);
+  const { container } = render(<PixelTemplatePreview name="合成用户" intro="简短介绍" />);
   expect(container.querySelector(".pixel-world .pixel-hero .pixel-stage .pixel-portrait"))
     .toHaveAttribute("src", "/pixel-world-base.svg");
   expect(screen.getByRole("heading", { name: "合成用户" })).toBeInTheDocument();
@@ -28,18 +28,18 @@ it("displays the embedded personal portrait in an offline HTML export", () => {
 });
 
 it("模板样张的首屏标题带 Personal Portfolio 像素副标题", () => {
-  render(<PixelTemplatePreview name="合成用户" role="开发者" intro="简短介绍" />);
+  render(<PixelTemplatePreview name="合成用户" intro="简短介绍" />);
   const en = screen.getByRole("heading", { level: 1 }).nextElementSibling!;
   expect(en.textContent).toBe("Personal Portfolio");
   expect(en.className).toContain("pixel-en");
 });
 
 it('loads the same live pixel font in the picker and updates glyphs with the displayed name',()=>{
-  const {rerender,unmount}=render(<PixelTemplatePreview name="林予安" role="开发者" intro="简短介绍"/>);
+  const {rerender,unmount}=render(<PixelTemplatePreview name="林予安" intro="简短介绍"/>);
   const fontStyles=()=>Array.from(document.head.querySelectorAll('style')).filter(style=>style.textContent?.includes('/api/pixel-font?text='));
   expect(fontStyles()).toHaveLength(1);
   expect(decodeURIComponent(fontStyles()[0].textContent!)).toContain('林');
-  rerender(<PixelTemplatePreview name="苏靖棠" role="开发者" intro="简短介绍"/>);
+  rerender(<PixelTemplatePreview name="苏靖棠" intro="简短介绍"/>);
   expect(fontStyles()).toHaveLength(1);
   expect(decodeURIComponent(fontStyles()[0].textContent!)).toContain('靖');
   unmount();expect(fontStyles()).toHaveLength(0);

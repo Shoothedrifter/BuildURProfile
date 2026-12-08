@@ -7,7 +7,7 @@ import { usePixelParallax } from "../lib/usePixelMotion";
 import type { DesignConfigV4 } from "../../../../packages/contracts/src/config";
 
 export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, children, gazeDisabled = false, parallaxEnabled = false }: {
-  name: string; role: string; intro: string; artwork?: DesignConfigV4["heroArtwork"];
+  name: string; role?: string; intro: string; artwork?: DesignConfigV4["heroArtwork"];
   defaultPortraitUrl: string; children?: ReactNode; gazeDisabled?: boolean;
   /** 地台视差开关；由页面按动效偏好统一下发，模板样张默认关闭 */
   parallaxEnabled?: boolean;
@@ -38,7 +38,7 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
 }
 
 /** The template picker shares the real hero, with no uploaded photo or project body. */
-export function PixelTemplatePreview({ name, role, intro }: { name: string; role: string; intro: string }) {
+export function PixelTemplatePreview({ name, intro }: { name: string; intro: string }) {
   const displayName = name.trim() || "你的名字";
   usePixelFont(pixelFontHeadingText({content:{profile:{name:displayName}}}));
   return <div className="pixel-world pixel-template-preview" data-testid="pixel-template-preview">
@@ -46,7 +46,7 @@ export function PixelTemplatePreview({ name, role, intro }: { name: string; role
       <span className="pixel-brand pixel-label"><span aria-hidden="true" />{displayName}</span>
       <span className="pixel-label">PIXEL WORLD</span>
     </div></div>
-    <PixelHero name={displayName} role={role.trim()} intro={intro.trim() || "用你的经历，讲述自己的故事。"}
+    <PixelHero name={displayName} intro={intro.trim() || "用你的经历，讲述自己的故事。"}
       defaultPortraitUrl="/pixel-world-base.svg" />
   </div>;
 }
