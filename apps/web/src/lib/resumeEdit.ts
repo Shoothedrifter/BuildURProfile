@@ -60,13 +60,12 @@ function mergeHighlights(kind: ResumeModuleKind, first: ResumeDraftItemV2, secon
 }
 
 export function moveResumeSection(draft: ResumeDraftV2, kind: ResumeModuleKind, delta: number): ResumeDraftV2 {
-  const next = structuredClone(draft);
-  const sections = [...next.sections].sort((a, b) => a.order - b.order);
+  const sections = [...draft.sections].sort((a, b) => a.order - b.order);
   const index = sections.findIndex(section => section.kind === kind), target = index + delta;
-  if (index < 0 || target < 0 || target >= sections.length) return next;
-  [sections[index], sections[target]] = [sections[target], sections[index]];
-  next.sections = sections.map((section, order) => ({ ...section, order }));
-  return next;
+  if (index < 0 || delta === 0 || target < 0 || target >= sections.length) return draft;
+  const [section] = sections.splice(index, 1);
+  sections.splice(target, 0, section);
+  return { ...draft, sections: sections.map((entry, order) => ({ ...entry, order })) };
 }
 
 export function moveResumeItem(draft: ResumeDraftV2, kind: ResumeModuleKind, itemId: string, delta: number): ResumeDraftV2 {

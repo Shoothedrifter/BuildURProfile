@@ -198,7 +198,7 @@ it("keeps the item-count badge neutral and the AI suggestion badge orange", () =
 
 // editor.html .module-head：模块头有底部分隔线，标题 15px 与徽标同排；窄屏不再放大回去
 it("separates the module head from its body and shrinks its title", () => {
-  const rule = cssSource.match(/\n\.proof-module-head\s*\{[^}]*\}/)?.[0] ?? "";
+  const rule = cssSource.match(/\n\.proof-module-card\[data-open\] \.proof-module-head\s*\{[^}]*\}/)?.[0] ?? "";
   expect(rule).toMatch(/border-bottom:\s*1px solid rgba\(38,\s*38,\s*38,\s*\.18\)/);
   const title = cssSource.match(/\n\.proof-module-head h2\s*\{[^}]*\}/)?.[0] ?? "";
   expect(title).toMatch(/font-size:\s*15px/);
