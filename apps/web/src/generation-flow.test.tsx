@@ -45,6 +45,8 @@ it('macaron photo selection reaches the real SDK upload and renders the saved di
   const submitted = connectTransport('warm-macaron-v1');
   render(<StrictMode><App initialPhase="quiz" styleResumeId="resume_synthetic" /></StrictMode>);
   await screen.findByRole('button', { name: '暖调马卡龙' });
+  // 默认选中的是像素世界风，马卡龙的照片直出链路要先点马卡龙卡
+  fireEvent.click(screen.getByRole('button', { name: '暖调马卡龙' }));
   fireEvent.change(screen.getByLabelText('选择个人肖像照片'), {
     target: { files: [new File(['synthetic'], 'synthetic.png', { type: 'image/png' })] }
   });

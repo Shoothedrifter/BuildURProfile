@@ -22,8 +22,8 @@ import { pixelAvatarUnavailableMessage, usePixelAvatarAvailability } from "./lib
 import { resumeApi } from "./lib/resumeApi";
 import { normalizeEditorLinks } from "./lib/resumeEdit";
 
-// 用户没选风格时的默认模板：与首页样例的默认模板一致
-const DEFAULT_TEMPLATE_ID: CurrentTemplateId = "warm-macaron-v1";
+// 用户没选风格时的默认模板：像素世界风（首页样例的默认模板由样例页自己决定，不跟随这里）
+const DEFAULT_TEMPLATE_ID: CurrentTemplateId = "pixel-world-v1";
 const agentStatusText = (status: GenerationStatus): string => status === "QUEUED"
   ? "作品已排队，等待 Agent 工作流…"
   : status === "CANCELLING" ? "正在取消任务；已发出的图像请求可能无法撤回。" : "Agent 工作流正在生成作品…";
@@ -601,7 +601,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     const templateId = generated && "templateId" in generated ? generated.templateId : null;
-    setSelectedTemplate(templateId === "cyber-creator-v1" || templateId === "pixel-world-v1" ? templateId : DEFAULT_TEMPLATE_ID);
+    // 当前作品用的是哪个在用模板就带回哪个（含马卡龙，不能被默认值覆盖）；已退役的模板才回到默认值
+    setSelectedTemplate(templateId === "cyber-creator-v1" || templateId === "pixel-world-v1" || templateId === "warm-macaron-v1" ? templateId : DEFAULT_TEMPLATE_ID);
     if (sharedDraft && !draftDirty) setAgentDraft(sharedDraft);
     setError("");
     setPhase("quiz");
