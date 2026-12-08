@@ -1,3 +1,4 @@
+import {PixelExperienceIntro} from "./PixelExperienceIntro";
 import {PixelAwardArchive} from "./PixelAwardArchive";
 import {usePixelFont} from "../lib/usePixelFont";
 import {PixelSkillToolbox} from "./PixelSkillToolbox";
@@ -96,6 +97,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
   }, [hasAbout, hasWorks, hasExperience, hasContact]);
   const mode: PixelAddressMode = preserveShareHash ? "share" : staticDecorations ? "export" : "preview";
   const root = useRef<HTMLDivElement>(null);
+  const experienceContent = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const navId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,6 +115,15 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
   usePixelMagnet(primaryButton, motion.fine && !motion.reduced, firstDestination);
   // 涟漪挂在根节点统一委托，各控件只需打 data-pixel-ripple 标记
   const onRipple = usePixelRipple(!motion.reduced);
+
+  function readExperience() {
+    const content=experienceContent.current;
+    const target=content?.querySelector<HTMLElement>('h3,h4')??content;
+    if(!target)return;
+    target.tabIndex=-1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView?.({block:'start',behavior:motion.reduced?'instant':'smooth'});
+  }
 
   function addressHref(address: PixelAddress) {
     return pixelAddressHref(address, mode, typeof window === "undefined" ? undefined : window.location);
@@ -325,7 +336,8 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
         <h2 id="pixel-experience-title" tabIndex={-1}>经历与能力</h2>
         <PixelEnglishLabel text="Experience & skills" />
         <span className="pixel-rule" aria-hidden="true" />
-        <div className="pixel-experience">
+        <PixelExperienceIntro recordCount={experience.reduce((total,section)=>total+section.items.length,0)} onContinue={readExperience}/>
+        <div ref={experienceContent} className="pixel-experience">
           {experience.map(section => <ResumeSection key={section.kind} section={section} resolveImage={resolveResumeImage} />)}
         </div>
       </section>}
