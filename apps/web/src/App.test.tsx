@@ -332,7 +332,7 @@ describe("showcase builder", () => {
       render(<App initialPhase="quiz" styleResumeId="resume_synthetic" />);
       await screen.findByRole("heading", { name: "挑选风格与头像" });
       // 未选风格时样张默认是马卡龙；点赛博后换成赛博样张，已确认简历的姓名照常进入
-      fireEvent.click(screen.getByRole("button", { name: /赛博科技/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /赛博科技/ }));
       expect(screen.getByText("合成用户 / 个人作品集")).toBeInTheDocument();
       expect(within(screen.getByLabelText("首屏实时预览")).getByRole("img", { name: "赛博科技默认中性动漫形象" }))
         .toHaveAttribute("src", "/cyber-neutral-print-anime.webp");

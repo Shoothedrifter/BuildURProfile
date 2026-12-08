@@ -22,6 +22,42 @@ function config(images: string[] = []): DesignConfigV4 {
 }
 
 describe("赛博科技固定模板", () => {
+  it("fills the hero with confirmed introduction and a working project entry without a job intent", () => {
+    const { container } = render(<ShowcasePage config={config()} />);
+    const hero = within(container.querySelector("#top") as HTMLElement);
+    expect(hero.getByText("设计与开发并重。")).toBeVisible();
+    expect(hero.getByRole("link", { name: "查看项目 ↗" })).toHaveAttribute("href", "#projects");
+    expect(hero.getByRole("link", { name: "联系我 ↗" })).toHaveAttribute("href", "#contact");
+  });
+
+  it("uses confirmed skill names when no introduction is available and explores an existing section", () => {
+    const base = config();
+    const sections = base.content.resume.sections.filter(section => !["selfEvaluation", "projects"].includes(section.kind));
+    const { container } = render(<ShowcasePage config={{ ...base, content: { ...base.content,
+      resume: { ...base.content.resume, sections } } }} />);
+    const hero = within(container.querySelector("#top") as HTMLElement);
+    expect(hero.getByText("前端开发")).toBeVisible();
+    expect(hero.queryByRole("link", { name: "查看项目 ↗" })).not.toBeInTheDocument();
+    expect(hero.getByRole("link", { name: "探索作品集 ↓" })).toHaveAttribute("href", "#skills");
+  });
+
+  it("omits the explore entry when the portfolio has no visible content sections", () => {
+    const base = config();
+    const { container } = render(<ShowcasePage config={{ ...base, content: { ...base.content,
+      resume: { ...base.content.resume, sections: base.content.resume.sections.slice(0, 1) } } }} />);
+    const hero = within(container.querySelector("#top") as HTMLElement);
+    expect(hero.queryByRole("link", { name: /探索作品集|查看项目/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps a title-only confirmed introduction in the hero", () => {
+    const base = config();
+    const sections = base.content.resume.sections.map(section => section.kind === "selfEvaluation"
+      ? { ...section, items: [{ ...section.items[0], title: "专注于设计与工程的协作", details: "" }] } : section);
+    const { container } = render(<ShowcasePage config={{ ...base, content: { ...base.content,
+      resume: { ...base.content.resume, sections } } }} />);
+    expect(within(container.querySelector("#top") as HTMLElement).getByText("专注于设计与工程的协作")).toBeVisible();
+  });
+
   it('keeps award links visible without expanding supplemental materials', () => {
     const base = config();
     render(<ShowcasePage config={{...base,content:{...base.content,resume:{...base.content.resume,sections:[
