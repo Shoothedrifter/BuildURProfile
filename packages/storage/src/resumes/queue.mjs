@@ -489,7 +489,7 @@ export function createResumeParseQueue({
           throw resumeError(400, 'INVALID_DRAFT');
         }
         // Agent 提交的事实一律未勾选：网站身份字段在入库时默认勾选，作者可在编辑页逐项取消
-        const storedDraft = JSON.stringify(selectSiteIdentityFacts(normalizeResumeDraft(cleanDraft)));
+        const parsedDraft = selectSiteIdentityFacts(normalizeResumeDraft(cleanDraft));
         if(task.candidate_id){
           const candidate=await db.prepare('SELECT * FROM resume_reparse_candidates WHERE task_id=? AND resume_id=?').get(id,task.resume_id);
           const current=await owned(task.owner_session_id,task.resume_id);
@@ -498,10 +498,16 @@ export function createResumeParseQueue({
             return {ok:true};
           }
           await db.prepare('UPDATE resume_reparse_candidates SET source_json=?,draft_json=?,updated_at=? WHERE task_id=?')
-            .run(JSON.stringify(cleanSource),storedDraft,now(),id);
+            .run(JSON.stringify(cleanSource),JSON.stringify(parsedDraft),now(),id);
           await db.prepare("UPDATE resume_parse_tasks SET status='SUCCEEDED',stage='complete_draft',progress=100,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(now(),id);
           return {ok:true};
         }
+        const sectionRank = section => section.kind === 'basicInfo' ? 0 : section.items.length ? 1 : 2;
+        const sections = [...parsedDraft.sections]
+          .sort((a, b) => sectionRank(a) - sectionRank(b) || a.order - b.order)
+          .map((section, order) => ({ ...section, order,
+            visible: section.kind === 'basicInfo' ? section.visible : section.items.length > 0 }));
+        const storedDraft = JSON.stringify({ ...parsedDraft, sections });
         await db.prepare('DELETE FROM resume_blocks WHERE resume_id=?').run(task.resume_id);
         const insert = db.prepare('INSERT INTO resume_blocks(resume_id,block_id,block_json) VALUES(?,?,?)');
         for (const block of cleanSource.blocks) await insert.run(task.resume_id, block.blockId, JSON.stringify(block));

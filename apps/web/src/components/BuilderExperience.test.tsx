@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesignConfig, DesignConfigV4, JobRole, TemplateId } from "../../../../packages/contracts/src/config";
+import type { DesignConfig, DesignConfigV4, TemplateId } from "../../../../packages/contracts/src/config";
 import type { ResumeDraft } from "../lib/resume";
 import type { OwnedProject } from "../lib/paymentApi";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
@@ -40,7 +40,6 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     confirmedContent: null,
     styleResumeId: "resume_synthetic",
     resultResumeId: null,
-    role: "ui-ux-designer" as JobRole,
     selectedTemplate: null as TemplateId | null,
     generated: null,
     projectId: null,
@@ -318,14 +317,13 @@ describe("BuilderExperience preset handover", () => {
     expect((vi.mocked(props.onPhoto).mock.calls[1][0] as File).name).toBe("you.png");
   });
 
-  it("drops the role picker and only shows the fixed direction in the preview", () => {
+  it("omits the role picker and the default role subtitle from the style step", () => {
     renderStyleStep();
     // 风格页不再让用户选展示方向：生成固定按默认方向，右栏既没有分段控件也没有单选钮
     expect(screen.queryByText("展示方向")).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    // 样张首屏的副标题仍写生成时会用的方向
-    expect(within(screen.getByLabelText("首屏实时预览")).getByText("UI / UX 设计师")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("首屏实时预览")).queryByText("前端 / 创意开发者")).not.toBeInTheDocument();
   });
 
   it("moves generate out of the template card", () => {

@@ -22,17 +22,21 @@ const labels: Record<ResumeModuleKind, string> = {
   workExperience: "实习 / 工作经历", projects: "项目经历", awards: "荣誉奖项",
   campusExperience: "校园经历", skills: "专业技能", other: "其他内容"
 };
+const identityRequired = "请在基本信息中填写姓名，以及邮箱或电话，再继续。";
+const hasEditorLinkContent = (link: { url: string; label?: string }) => Boolean(link.url.trim() || link.label?.trim());
+// Private basic-info materials keep the stored URL shape, while ordinary
+// public links also require a valid destination. Legacy https:// stays private.
+const isInvalidEditorLink = (link: { url: string; label?: string }, kind: ResumeModuleKind) =>
+  (kind === "basicInfo" ? !/^https?:\/\//.test(link.url.trim()) : !validHttpUrl(link.url.trim()))
+  || [...link.url.trim()].length > 2000 || [...(link.label ?? "")].length > 80;
+
 function normalizeEditorLinks(raw:ResumeDraftV2):ResumeDraftV2 {
   const normalized=structuredClone(raw);
   for(const section of normalized.sections)for(const item of section.items){
     if(!item.supplements)continue;
-    item.supplements.links=item.supplements.links.filter(link=>link.url.trim()||link.label?.trim())
+    item.supplements.links=item.supplements.links.filter(hasEditorLinkContent)
       .map(link=>({...link,url:link.url.trim()}));
-    // Basic-info materials stay private, but still need the stored URL shape.
-    // Accept schema-valid legacy links such as https://; never project them.
-    if(item.supplements.links.some(link=>(section.kind === "basicInfo"
-      ? !/^https?:\/\//.test(link.url) : !validHttpUrl(link.url))
-      ||[...link.url].length>2000||[...(link.label??'')].length>80))
+    if(item.supplements.links.some(link => isInvalidEditorLink(link, section.kind)))
       throw new Error('INVALID_LINK');
   }
   return normalized;
@@ -55,6 +59,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [ocrAvailable,setOcrAvailable]=useState(false);
   const [blocksById, setBlocksById] = useState<Record<string, { blockId: string; page: number; text: string }>>({});
   const uploading = useRef(false);
+  const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [busy, setBusy] = useState(false);
@@ -79,10 +84,12 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const immediateSaveRef=useRef(false);
   const allowLeaveRef=useRef(false);
   const [expandedKind, setExpandedKind] = useState<ResumeModuleKind | null>("basicInfo");
+  const [invalidLink, setInvalidLink] = useState<{ itemId: string; linkIndex: number } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [splitBoundary, setSplitBoundary] = useState(1);
   const [mergeChoice, setMergeChoice] = useState<'combine' | 'first' | 'second'>('combine');
-  const dragged = useRef<{kind:'section';section:ResumeModuleKind} | {kind:'item';section:ResumeModuleKind;itemId:string} | null>(null);
+  const draggedItem = useRef<{section: ResumeModuleKind; itemId: string} | null>(null);
+  const orderedSections = draft && [...draft.sections].sort((a, b) => a.order - b.order);
   const basicSection = draft?.sections.find((section) => section.kind === "basicInfo");
   const identity = readSiteIdentityFacts(basicSection);
   const hasName = identity.has("name");
@@ -92,8 +99,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     :saveStatus==='offline'?'保存失败：修改保存在本机，可重试':saveStatus==='invalid'?'链接地址无效，请修改后保存'
     :saveStatus==='conflict'?'其他页面已更新：本机修改已保留':saveFeedback
     || (savedAt ? `草稿已于 ${savedAt} 自动保存` : "草稿已保存");
-  const moduleOptions = Object.keys(RESUME_MODULE_MAPPING)
-    .filter(kind => kind !== "basicInfo").map((kind) => ({ kind: kind as ResumeModuleKind, label: labels[kind as ResumeModuleKind] }));
+  const moduleOptions = (Object.keys(RESUME_MODULE_MAPPING) as ResumeModuleKind[])
+    .filter(kind => kind !== "basicInfo").map(kind => ({ kind, label: labels[kind] }));
 
   useEffect(() => { void params.then(({ resumeId: id }) => setResumeId(id)); }, [params]);
   useEffect(()=>{
@@ -313,24 +320,15 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     setDraft(previous => previous ? moveResumeItem(previous, kind, itemId, delta) : previous);
   const moveModule = (kind: ResumeModuleKind, delta: number) =>
     setDraft(previous => previous ? moveResumeSection(previous, kind, delta) : previous);
-  const dropOnModule = (kind: ResumeModuleKind) => {
-    const drag = dragged.current;
-    if (drag?.kind === 'section' && draft) {
-      const from = draft.sections.find(section => section.kind === drag.section)?.order;
-      const to = draft.sections.find(section => section.kind === kind)?.order;
-      if (from !== undefined && to !== undefined) moveModule(drag.section, to - from);
-    }
-    dragged.current = null;
-  };
   const dropOnItem = (kind: ResumeModuleKind, itemId: string) => {
-    const drag = dragged.current;
-    if (drag?.kind === 'item' && drag.section === kind && draft) {
+    const drag = draggedItem.current;
+    if (drag?.section === kind && draft) {
       const section = draft.sections.find(section => section.kind === kind);
       const from = section?.items.find(item => item.itemId === drag.itemId)?.order;
       const to = section?.items.find(item => item.itemId === itemId)?.order;
       if (from !== undefined && to !== undefined) moveItemWithin(kind, drag.itemId, to - from);
     }
-    dragged.current = null;
+    draggedItem.current = null;
   };
 
   const moveItem = (from: ResumeModuleKind, itemId: string, to: ResumeModuleKind) => {
@@ -356,10 +354,21 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     if (uploading.current) { setError("请等待图片上传完成。"); return; }
     let normalized:ResumeDraftV2;
     try{normalized=normalizeEditorLinks(draft);}catch{
-      const section=draft.sections.find(section=>section.items.some(item=>item.supplements?.links.some(link=>!validHttpUrl(link.url))));
-      if(section)selectModule(section.kind);
-      setError('链接须为有效 HTTP(S) 地址。');return;
+      const badLink = (link: { url: string; label?: string }, kind: ResumeModuleKind) => hasEditorLinkContent(link) && isInvalidEditorLink(link, kind);
+      const section = draft.sections.find(section => section.items.some(item => item.supplements?.links.some(link => badLink(link, section.kind))));
+      const item = section?.items.find(item => item.supplements?.links.some(link => badLink(link, section.kind)));
+      if (section && item) {
+        selectModule(section.kind);
+        setInvalidLink({ itemId: item.itemId, linkIndex: item.supplements!.links.findIndex(link => badLink(link, section.kind)) });
+      }
+      if (section && section.kind !== "basicInfo" && !section.visible) {
+        setError(`「${labels[section.kind]}」有无效链接。请点击「展示模块」，修正后再保存。`);
+      } else {
+        setError('链接须为有效 HTTP(S) 地址。');
+      }
+      return;
     }
+    setInvalidLink(null);
     const alreadySaved = autosaveRef.current?.status() === "saved";
     setBusy(true); setError(""); setSaveFeedback("");
     try {
@@ -375,7 +384,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       const detail = cause instanceof Error ? cause.message : "保存失败。";
       setDialog({ kind: "saveFailed",
         detail: detail === "REVISION_CONFLICT" ? "草稿已在别处更新，请刷新页面后重试。"
-          : detail === "Name and email or phone required" ? "请在基本信息中填写姓名，以及邮箱或电话，再继续。" : detail,
+          : detail === "Name and email or phone required" ? identityRequired : detail,
         retryStyle: continueToStyle });
     } finally { setBusy(false); }
   };
@@ -391,6 +400,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     if (file.size > 5 * 1024 * 1024) { setImageErrors(prev => ({ ...prev, [itemId]: "每张图片不超过 5MB。" })); return; }
     try {
       uploading.current = true;
+      setUploadingItemId(itemId);
       const { imageId } = await resumeApi.uploadImage(resumeId, file, itemId);
       if(!mounted.current) { releaseImage(imageId); return; }
       const target = draftRef.current?.sections.find(section => section.items.some(entry => entry.itemId === itemId));
@@ -403,7 +413,10 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       setImageErrors(prev => { const next = { ...prev }; delete next[itemId]; return next; });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "图片上传失败。");
-    } finally { uploading.current = false; }
+    } finally {
+      uploading.current = false;
+      if (mounted.current) setUploadingItemId(null);
+    }
   };
 
   // 删除简历：确认弹窗后执行，成功即回上传页
@@ -474,7 +487,9 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   };
 
   const selectModule = (kind: ResumeModuleKind) => {
-    setExpandedKind(kind);
+    if (kind === "basicInfo" || draft?.sections.find(section => section.kind === kind)?.visible) {
+      setExpandedKind(kind);
+    }
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(`resume-${kind}`)?.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   };
@@ -570,24 +585,25 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <div aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <div key={index} className="proof-skeleton-card" />)}</div>
         <div aria-hidden="true" className="proof-skeleton-card proof-skeleton-card--pdf" />
       </div>}
-      {draft && <div className="proof-confirm-layout"
+      {draft && orderedSections && <div className="proof-confirm-layout"
         style={sourceWidth === null ? undefined : { "--proof-source-width": `${sourceWidth}px` } as CSSProperties}>
-        <ModuleChecklist entries={[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => ({ kind: section.kind,
+        <ModuleChecklist entries={orderedSections.map((section) => ({ kind: section.kind,
           label: labels[section.kind], hasContent: section.items.length > 0 }))}
-          activeKind={expandedKind} onSelect={selectModule} />
+          activeKind={expandedKind} onSelect={selectModule} onMove={moveModule} />
         <div className="proof-editor-column">
-          {[...draft.sections].sort((a,b)=>a.order-b.order).map((section) => <ModuleCard key={section.kind} kind={section.kind}
+          {orderedSections.map((section) => <ModuleCard key={section.kind} kind={section.kind}
             label={labels[section.kind]} section={section} expanded={expandedKind === section.kind}
             pendingSuggestions={section.items.filter((item) => suggestionState(item, section.kind) === "undecided").length}
-            onMoveUp={() => moveModule(section.kind,-1)} onMoveDown={() => moveModule(section.kind,1)}
-            onDragStart={() => {dragged.current={kind:'section',section:section.kind};}}
-            onDrop={() => dropOnModule(section.kind)}
-            onToggleExpand={() => setExpandedKind(expandedKind === section.kind ? null : section.kind)}
-            onVisibleChange={(visible) => updateSection(section.kind, () => ({visible}))}
+            onToggleExpand={() => setExpandedKind(current => current === section.kind ? null : section.kind)}
+            onVisibleChange={(visible) => {
+              updateSection(section.kind, () => ({ visible }));
+              setExpandedKind(visible ? section.kind : null);
+            }}
             onAddItem={() => addItem(section.kind)}>
             {section.kind === "basicInfo" ? <BasicInfoEntry
-              values={Object.fromEntries([...identity].map(([key, { fact }]) => [key, fact.value]))}
-              onEdit={updateBasicInfo} /> : [...section.items].sort((a,b)=>a.order-b.order).map((item, index) => <EntryCard key={item.itemId} kind={section.kind}
+              values={Object.fromEntries([...identity].map(([key, entry]) => [key, entry.fact.value]))}
+              onEdit={updateBasicInfo} />
+              : [...section.items].sort((a,b)=>a.order-b.order).map((item, index) => <EntryCard key={item.itemId} kind={section.kind}
               label={labels[section.kind]} item={item} index={index} total={section.items.length} visible={section.visible}
               canAddFacts={section.kind === "jobIntent"}
               moduleOptions={moduleOptions}
@@ -607,12 +623,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
                 return fact ? applyFact(section.kind,item.itemId,{...fact,label}) : "字段不存在，请刷新草稿。";
               }}
               onUploadImage={(file) => { void uploadSupplementImage(section.kind, item.itemId, file); }}
+              uploadingItemId={uploadingItemId}
               imageError={imageErrors[item.itemId]}
+              invalidLink={invalidLink?.itemId === item.itemId ? invalidLink : undefined}
               onRemoveImage={(imageId) => removeImage(section.kind, item.itemId, imageId)}
               imageUrl={(imageId) => resumeApi.imageUrl(resumeId, imageId)}
               onMoveUp={() => moveItemWithin(section.kind, item.itemId, -1)}
               onMoveDown={() => moveItemWithin(section.kind, item.itemId, 1)}
-              onDragStart={() => {dragged.current={kind:'item',section:section.kind,itemId:item.itemId};}}
+              onDragStart={() => {draggedItem.current={section:section.kind,itemId:item.itemId};}}
               onDrop={() => dropOnItem(section.kind,item.itemId)}
               onSplit={['workExperience','projects','awards','campusExperience'].includes(section.kind)
                 ? () => {setSplitBoundary(1);setDialog({kind:'splitItem',sectionKind:section.kind,itemId:item.itemId});} : undefined}
@@ -631,7 +649,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         </aside>
       </div>}
       {draft && (!hasName || !hasContact) && <p className="proof-confirm-hint" id="resume-confirm-hint">
-        请在基本信息中填写姓名，以及邮箱或电话，再继续。<a href="#resume-basicInfo" onClick={() => selectModule("basicInfo")}>返回基本信息 ↑</a>
+        {identityRequired}<a href="#resume-basicInfo" onClick={() => selectModule("basicInfo")}>返回基本信息 ↑</a>
       </p>}
       {/* ⑨ 底部粘性确认栏：摘要（保存状态，全页唯一 status）→ 删除 → 主按钮 */}
       <div className="proof-actions proof-confirm-actions">

@@ -203,7 +203,7 @@
   min-height: 80px;
 }
 
-.workflow-ui :is(.proof-module-switch, .proof-fact-check, .proof-entry-top) input[type="checkbox"] {
+.workflow-ui :is(.proof-fact-check, .proof-entry-top) input[type="checkbox"] {
   accent-color: var(--workflow-orange);
 }
 
@@ -259,6 +259,23 @@
   margin-top: 0;
 }
 
+.workflow-ui .proof-checklist-hint {
+  width: fit-content;
+  margin: 0 0 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--proof-bg);
+  color: var(--proof-muted);
+  font-size: 12px;
+}
+
+.workflow-ui .proof-checklist-hint [data-pointer="touch"] { display: none; }
+
+@media (any-pointer: coarse) and (not (any-pointer: fine)) {
+  .workflow-ui .proof-checklist-hint [data-pointer="mouse"] { display: none; }
+  .workflow-ui .proof-checklist-hint [data-pointer="touch"] { display: inline; }
+}
+
 /* 清单项（editor.html .checklist button）：常规字重小字，预留透明边框，选中态换成墨色边框 + 橙软底 + 粗体 */
 .workflow-ui .proof-module-nav nav button {
   gap: 8px;
@@ -282,8 +299,31 @@
   font-weight: 600;
 }
 
+.workflow-ui .proof-module-nav nav button[data-drop-target] {
+  border-color: var(--workflow-orange);
+  border-style: dashed;
+  background: var(--proof-accent-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .workflow-ui .proof-module-nav nav button[draggable="true"] { cursor: grab; }
+  .workflow-ui .proof-module-nav nav button[draggable="true"]:active { cursor: grabbing; }
+}
+
 .workflow-ui .proof-module-card {
   scroll-margin-top: var(--workflow-sticky-offset);
+}
+
+.workflow-ui .proof-module-head .proof-module-visibility {
+  flex: none;
+  margin-inline-start: auto;
+  min-height: 40px;
+  padding-inline: 14px;
+  border: 1px dashed var(--proof-line);
+}
+
+.workflow-ui .proof-module-head .proof-module-visibility[data-hide-action] {
+  color: var(--workflow-danger);
 }
 
 /* ⑥ 模块头徽标：条数（editor.html .badge--auto）是白底灰字的信息标签，不用绿色暗示「已核对」；
@@ -307,6 +347,8 @@
   align-items: center;
   gap: 6px;
   margin-left: 0;
+  width: 100%;
+  min-width: 0;
 }
 
 .workflow-ui .proof-entry-gap {
@@ -337,14 +379,6 @@
 .workflow-ui .proof-button.proof-icon-btn:not(:disabled):hover {
   background: var(--proof-accent-soft);
   color: var(--proof-ink);
-}
-
-/* editor.html .entry-actions：条目头下方一行，放红字下划线的删除链接 */
-.workflow-ui .proof-entry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .workflow-ui .proof-confirm-entry {

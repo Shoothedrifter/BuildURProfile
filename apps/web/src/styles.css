@@ -272,7 +272,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-three-grid .proof-card.is-current { background: var(--proof-accent-soft); }
 .proof-faq { display: grid; gap: 16px; }
 
-/* 上传页两栏：左主列（披露 / 拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
+/* 上传页两栏：左主列（拖拽框 / 操作），右侧规则卡随文件状态切换。比例照 Mockup up-grid 1.6fr / .9fr */
 .proof-upload-layout {
   display: grid;
   grid-template-columns: 1.6fr .9fr;
@@ -310,10 +310,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-upload-main, .proof-upload-side { display: grid; gap: 16px; }
 .proof-upload-rules h3 { margin: 0; font-size: 18px; }
 .proof-upload-rules ul, .proof-upload-rules ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; color: var(--proof-muted); font-size: 15px; }
-/* 披露行：供应商句与「查看数据与保留说明」内联排布；细节 ul 在 <details> 内（不是本容器的 flex 子项），展开后自然独占一行 */
-.proof-privacy { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13px; color: var(--proof-muted); }
-.proof-privacy summary { cursor: pointer; color: var(--workflow-orange); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.proof-privacy ul { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 6px; }
 .proof-file-ready {
   margin-top: 24px;
   display: flex;
@@ -597,7 +593,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* 舞台默认米白（style.html pv-min），各模板再各自覆盖；换模板时底色渐变 */
 .proof-portfolio-snapshot { min-width: 0; padding: 30px; display: grid; align-content: start; gap: 16px; border-radius: 12px; background: #f6f4f0; color: #17251c; overflow: hidden; transition: background .3s; }
 .proof-portfolio-snapshot--cyber { display: block; position: relative; min-height: 420px; background: radial-gradient(circle at 58% 60%, #3c174c, #0c0c0c 64%); color: #fff; }
-.proof-portfolio-snapshot--cyber > span, .proof-portfolio-snapshot--cyber > small { display: block; position: relative; z-index: 2; }
+.proof-portfolio-snapshot--cyber > span { display: block; position: relative; z-index: 2; }
 .proof-portfolio-snapshot.proof-portfolio-snapshot--cyber > strong { display: block; position: relative; z-index: 1; margin-top: 54px; font-family: Kanit, "Arial Narrow", sans-serif; font-size: clamp(48px, 7vw, 94px); line-height: .85; text-transform: uppercase; background: linear-gradient(180deg, #fff 15%, #bdc4d9 68%, #6b6d82); color: transparent; background-clip: text; }
 .proof-portfolio-snapshot.proof-portfolio-snapshot--cyber h3 { position: absolute; z-index: 3; left: 30px; bottom: 28px; max-width: 38%; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; }
 .proof-portfolio-snapshot--cyber .proof-snapshot-avatar { position: absolute; z-index: 2; right: 0; bottom: 0; width: 64%; height: 69%; border-radius: 0; background: transparent; box-shadow: none; }
@@ -612,7 +608,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-portfolio-snapshot--cyber.proof-portfolio-snapshot--draft > b, .proof-portfolio-snapshot--cyber.proof-portfolio-snapshot--draft > h4 { display: block; }
 
 .proof-portfolio-snapshot > span { font-size: 14px; font-weight: 700; }
-.proof-portfolio-snapshot > small { font-size: 15px; }
 .proof-portfolio-snapshot > strong { font-size: clamp(40px, 5vw, 64px); line-height: 1.1; overflow-wrap: anywhere; }
 .proof-portfolio-snapshot h3 { margin: 0; font-size: clamp(20px, 2vw, 27px); line-height: 1.4; }
 .proof-snapshot-avatar { width: 88px; height: 88px; display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: #b6d5bc; font-size: 36px; font-weight: 700; }
@@ -861,7 +856,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .home-upload .proof-upload-layout { margin-top: 12px; }
 .home-upload .proof-upload-main { gap: 14px; }
 .home-upload .proof-actions { margin-top: 0; gap: 12px; }
-.home-upload .proof-privacy { font-size: 12.5px; }
 /* 拖拽框：300px 高的虚线框（upload.html .dropzone）。只改线宽与线型、不写颜色：
    基础规则已给 --proof-line，这里若用 border 简写会同特异性后置压掉悬停实线与校验失败的红边 */
 .home-upload .proof-upload-card { min-height: 300px; padding: 34px 24px; gap: 14px; border-width: 1.5px; border-style: dashed; }
@@ -883,17 +877,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* 编辑器页 */
 .proof-module-list { display: grid; gap: 24px; min-width: 0; }
 .proof-module-card { display: grid; gap: 16px; }
-/* editor.html .module-head：标题行与正文之间用一条淡分隔线隔开，标题 15px 与徽标同排 */
-.proof-module-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 12px;
-  border-bottom: 1px solid rgba(38, 38, 38, .18); }
-.proof-module-head h2 { margin: 0 auto 0 0; font-size: 15px; }
+.proof-module-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.proof-module-card[data-open] .proof-module-head { padding-bottom: 12px; border-bottom: 1px solid rgba(38, 38, 38, .18); }
+.proof-module-summary { display: flex; flex: 1 1 13rem; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.proof-module-head h2 { margin: 0; font-size: 15px; }
+.proof-module-title { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; }
+.proof-module-title > span { font-size: .74em; }
+.proof-module-disclosure { border: 0; border-radius: var(--proof-radius); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.proof-module-disclosure:hover { background: var(--proof-accent-soft); }
+.proof-module-visibility-note { flex: 1 1 14rem; margin: 0; color: var(--proof-muted); font-size: 14px; }
 .proof-module-badge { padding: 4px 12px; border: 1.5px solid var(--proof-line); border-radius: 999px;
   background: var(--proof-bg); font-size: 12px; font-weight: 700; white-space: nowrap; }
-.proof-module-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--proof-muted); }
-.proof-hidden-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 16px; border: 1.5px dashed var(--proof-line); border-radius: var(--proof-radius);
-  background: var(--proof-bg); }
-.proof-hidden-note p { margin: 0; color: var(--proof-muted); font-size: 14px; }
 .proof-module-body { display: grid; gap: 16px; }
 .proof-entry-tools { display: flex; gap: 4px; margin-left: auto; }
 .proof-entry-warn { margin: 0; padding: 10px 14px; border: 1.5px solid #b44225; border-radius: var(--proof-radius);
@@ -926,10 +920,16 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* 条目补充内容：用户手写的文字/链接/图片，浅色分区与 AI 解析内容区分 */
 .proof-supplement { margin: 0; padding: 12px 14px; border: 1px dashed #e0d2c8;
   border-radius: var(--proof-radius); display: grid; gap: 10px; }
-.proof-supplement-head { margin: 0; font-size: 13px; font-weight: 600; color: var(--proof-ink); }
+.proof-supplement-disclosure { padding: 0 14px; border: 1px dashed #e0d2c8; border-radius: var(--proof-radius); min-width: 0; }
+.proof-supplement-head { padding-block: 10px; font-size: 13px; font-weight: 600; color: var(--proof-ink); cursor: pointer; }
+.proof-supplement-body { display: grid; gap: 10px; padding-bottom: 12px; }
+.proof-supplement-section { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px dashed #e0d2c8;
+  border-radius: var(--proof-radius); }
+.proof-supplement-title { margin: 0; color: var(--proof-ink); font-size: 14px; font-weight: 700; }
+.proof-supplement-title small { color: var(--proof-muted); font-size: 12px; font-weight: 500; }
 .proof-supplement-count { margin: -6px 0 0; font-size: 12px; color: var(--proof-muted); text-align: right; }
 .proof-supplement-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  font-size: 13px; color: var(--proof-muted); }
+  font-size: 13px; color: var(--proof-muted); font-variant-numeric: tabular-nums; }
 .proof-supplement-image { display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px; align-items: end; }
 .proof-supplement-link { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 10px; align-items: end; }
@@ -938,13 +938,16 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (max-width: 700px) {
   .proof-supplement-link { grid-template-columns: minmax(0, 1fr); }
 }
-.proof-supplement-upload { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px;
-  border: 1.5px dashed var(--proof-accent); border-radius: 999px; color: var(--proof-accent);
-  font-size: 13px; cursor: pointer; }
+.proof-supplement-upload { position: relative; display: grid; place-items: center; min-height: 64px; padding: 10px 12px;
+  border: 1px dashed #baada1; border-radius: var(--proof-radius); color: var(--proof-ink);
+  font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+.proof-supplement-upload:not([data-disabled]):is(:hover, [data-dragging]) {
+  border-color: var(--workflow-orange); background: var(--proof-accent-soft);
+}
+.proof-supplement-upload[data-disabled] { color: var(--proof-muted); cursor: default; }
 .proof-supplement-upload input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
-/* 条目头「+ 图片」只是把焦点送到上面视觉隐藏的 input；用 :focus-within 而非 :focus-visible，
-   鼠标点击触发的程序化 focus() 在 Chrome 不匹配 :focus-visible，入口会点了没反应 */
 .proof-supplement-upload:focus-within { outline: 3px solid var(--proof-ink); outline-offset: 3px; }
+.proof-button.proof-supplement-add-link { justify-self: start; border: 1px dashed #baada1; border-radius: 999px; }
 .proof-supplement-note { margin: 0; font-size: 12px; color: var(--proof-muted); }
 .proof-supplement-image img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px;
   border: 1px solid #e0d2c8; justify-self: start; align-self: end; }
@@ -952,7 +955,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-supplement-image-tools { display: flex; gap: 4px; grid-column: 2; }
 .proof-fact-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .proof-fact-check { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 14px; font-size: 14px; }
-.proof-entry-move { max-width: 320px; }
+.proof-entry-edit-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
+.proof-entry-move { position: relative; }
+.proof-entry-move-list { position: absolute; z-index: 5; inset-block-start: 100%; inset-inline-end: 0; min-width: 9rem;
+  max-height: 18rem; overflow-y: auto; display: grid; padding: 4px; border: 1px solid var(--proof-line);
+  border-radius: var(--proof-radius); background: var(--proof-surface); box-shadow: 2px 2px 0 var(--proof-line); }
+.proof-entry-move-list > button { text-align: start; }
 /* editor.html .m-btn--danger：删除类操作红字 + 下划线、无边框无底色，与主按钮拉开层级 */
 .proof-danger-link { color: #b3261e; text-decoration: underline; text-underline-offset: 3px; }
 .proof-confirm-hint { padding: 12px 16px; border-left: 4px solid var(--proof-ink);
@@ -1540,7 +1548,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .resume-image-grid figure{margin:0}.resume-image-grid img{display:block;max-width:100%;height:auto;border-radius:12px}.resume-image-grid figcaption{margin-top:8px;overflow-wrap:anywhere}
 
 .proof-module-identity-note { margin: 0; color: var(--proof-muted); font-size: 13px; line-height: 1.55; }
-.proof-fact-private { align-self: center; color: var(--proof-muted); font-size: 12px; }
 
 .pixel-world {
   --pixel-page: #121212;

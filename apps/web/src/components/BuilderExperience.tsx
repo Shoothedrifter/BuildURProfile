@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, ReactNode } from "react";
-import type { DesignConfig, DesignConfigV4, JobRole, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
+import type { DesignConfig, DesignConfigV4, ResumeContent, TemplateId } from "../../../../packages/contracts/src/config";
 import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "../demo/showcaseDemo";
 import type { DraftField, ResumeDraft } from "../lib/resume";
 import type { Offer, OwnedProject } from "../lib/paymentApi";
@@ -45,13 +45,6 @@ const confirmationGroups: Array<{ key: DraftGroup; title: string; hint: string }
   { key: "campusExperience", title: "校园经历", hint: "校内组织、岗位与成果" },
   { key: "skills", title: "技能与链接", hint: "技术、工具与方法" },
   { key: "other", title: "其他内容", hint: "尚未归入以上模块的经历" }
-];
-
-// 展示方向的展示名：风格页已不再提供选择（生成固定按「前端 / 创意开发者」），只用于样张首屏的副标题
-const roles: Array<{ value: JobRole; label: string }> = [
-  { value: "ui-ux-designer", label: "UI / UX 设计师" },
-  { value: "frontend-creative-developer", label: "前端 / 创意开发者" },
-  { value: "brand-motion-copy", label: "品牌 / 动效 / 文案" }
 ];
 
 const stylePresets: Array<{
@@ -168,15 +161,14 @@ function AvatarPicker({ pixel = false, cyber = false, direct = false, enabled, p
     : <ProofCard as="section" className="proof-avatar-card" aria-labelledby="avatar-heading">{content}</ProofCard>;
 }
 
-function PortfolioSnapshot({ name, role, intro, project, projectDescription = "", photo, tone = "cyber", draftPreview = false, hidePortrait = false }: {
-  name: string; role: string; intro: string; project: string; projectDescription?: string; photo?: string | null; tone?: StylePresetId; draftPreview?: boolean; hidePortrait?: boolean;
+function PortfolioSnapshot({ name, intro, project, projectDescription = "", photo, tone = "cyber", draftPreview = false, hidePortrait = false }: {
+  name: string; intro: string; project: string; projectDescription?: string; photo?: string | null; tone?: StylePresetId; draftPreview?: boolean; hidePortrait?: boolean;
 }) {
   const displayName = name.trim() || "你的名字";
-  if (tone === "pixel") return <PixelTemplatePreview name={name} role={role} intro={intro} />;
-  if (tone === "macaron") return <MacaronTemplatePreview name={name} role={role} intro={intro} photo={photo} />;
+  if (tone === "pixel") return <PixelTemplatePreview name={name} intro={intro} />;
+  if (tone === "macaron") return <MacaronTemplatePreview name={name} intro={intro} photo={photo} />;
   return <div className={`proof-portfolio-snapshot proof-portfolio-snapshot--${tone}${draftPreview ? " proof-portfolio-snapshot--draft" : ""}${draftPreview && photo && !hidePortrait ? " proof-portfolio-snapshot--draft-portrait" : ""}`}>
     <span>{displayName} / 个人作品集</span>
-    <small>{role.trim() || "个人作品集"}</small>
     <strong>{displayName}</strong>
     <h3>{intro.trim() || "用你的经历，讲述自己的故事。"}</h3>
     <div className="proof-snapshot-avatar" aria-hidden={hidePortrait || undefined}>{hidePortrait ? null : photo ? <img src={photo} alt={draftPreview && tone === "cyber" ? "赛博科技默认中性动漫形象" : "作品集头像预览"} /> : <span aria-label="姓名首字头像">{[...displayName][0]}</span>}</div>
@@ -204,8 +196,6 @@ export type BuilderExperienceProps = {
   confirmedContent: ResumeContent | null;
   styleResumeId: string | null;
   resultResumeId: string | null;
-  // 生成用的展示方向由页面固定，风格页不再让用户选；这里只拿来写样张首屏的副标题
-  role: JobRole;
   selectedTemplate: TemplateId | null;
   generated: DesignConfig | null;
   projectId: string | null;
@@ -272,7 +262,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const publishButton = useRef<HTMLButtonElement>(null);
   const focusPublish = useRef(false);
   const {
-    phase, fileName, selectedFile, progress, error, draft, role, generated, isTouch, share, savedShares,
+    phase, fileName, selectedFile, progress, error, draft, generated, isTouch, share, savedShares,
     projects, projectId, projectPaid, offer, quotedAmountYuan, paymentIntent, shareSnapshot, resultError, exporting, photoDataUrl, photoName,
     generatingAvatar, pixelAvatarAvailability
   } = props;
@@ -401,6 +391,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const progressNumber = phase === "upload" ? 1 : phase === "confirm" ? 2 : phase === "quiz" ? 3 : phase === "result" || phase === "delivery" ? 4 : 0;
 
   return <BuilderChrome projectCount={projects.length}
+    showNavigation={phase !== "quiz"}
     onHome={() => goLanding()}
     onStart={() => goLanding("upload")}
     onProjects={() => setProjectsOpen(true)}
@@ -536,7 +527,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             <h2>实时预览 / 首屏样张</h2>
             <span className="proof-style-preview-name">{stylePresets.find((preset) => preset.id === selectedPreset)?.label ?? "风格示意"}</span>
           </div>
-          <PortfolioSnapshot name={draft?.name.value ?? props.confirmedContent?.profile.name ?? ""} role={roles.find((entry) => entry.value === role)?.label ?? ""}
+          <PortfolioSnapshot name={draft?.name.value ?? props.confirmedContent?.profile.name ?? ""}
             intro={draft?.selfEvaluation[0]?.value ?? props.confirmedContent?.profile.summary ?? ""}
             project={previewProjectTitle} projectDescription={previewProjectDescription} tone={selectedPreset ?? "cyber"}
             photo={selectedPreset === "cyber" ? "/cyber-neutral-print-anime.webp" : pixelSelected ? pixelDefaultPortrait : photoDataUrl}
@@ -567,7 +558,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           photoDataUrl={photoDataUrl} photoName={photoName}
           generating={generatingAvatar} onPhoto={props.onPhoto} onClear={props.onClearPhoto} />
         {/* 操作行：返回资料与生成并排；桌面右栏底部粘性，单栏下回到文档流 */}
-        <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p>
+        {/* <p className="editor-hint">作品集会附上已上传的原简历，HR 可直接下载，无需再次上传。分享前请确认简历中的个人信息适合公开。</p> */}
         <section className="proof-style-generate">
           {editorHref ? <a className="proof-button proof-button--secondary" href={editorHref}>← 返回资料</a>
             : <ProofButton onClick={() => go("confirm")}>← 返回资料</ProofButton>}

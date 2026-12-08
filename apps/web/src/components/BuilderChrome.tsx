@@ -7,7 +7,7 @@ import "./workflow-ui.css";
 
 export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result" | "delivery" | "mock";
 
-const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成完成"] as const;
+const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成网站"] as const;
 const phaseStep: Record<Exclude<WorkflowPhase, "landing" | "mock">, number> = {
   upload: 1,
   confirm: 2,
@@ -255,9 +255,10 @@ export function WorkflowChrome({ children, navigation, action, progress, onHome,
   </div>;
 }
 
-export function BuilderChrome({ children, projectCount, onHome, onStart, onProjects, onSample, onSection }: {
+export function BuilderChrome({ children, projectCount, showNavigation = true, onHome, onStart, onProjects, onSample, onSection }: {
   children: ReactNode;
   projectCount: number;
+  showNavigation?: boolean;
   onHome: () => void;
   onStart?: () => void;
   onProjects: () => void;
@@ -265,7 +266,7 @@ export function BuilderChrome({ children, projectCount, onHome, onStart, onProje
   onSection: (section: "about" | "process") => void;
 }) {
   return <WorkflowChrome onHome={onHome} onStart={onStart}
-    navigation={<nav aria-label="主导航">
+    navigation={showNavigation && <nav aria-label="主导航">
       <button type="button" onClick={() => onSection("about")}>产品介绍</button>
       <button type="button" onClick={onSample}>作品集样例</button>
       <button type="button" onClick={() => onSection("process")}>制作流程</button>

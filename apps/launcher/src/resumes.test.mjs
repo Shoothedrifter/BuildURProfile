@@ -22,7 +22,7 @@ async function setup(t) {
  const request=(path,method='GET',body,extra={})=>dispatchWebRequest(new Request('http://test/api/resumes/'+path,{method,headers:{cookie,'x-csrf-token':csrf,'content-type':'application/pdf','x-file-name':'fixture.pdf',...extra},...(body?{body}: {})}),handler);
  return {root,db,repo,request,handler,advance:(ms=30*86400000)=>{time+=ms;}};
 }
-async function readyResume(t) {
+async function readyResume(t, configureDraft = () => {}) {
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
  const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'history'}))).json();
  const task=await s.repo.queue.lease('worker');
@@ -32,9 +32,42 @@ async function readyResume(t) {
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items)item.included=false;
+ configureDraft(draft);
  await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
  return {...s,resumeId:parsed.resumeId};
 }
+
+test('first completion shows nonempty modules and later saves keep the chosen order and visibility', async t => {
+ const s = await readyResume(t, draft => {
+  const basic = draft.sections.find(section => section.kind === 'basicInfo');
+  const [item] = basic.items.splice(0);
+  const projects = draft.sections.find(section => section.kind === 'projects');
+  const awards = draft.sections.find(section => section.kind === 'awards');
+  projects.items = [{ ...item, itemId: 'project_one', facts: [] }, { ...item, itemId: 'project_two', order: 1, facts: [] }];
+  projects.visible = false;
+  awards.items = [{ ...item, itemId: 'award_one', facts: [] }];
+  [awards.order, projects.order] = [projects.order, awards.order];
+  draft.sections.reverse();
+ });
+ const stored = (await (await s.request(s.resumeId)).json()).draft;
+ assert.deepEqual(stored.sections.map(section => section.kind), [
+  'basicInfo', 'awards', 'projects', 'jobIntent', 'selfEvaluation', 'education', 'workExperience', 'campusExperience', 'skills', 'other'
+ ]);
+ assert.deepEqual(stored.sections.map(section => section.order), stored.sections.map((_, index) => index));
+ assert.deepEqual(stored.sections[0].items, []);
+ assert.deepEqual(stored.sections.slice(1).map(section => section.visible), [true, true, false, false, false, false, false, false, false]);
+ assert.deepEqual(stored.sections[2].items.map(item => item.itemId), ['project_one', 'project_two']);
+ const [basic] = stored.sections;
+ const other = stored.sections.find(section => section.kind === 'other');
+ [basic.order, other.order] = [other.order, basic.order];
+ stored.sections[2].visible = false;
+ const update = await s.request(s.resumeId, 'PATCH', JSON.stringify({ revision: stored.revision, draft: stored }));
+ assert.equal(update.status, 200);
+ const reopened = (await (await s.request(s.resumeId)).json()).draft;
+ assert.equal(reopened.sections.find(section => section.order === 0).kind, 'other');
+ assert.equal(reopened.sections.find(section => section.kind === 'projects').order, 2);
+ assert.equal(reopened.sections.find(section => section.kind === 'projects').visible, false);
+});
 
 test('resume history is bounded, owner-only and restoring creates a new revision',async t=>{
  const s=await readyResume(t),first=await(await s.request(s.resumeId)).json();
@@ -94,12 +127,20 @@ test('reparse candidate keeps current draft live and applies only after revision
  Object.assign(draft,{fileId:before.draft.fileId,resumeId:s.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items)item.included=false;
  draft.sections[0].items[0].title='新解析标题';
+ draft.sections.find(section => section.kind === 'projects').items = [
+  {...draft.sections[0].items[0], itemId:'candidate_order_project', facts:[]}
+ ];
+ draft.sections.find(section => section.kind === 'projects').visible = false;
  await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,before.draft.sections[0].items[0].title);
  const status=await(await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId)).json();
  assert.equal(status.status,'SUCCEEDED');assert.equal(status.mode,'overwrite');
  const applied=await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}),{'content-type':'application/json'});
- assert.equal(applied.status,200);assert.equal((await applied.json()).revision,2);
+ assert.equal(applied.status,200);
+ const appliedDraft = await applied.json();
+ assert.equal(appliedDraft.revision,2);
+ assert.equal(appliedDraft.draft.sections.find(section => section.kind === 'projects').order,5);
+ assert.equal(appliedDraft.draft.sections.find(section => section.kind === 'projects').visible,false);
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,'新解析标题');
  assert.equal((await(await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}),{'content-type':'application/json'})).json()).revision,2);
  assert.equal((await(await s.request(s.resumeId+'/versions')).json()).versions.length,2);
@@ -278,6 +319,7 @@ for (const firstCanonical of [false,true]) for (const edited of [false,true]) {
 
 test('fill-empty candidate matches stable source, adds reviewed item and never changes edited text',async t=>{
  const s=await readyResume(t),current=(await(await s.request(s.resumeId)).json()).draft;
+ current.sections.find(section => section.kind === 'projects').visible = true;
  current.sections[0].items[0].title='人工标题';
  current.sections[0].items[0].editedFields=['title'];
  current.sections[0].items[0].details='';
@@ -304,6 +346,7 @@ test('fill-empty candidate matches stable source, adds reviewed item and never c
  assert.equal(merged.sections[0].items[0].details,'模型正文');
  assert.equal(merged.sections[5].items[0].needsReview,true);
  assert.equal(merged.sections[5].items[0].included,false);
+ assert.equal(merged.sections[5].visible,true);
  assert.equal((await(await s.request(s.resumeId+'/status')).json()).status,'SUCCEEDED');
 });
 
@@ -385,9 +428,17 @@ test('OCR lease accepts only versioned source and plan POST stays private',async
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:scan.fileId,resumeId:parsed.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items){item.included=false;item.needsReview=true;}
+ draft.sections.find(section => section.kind === 'projects').items = [
+  {...draft.sections[0].items[0], itemId:'ocr_order_project', facts:[]}
+ ];
  assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,source,draft)).ok,true);
  assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'SUCCEEDED');
- assert.equal((await(await s.request(parsed.resumeId)).json()).draft.sections[0].items[0].needsReview,true);
+ const saved = (await(await s.request(parsed.resumeId)).json()).draft;
+ assert.equal(saved.sections[0].items[0].needsReview,true);
+ assert.equal(saved.sections[1].kind,'projects');
+ assert.equal(saved.sections[1].order,1);
+ assert.equal(saved.sections[1].visible,true);
+ assert.equal(saved.sections[2].visible,false);
 });
 test('mixed PDF OCR uses an independent candidate while current draft remains available',async t=>{
  const s=await setup(t),file=await(await s.request('upload','POST',pdf(2,[true,false]))).json();

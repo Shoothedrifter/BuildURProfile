@@ -123,12 +123,6 @@ it("lets a drag hover override the validation-failure tint on the upload drop zo
   expect(hover).toMatch(/cursor:\s*pointer/);
 });
 
-// 展开后的细节 ul 在 <details> 里，不是 .proof-privacy 的 flex 子项：flex-basis 对它无效，别再写回去
-it("does not declare flex-basis on the disclosure details list", () => {
-  const list = cssSource.match(/\n\.proof-privacy ul\s*\{[^}]*\}/)?.[0] ?? "";
-  expect(list).not.toMatch(/flex-basis/);
-});
-
 // upload.html .m-card：右栏卡 20px 内边距；标题到栅格的间距与风格页一致
 it("tightens the upload rules card padding and the heading gap", () => {
   const rules = cssSource.match(/\n\.home-upload \.proof-upload-rules\s*\{[^}]*\}/)?.[0] ?? "";
@@ -198,7 +192,7 @@ it("keeps the item-count badge neutral and the AI suggestion badge orange", () =
 
 // editor.html .module-head：模块头有底部分隔线，标题 15px 与徽标同排；窄屏不再放大回去
 it("separates the module head from its body and shrinks its title", () => {
-  const rule = cssSource.match(/\n\.proof-module-head\s*\{[^}]*\}/)?.[0] ?? "";
+  const rule = cssSource.match(/\n\.proof-module-card\[data-open\] \.proof-module-head\s*\{[^}]*\}/)?.[0] ?? "";
   expect(rule).toMatch(/border-bottom:\s*1px solid rgba\(38,\s*38,\s*38,\s*\.18\)/);
   const title = cssSource.match(/\n\.proof-module-head h2\s*\{[^}]*\}/)?.[0] ?? "";
   expect(title).toMatch(/font-size:\s*15px/);
