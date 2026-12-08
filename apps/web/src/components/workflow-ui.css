@@ -489,18 +489,18 @@
 }
 
 .workflow-ui .proof-column-resizer:is(:hover, :focus-visible),
-.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] .proof-column-resizer {
+.workflow-ui :is(.proof-confirm-layout, .proof-style-layout, .proof-result-layout)[data-resizing] .proof-column-resizer {
   --proof-resizer-line: var(--workflow-orange);
   --proof-resizer-grip: var(--workflow-orange);
 }
 
 /* 拖动中：指针划过 PDF iframe 不断流、不选中文本，全页保持横向拖动光标 */
-.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] {
+.workflow-ui :is(.proof-confirm-layout, .proof-style-layout, .proof-result-layout)[data-resizing] {
   cursor: col-resize;
   user-select: none;
 }
 
-.workflow-ui :is(.proof-confirm-layout, .proof-result-layout)[data-resizing] iframe {
+.workflow-ui :is(.proof-confirm-layout, .proof-style-layout, .proof-result-layout)[data-resizing] iframe {
   pointer-events: none;
 }
 
@@ -536,10 +536,15 @@
 
 /* style.html .st-layout：预览 1.35fr / 配置 1fr，间距 18px */
 .workflow-ui .proof-style-layout {
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
-  gap: 18px;
+  --proof-layout-gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(360px,
+    min(var(--proof-style-controls-width, calc((100% - var(--proof-layout-gap)) / 2.35)),
+      max(360px, calc(100% - var(--proof-layout-gap) - 360px))));
+  gap: var(--proof-layout-gap);
   margin-top: 12px;
 }
+
+.workflow-ui .proof-style-controls { position: relative; align-self: stretch; }
 
 /* 顶栏 / 舞台 / 底栏贴合，覆盖 .proof-card 的统一内边距 */
 .workflow-ui .proof-style-layout > .proof-style-preview {
@@ -576,6 +581,8 @@
   .workflow-ui .proof-style-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .workflow-ui .proof-style-layout .proof-column-resizer { display: none; }
 
   /* 单栏下粘在底部会遮挡模板卡，生成按钮回到文档流 */
   .workflow-ui .proof-style-generate {

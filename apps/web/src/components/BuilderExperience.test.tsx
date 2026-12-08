@@ -9,6 +9,62 @@ import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
 import { RESULT_INSPECTOR_WIDTH_KEY, SOURCE_PANEL_WIDTH_KEY } from "./SourceColumnResizer";
 import { BuilderExperience } from "./BuilderExperience";
 
+it('resizes the style settings with the keyboard and remembers it independently of other pages', () => {
+  localStorage.clear();
+  localStorage.setItem(RESULT_INSPECTOR_WIDTH_KEY, '460');
+  const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const panel = this.classList.contains('proof-style-controls');
+    return { width: panel ? 600 : 800, left: panel ? 818 : 0, right: panel ? 1418 : 800,
+      top: 0, bottom: 600, height: 600, x: panel ? 818 : 0, y: 0 } as DOMRect;
+  });
+  try {
+    const view = renderStyleStep();
+    const handle = screen.getByRole('separator', { name: '调整风格设置面板宽度' });
+    const controls = screen.getByRole('region', { name: '网站模板与头像' });
+    expect(controls).toContainElement(handle);
+    expect(handle).toHaveAttribute('aria-controls', controls.id);
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(controls.parentElement?.style.getPropertyValue('--proof-style-controls-width')).toBe('616px');
+    expect(localStorage.getItem(RESULT_INSPECTOR_WIDTH_KEY)).toBe('460');
+    view.unmount();
+    renderStyleStep();
+    expect(screen.getByRole('region', { name: '网站模板与头像' }).parentElement?.style
+      .getPropertyValue('--proof-style-controls-width')).toBe('616px');
+  } finally { measure.mockRestore(); localStorage.clear(); }
+});
+
+it('drags the style boundary and saves the width only after releasing it', () => {
+  localStorage.clear();
+  const capture = vi.fn();
+  const originalCapture = Object.getOwnPropertyDescriptor(Element.prototype, 'setPointerCapture');
+  Object.defineProperty(Element.prototype, 'setPointerCapture', { configurable: true, value: capture });
+  const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { width: this.classList.contains('proof-style-controls') ? 600 : 800 } as DOMRect;
+  });
+  try {
+    renderStyleStep();
+    const handle = screen.getByRole('separator', { name: '调整风格设置面板宽度' });
+    const layout = screen.getByRole('region', { name: '网站模板与头像' }).parentElement!;
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 818 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 718 });
+    expect(layout.style.getPropertyValue('--proof-style-controls-width')).toBe('700px');
+    expect(layout).toHaveAttribute('data-resizing', 'true');
+    expect(localStorage.getItem('buildurprofile:style-controls-width')).toBeNull();
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: -1000 });
+    expect(layout.style.getPropertyValue('--proof-style-controls-width')).toBe('1040px');
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 2000 });
+    expect(layout.style.getPropertyValue('--proof-style-controls-width')).toBe('360px');
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 718 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(localStorage.getItem('buildurprofile:style-controls-width')).toBe('700');
+    expect(layout).not.toHaveAttribute('data-resizing');
+  } finally {
+    measure.mockRestore(); localStorage.clear();
+    if (originalCapture) Object.defineProperty(Element.prototype, 'setPointerCapture', originalCapture);
+    else Reflect.deleteProperty(Element.prototype, 'setPointerCapture');
+  }
+});
+
 function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>[0]> = {}) {
   const props = {
     phase: "quiz" as const,
@@ -61,7 +117,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
   const generate = () => screen.getByRole("button", { name: /生成我的 Showcase/ });
   // 阶段由父组件通过 props 切换：模拟父组件响应 onPhaseChange 后的重渲染
   const rerender = (next: Partial<typeof props>) => view.rerender(<BuilderExperience {...props} {...next} />);
-  return { props, generate, rerender };
+  return { props, generate, rerender, unmount: view.unmount };
 }
 
 describe("BuilderExperience sample page", () => {

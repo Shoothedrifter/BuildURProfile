@@ -13,7 +13,7 @@ import { MacaronTemplatePreview } from "./WarmMacaronPage";
 import type { ResumeDraftV2 } from "../../../../packages/contracts/src/resume-draft";
 import { resumeApi } from "../lib/resumeApi";
 import { EditorPanel, ResumeDraftContentEditor } from "./EditorPanel";
-import { ResultInspectorResizer, useResultInspectorWidth } from "./SourceColumnResizer";
+import { ResultInspectorResizer, useResultInspectorWidth, StyleControlsResizer, useStyleControlsWidth } from "./SourceColumnResizer";
 import { openShowcasePreview } from "../lib/showcasePreview";
 import "./result-ui.css";
 import { pixelDefaultPortrait } from "./PixelWorldPage";
@@ -193,6 +193,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   const [zoom, setZoom] = useState(100);
   // 结果页右栏（编辑面板）的宽度：拖过才写进布局变量，没拖过时沿用样式表的默认范围
   const [inspectorWidth, changeInspectorWidth] = useResultInspectorWidth();
+  const [styleControlsWidth, changeStyleControlsWidth] = useStyleControlsWidth();
   const [previewError, setPreviewError] = useState("");
   // 完整样例按首页对比场景选中的模板打开；默认与首页一致（暖调马卡龙）
   const [sampleTemplate, setSampleTemplate] = useState<TemplateId>("warm-macaron-v1");
@@ -321,7 +322,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
 
     {phase === "quiz" && confirmedContent && <section className="proof-step-page">
       <StepHeader title="挑选风格与头像" description="头像可选；选择网站风格后首屏样张实时联动，再生成完整作品集。" />
-      <div className="proof-style-layout">
+      <div className="proof-style-layout"
+        style={styleControlsWidth === null ? undefined : { "--proof-style-controls-width": `${styleControlsWidth}px` } as CSSProperties}>
         <ProofCard as="section" className="proof-style-preview" aria-label="首屏实时预览">
           {/* style.html：顶栏左侧固定、右侧跟模板名，预览区紧贴顶栏换肤 */}
           <div className="proof-style-preview-bar">
@@ -336,7 +338,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           <p className="proof-style-preview-foot">{pixelSelected ? "当前样张展示默认像素角色；头像功能可用时，可以上传照片生成个性化像素 IP。" : selectedPreset === "cyber" ? "当前样张展示赛博科技默认形象。" : macaronSelected ? "马卡龙样张展示真实模板首屏；上传照片后将直接展示原图。" : "完整首屏样张会随模板更新。"}</p>
         </ProofCard>
         {/* style.html：右栏三张独立卡，模板在前——头像行为随模板切换，先选模板再看头像 */}
-        <section className="proof-style-controls" aria-label="网站模板与头像">
+        <section className="proof-style-controls" id="style-controls" aria-label="网站模板与头像">
+        <StyleControlsResizer value={styleControlsWidth} onChange={changeStyleControlsWidth} controls="style-controls" />
         <ProofCard as="section" className="proof-style-card" aria-labelledby="website-style-heading">
           <h2 id="website-style-heading">网站模板</h2>
           <div className="proof-style-options">

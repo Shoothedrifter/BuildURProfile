@@ -200,3 +200,20 @@ it("commits a dragged editing panel width once on release", () => {
   expect(screen.getByTestId("layout")).not.toHaveAttribute("data-resizing");
   expect(localStorage.getItem(RESULT_INSPECTOR_WIDTH_KEY)).toBe("460");
 });
+
+it('announces the actual clamped panel width after a narrower viewport', () => {
+  localStorage.setItem(RESULT_INSPECTOR_WIDTH_KEY, '900');
+  let panelWidth = 900;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return { width: this.classList.contains('result-inspector') ? panelWidth : 480 } as DOMRect;
+  });
+  render(<InspectorHarness />);
+  fireEvent.focus(inspectorSplitter());
+  expect(inspectorSplitter()).toHaveAttribute('aria-valuenow', '900');
+  panelWidth = 460;
+  fireEvent(window, new Event('resize'));
+  expect(inspectorSplitter()).toHaveAttribute('aria-valuemax', '460');
+  expect(inspectorSplitter()).toHaveAttribute('aria-valuenow', '460');
+  fireEvent.keyDown(inspectorSplitter(), { key: 'ArrowRight' });
+  expect(inspectorSplitter()).toHaveAttribute('aria-valuenow', '444');
+});

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-// 右侧面板的拖拽分割条，编辑页与结果页共用。它挂在右栏面板上，面板需紧跟在左侧主栏之后：
+// 右侧面板的拖拽分割条，编辑页、风格页与结果页共用。它挂在右栏面板上，面板需紧跟在左侧主栏之后：
 // 宽度与可调范围都按这两栏量出来，页面之间的差异（名称、范围、记忆键、布局变量）收在预设里
 
 // 编辑页原文面板的最小宽度：PDF 还能读的下限，与样式表默认宽度的下限一致
@@ -17,6 +17,7 @@ export const RESULT_INSPECTOR_MIN_WIDTH = 330;
 export const PREVIEW_COLUMN_MIN_WIDTH = 480;
 // 结果页编辑面板的宽度与编辑页分开记：两处的默认值和用途不同，不该互相带
 export const RESULT_INSPECTOR_WIDTH_KEY = "buildurprofile:result-inspector-width";
+export const STYLE_CONTROLS_WIDTH_KEY = "buildurprofile:style-controls-width";
 // 方向键每按一次移动的距离
 const KEYBOARD_STEP = 16;
 
@@ -47,6 +48,13 @@ const RESULT_INSPECTOR_PRESET: ColumnResizerPreset = {
   leadingMinWidth: PREVIEW_COLUMN_MIN_WIDTH,
   storageKey: RESULT_INSPECTOR_WIDTH_KEY,
   cssVar: "--proof-inspector-width"
+};
+const STYLE_CONTROLS_PRESET: ColumnResizerPreset = {
+  label: "调整风格设置面板宽度",
+  minWidth: 360,
+  leadingMinWidth: 360,
+  storageKey: STYLE_CONTROLS_WIDTH_KEY,
+  cssVar: "--proof-style-controls-width"
 };
 
 // 读取本机记住的右栏宽度；缺失、非数字或小于下限都当作没调过
@@ -82,6 +90,11 @@ export function useResultInspectorWidth(): [number | null, (width: number) => vo
   return usePanelWidth(RESULT_INSPECTOR_PRESET);
 }
 
+/** 风格页设置面板的宽度，独立于编辑页与结果页保存。 */
+export function useStyleControlsWidth(): [number | null, (width: number) => void] {
+  return usePanelWidth(STYLE_CONTROLS_PRESET);
+}
+
 type Bounds = { width: number; maxWidth: number };
 type Drag = { pointerId: number; startX: number; startWidth: number; maxWidth: number; width: number | null };
 
@@ -110,8 +123,16 @@ export function ColumnResizer({ value, onChange, controls, preset }: {
   preset: ColumnResizerPreset;
 }) {
   const drag = useRef<Drag | null>(null);
+  const handle = useRef<HTMLDivElement>(null);
   // 读屏需要数值和值域：聚焦时补量一次布局
   const [measured, setMeasured] = useState<Bounds | null>(null);
+  useEffect(() => {
+    const resize = () => {
+      if (handle.current) setMeasured(measure(handle.current, controls, preset));
+    };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [controls, preset]);
 
   // 拖动中绕过 React 直接写布局变量：编辑页很重，逐帧重渲染会卡；松手后再交回 state 对齐
   const apply = (handle: HTMLElement, next: number, maxWidth: number) => {
@@ -124,6 +145,7 @@ export function ColumnResizer({ value, onChange, controls, preset }: {
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = measure(event.currentTarget, controls, preset);
+    setMeasured(bounds);
     drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: bounds.width, maxWidth: bounds.maxWidth, width: null };
     // 捕获指针后划过 PDF iframe 也不会丢事件；布局上的 data-resizing 让样式屏蔽 iframe 与文本选择
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -145,14 +167,17 @@ export function ColumnResizer({ value, onChange, controls, preset }: {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const { width, maxWidth } = measure(event.currentTarget, controls, preset);
+    const bounds = measure(event.currentTarget, controls, preset);
+    const { width, maxWidth } = bounds;
+    setMeasured(bounds);
     // 方向键移动的是分割条本身：向左 = 右栏变宽，向右 = 右栏变窄
     onChange(clampWidth(width + (event.key === "ArrowLeft" ? KEYBOARD_STEP : -KEYBOARD_STEP), preset, maxWidth));
   };
 
-  return <div className="proof-column-resizer" role="separator" aria-orientation="vertical" tabIndex={0}
+  return <div ref={handle} className="proof-column-resizer" role="separator" aria-orientation="vertical" tabIndex={0}
     aria-label={preset.label} aria-controls={controls}
-    aria-valuemin={preset.minWidth} aria-valuemax={measured?.maxWidth} aria-valuenow={value ?? measured?.width}
+    aria-valuemin={preset.minWidth} aria-valuemax={measured?.maxWidth}
+    aria-valuenow={measured ? clampWidth(value ?? measured.width, preset, measured.maxWidth) : value ?? undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
     onKeyDown={onKeyDown} onFocus={(event) => setMeasured(measure(event.currentTarget, controls, preset))} />;
 }
@@ -173,4 +198,8 @@ export function SourceColumnResizer(props: ResizerProps) {
 /** 结果页预览 / 编辑面板之间的分割条：调整编辑面板的宽度。 */
 export function ResultInspectorResizer(props: ResizerProps) {
   return <ColumnResizer {...props} preset={RESULT_INSPECTOR_PRESET} />;
+}
+
+export function StyleControlsResizer(props: ResizerProps) {
+  return <ColumnResizer {...props} preset={STYLE_CONTROLS_PRESET} />;
 }
