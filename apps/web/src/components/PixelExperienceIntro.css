@@ -1,0 +1,58 @@
+.pixel-brain-intro {
+  --brain-progress: 1;
+  --brain-viewport: 100svh;
+  position: relative; height: calc(var(--brain-viewport) * 1.8);
+  width: 100cqi; margin-inline: calc((100% - 100cqi) / 2);
+  margin-block: 12px 0;
+}
+.pixel-brain-stage {
+  position: sticky; top: 0; height: var(--brain-viewport); overflow: hidden; isolation: isolate;
+  border-block: 1px solid var(--pixel-border); background: var(--pixel-page);
+}
+.pixel-brain-stage::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; opacity: .22;
+  background-image: radial-gradient(var(--pixel-border) 1px, transparent 1px); background-size: 16px 16px;
+  mask-image: radial-gradient(ellipse, #000, transparent 70%);
+}
+.pixel-brain-eyebrow, .pixel-brain-corner { position: absolute; top: max(88px, 10%); font-size: 12px; letter-spacing: .02em; color: var(--pixel-muted); }
+.pixel-brain-eyebrow { left: var(--pixel-gutter); }
+.pixel-brain-corner { right: var(--pixel-gutter); color: var(--pixel-accent); }
+.pixel-brain-art { position: absolute; inset: 80px 0 70px; display: flex; align-items: center; justify-content: center; gap: 0; }
+.pixel-brain-lobe { width: min(28cqi, calc(var(--brain-viewport) * .43), 360px); flex-shrink: 0; }
+.pixel-brain-lobe svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(5px 6px 0 #0008); }
+.pixel-brain-lobe--left { translate: calc(var(--brain-progress) * -1 * clamp(96px, 23cqi, 470px)) 0; }
+.pixel-brain-lobe--right { translate: calc(var(--brain-progress) * clamp(96px, 23cqi, 470px)) 0; scale: -1 1; }
+.pixel-brain-outline { fill: #75334f; }
+.pixel-brain-surface { fill: #ee87ad; }
+.pixel-brain-volume { fill: #d66b94; }
+.pixel-cortex-3 { fill: #ffc2d5; }
+.pixel-cortex-4 { fill: #c95181; }
+.pixel-brain-copy { position: absolute; left: 50%; top: 50%; width: min(28rem, 50%); translate: -50% -50%; text-align: center; opacity: var(--brain-progress); }
+.pixel-brain-signal { display: block; color: var(--pixel-accent); font-size: 32px; margin-bottom: 10px; }
+.pixel-brain-copy p { max-width: 8em; margin: 0 auto; color: var(--pixel-text); font-size: clamp(28px, 4cqi, 56px); font-weight: 750; line-height: 1.45; text-wrap: balance; }
+.pixel-brain-subtitle { display: block; max-width: 14em; margin: 12px auto 0; color: var(--pixel-muted); font-size: 13px; line-height: 1.7; }
+.pixel-world .pixel-brain-intro .pixel-brain-skip { position: absolute; bottom: 40px; right: var(--pixel-gutter); left: auto; z-index: 2; border: 0; padding: 8px 0; background: transparent; color: var(--pixel-accent); cursor: pointer; font-size: 12px; }
+.pixel-brain-conduit { position: absolute; left: 50%; bottom: 0; height: 30px; width: 2px; background: var(--pixel-accent); scale: 1 var(--brain-progress); transform-origin: bottom; }
+.pixel-brain-conduit::before { content: ''; position: absolute; width: 6px; height: 6px; left: -2px; top: -4px; background: var(--pixel-accent); }
+.pixel-brain-skip:focus-visible { outline: 2px solid var(--pixel-accent); outline-offset: 5px; }
+.pixel-experience :is(h3,h4) { scroll-margin-top: 100px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pixel-brain-intro[data-visible] .pixel-brain-lobe svg { animation: pixel-brain-breathe 2.4s steps(3, jump-none) infinite; }
+}
+@keyframes pixel-brain-breathe { 50% { translate: 0 -4px; } }
+@container pixel-world (max-width: 50rem) {
+  .pixel-brain-copy p { font-size: clamp(28px, 5cqi, 40px); }
+}
+@container pixel-world (max-width: 30rem) {
+  .pixel-brain-eyebrow, .pixel-brain-corner { top: 88px; }
+  .pixel-brain-lobe { width: min(48cqi, calc(var(--brain-viewport) * .35)); }
+  .pixel-brain-lobe--left { translate: calc(var(--brain-progress) * -28cqi) 0; }
+  .pixel-brain-lobe--right { translate: calc(var(--brain-progress) * 28cqi) 0; }
+  .pixel-brain-subtitle { font-size: 12px; }
+  .pixel-world .pixel-brain-intro .pixel-brain-skip { bottom: 112px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pixel-brain-intro { --brain-progress: 1 !important; height: var(--brain-viewport); }
+  .pixel-brain-stage { position: relative; }
+  .pixel-brain-lobe svg { animation: none !important; }
+}

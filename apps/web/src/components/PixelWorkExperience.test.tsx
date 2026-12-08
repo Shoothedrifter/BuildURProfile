@@ -17,11 +17,14 @@ function config(items: (ResumeDisplayItem & {order:number})[] = [entry('first',0
   ]}}};
 }
 
-it('places a compact opener before work without changing the confirmed module or entry order',()=>{
+it('places one chapter opener before all modules without changing the confirmed module or entry order',()=>{
   const {container}=render(<ShowcasePage config={config([entry('second',1),entry('first',0)])} />);
   const brain=screen.getByText('想法，在实践中生长');
   const work=screen.getByRole('region',{name:'实习/工作经历'});
-  expect(work).toContainElement(brain);
+  const experience=screen.getByRole('region',{name:'经历与能力'});
+  expect(experience).toContainElement(brain);
+  expect(work).not.toContainElement(brain);
+  expect(brain.compareDocumentPosition(screen.getByRole('heading',{name:'教育背景'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(brain.compareDocumentPosition(within(work).getByRole('heading',{name:'实习/工作经历'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect([...container.querySelectorAll('.pixel-resume-section > h3, .pixel-work-heading h3')].map(e=>e.textContent))
     .toEqual(['教育背景','实习/工作经历','技能工具箱']);
@@ -39,13 +42,13 @@ it('locates a work record by keyboard-accessible button while keeping every reco
   expect(screen.getByText('second的已确认正文')).toBeVisible();
 });
 
-it('recovers the current record when that entry is removed and omits the opener without work',()=>{
+it('recovers the current work record while retaining the chapter opener without work',()=>{
   const {rerender}=render(<ShowcasePage config={config()} />);
   fireEvent.click(screen.getByRole('button',{name:'定位经历 2：second'}));
   rerender(<ShowcasePage config={config([entry('first',0)])} />);
   expect(screen.getByRole('button',{name:'定位经历 1：first'})).toHaveAttribute('aria-pressed','true');
   rerender(<ShowcasePage config={config([])} />);
-  expect(screen.queryByText('想法，在实践中生长')).not.toBeInTheDocument();
+  expect(screen.getByText('想法，在实践中生长')).toBeInTheDocument();
   expect(screen.queryByRole('navigation',{name:'工作经历存档'})).not.toBeInTheDocument();
 });
 
@@ -81,7 +84,7 @@ it('locates the beginning of an oversized record so its heading remains readable
   const scroll=vi.fn();
   Object.defineProperty(card,'scrollIntoView',{value:scroll,configurable:true});
   try{
-    fireEvent.click(screen.getByRole('button',{name:'直接阅读经历'}));
+    fireEvent.click(screen.getByRole('button',{name:'定位经历 1：first'}));
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({block:'start'}));
     expect(card).toHaveFocus();
   }finally{box.mockRestore();delete (card as unknown as {scrollIntoView?:unknown}).scrollIntoView;}
