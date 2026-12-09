@@ -464,10 +464,12 @@ async def test_real_node_canonical_graph_commits_private_draft(monkeypatch, vari
 
 
 @pytest.mark.asyncio
-async def test_real_node_semantic_graph_prepares_compiles_and_commits_source_bound_draft():
+@pytest.mark.parametrize('version,grouping', [('resume-parse-v8','0'),('resume-parse-v10','1')])
+async def test_real_node_semantic_graph_prepares_compiles_and_commits_source_bound_draft(version,grouping):
     from buildurprofile_agent.providers.text_model import ResumeTextModelError
     token="s"*64
-    env={**os.environ,"AGENT_SERVICE_TOKEN":token,"RESUME_CANONICAL_ENABLED":"1","RESUME_SEMANTIC_ENABLED":"1","AGENT_TEST_OCR":"0"}
+    env={**os.environ,"AGENT_SERVICE_TOKEN":token,"RESUME_CANONICAL_ENABLED":"1","RESUME_SEMANTIC_ENABLED":"1",
+         "RESUME_SKILL_GROUPING_ENABLED":grouping,"AGENT_TEST_OCR":"0"}
     proc=subprocess.Popen(["node","apps/agent/tests/fixtures/bridge-server.mjs"],cwd=ROOT,env=env,
                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
@@ -475,9 +477,16 @@ async def test_real_node_semantic_graph_prepares_compiles_and_commits_source_bou
         client=NodeAgentClient(endpoint["baseUrl"],token)
         try:
             task=await client.lease_resume("semantic_bridge")
-            assert task.workflow_version=="resume-parse-v8"
+            assert task.workflow_version==version
             assert await client.resume_layout_plan(task) is None
-            calls=[]
+            calls=[];inputs=[]
+            original_input=client.resume_structure_input
+            async def observe_input(task,layout):
+                result=await original_input(task,layout)
+                inputs.append(result['version'])
+                if version=='resume-parse-v10':assert isinstance(result['skillGroups'],list)
+                return result
+            client.resume_structure_input=observe_input
             class Offline:
                 async def generate_json(self,name,schema,prompt):
                     calls.append(name)
@@ -487,6 +496,7 @@ async def test_real_node_semantic_graph_prepares_compiles_and_commits_source_bou
                        workflow_version=task.workflow_version,stage="queued")
             await graph.graph.ainvoke(state)
             assert "resume_structure_v1" in calls
+            assert inputs==['resume-structure-input-v2' if version=='resume-parse-v10' else 'resume-structure-input-v1']
             snapshot=await client.resume_layout_plan(task)
             assert snapshot["plan"]["version"]=="resume-parse-plan-v3"
             assert snapshot["plan"]["planning"]==dict(method="rules-fallback",reasonCode="MODEL_UNAVAILABLE")

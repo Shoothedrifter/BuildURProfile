@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { materializeResumeSource } from '../../../contracts/src/resume-layout.ts';
 import { normalizeEvidence, removeWhitespace } from '../../../contracts/src/resume-unicode.ts';
 
-export const isSemanticWorkflow = version => ['resume-parse-v8', 'resume-parse-v9'].includes(version);
+export const isSkillGroupingWorkflow = version => ['resume-parse-v10', 'resume-parse-v11'].includes(version);
+export const isSemanticWorkflow = version => ['resume-parse-v8', 'resume-parse-v9'].includes(version) || isSkillGroupingWorkflow(version);
 export const isCanonicalWorkflow = version => ['resume-parse-v6', 'resume-parse-v7'].includes(version) || isSemanticWorkflow(version);
 
 function requireMatch(condition) {

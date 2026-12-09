@@ -65,7 +65,7 @@
 `pixel-world-v1` 的已保存简历生成不接收照片。基础作品完成后，若 `GET /api/avatar-styles` 返回 `pixel-halfbody-v1`，可用 `{config, portraitAssetId, idempotencyKey}` 提交独立头像任务，服务端绑定 `pixel-halfbody-v1`。任务产物只能凭所属会话预览，保存项目和正式分享使用默认角色；单文件 HTML 导出可嵌入当前会话的有效 v10 头像。章节标签的像素字体经公开 `GET /api/pixel-font?text=` 返回按需 woff2 子集，离线导出改内嵌 data URI。
 新 Agent 路径仅接受服务端投影的 `resume-v3`；客户端不能通过旧 brief 路径自报新版本 content。revision 不匹配返回 409；无效链接、图片归属或格式错误在入队前拒绝，任务和图片复制事务回滚。旧合同仍可供已有项目和任务读取。
 
-PDF 上传接受符合大小、页数和加密规则的扫描件，并记录无文字页。普通 `POST /api/resumes/parse` 仍可能返回 `PDF_NO_TEXT`；用户明确选择后可携带 `ocrRequested:true` 对同一未过期 `fileId` 重试。混合 PDF 的 `POST /api/resumes/:id/reparse-candidates` 可携带 `ocrRequested:true`，由独立任务生成候选，不改变当前草稿。启用 Canonical 后新 PDF/OCR 任务默认使用 v8/v9、`resume-source-v3` 和来源绑定的模型语义规划；旧 v2-v7 继续按原合同处理。结构输入和最终计划接口仅接受服务令牌与有效租约，最终快照不可被重试改写。接口版本、规则回退开关和规划数据边界见[架构说明](../shared/architecture.md)。
+PDF 上传接受符合大小、页数和加密规则的扫描件，并记录无文字页。普通 `POST /api/resumes/parse` 仍可能返回 `PDF_NO_TEXT`；用户明确选择后可携带 `ocrRequested:true` 对同一未过期 `fileId` 重试。混合 PDF 的 `POST /api/resumes/:id/reparse-candidates` 可携带 `ocrRequested:true`，由独立任务生成候选，不改变当前草稿。启用 Canonical 后新 PDF/OCR 任务默认使用 v10/v11、带来源技能类别的结构规划输入 v2、`resume-source-v3` 和来源绑定的模型语义规划；旧 v2-v9 继续按原合同处理。结构输入和最终计划接口仅接受服务令牌与有效租约，最终快照不可被重试改写。接口版本、规则回退开关和规划数据边界见[架构说明](../shared/architecture.md)。
 
 `GET /api/resumes/:id/images` 列出尚未被已保存草稿引用的属主图片（稳定 ID、原条目 ID、MIME 和大小），供用户恢复或逐张删除，不执行批量回收。`POST /api/resumes/:id/images` 上传私有补充图片；新客户端携带 `x-resume-item` 以支持条目限额。`DELETE /api/resumes/:id/images/:imageId` 仅删除尚未被已保存草稿引用的图片；移除已保存图片须先保存草稿，服务端删除失去引用的旧图。限制与生命周期见[架构说明](../shared/architecture.md#简历图片与作品资产)。
 

@@ -32,7 +32,7 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 新图顺序为：校验输入 → 选择 Skill 计划 → 固定模板映射 → 注入确认内容 → 可选肖像 → 最终 QA → 提交配置。旧图保留评分节点。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
 
-简历上传后由独立队列和 LangGraph 图解析。关闭 `RESUME_CANONICAL_ENABLED` 时新任务使用 v4/v5，旧 v2-v7 任务继续按原合同执行。启用 Canonical 后新任务默认使用 `resume-parse-v8/v9`：Agent 提取带坐标的不可变来源，Web 生成带稳定 ID 的结构输入，模型选择来源片段并规划模块、条目及身份候选；Web 回源编译和验证 `resume-parse-plan-v3`，保存最终私有快照。遗漏正文进入待核对的其他内容，模型无权丢弃正文或创造身份值；结构规划失败则固化带核对标记的规则兜底结果。Agent 根据最终引用物化来源，再用 `resume.format.v4` 整理普通条目，格式化不改变语义规划的归属。规划与格式化共享时间预算。用户主动选择 OCR 时，仅识别缺少原生文字的扫描页。Web 入库时从快照重新物化并验证来源、条目归属、原文和身份事实。设置 `RESUME_SEMANTIC_ENABLED=0` 可将新 Canonical 任务回退到 v6/v7。版本、隐私边界和模型配置见 [Agent 文档](../agent/README.md)。
+简历上传后由独立队列和 LangGraph 图解析。关闭 `RESUME_CANONICAL_ENABLED` 时新任务使用 v4/v5，旧 v2-v9 任务继续按原合同执行。启用 Canonical 后新任务默认使用 `resume-parse-v10/v11`：Agent 提取带坐标的不可变来源，Web 生成带稳定 ID 的结构输入，模型选择来源片段并规划模块、条目及身份候选；Web 回源编译和验证 `resume-parse-plan-v3`，保存最终私有快照。遗漏正文进入待核对的其他内容，模型无权丢弃正文或创造身份值；结构规划失败则固化带核对标记的规则兜底结果。Agent 根据最终引用物化来源，再用 `resume.format.v4` 整理普通条目，格式化不改变语义规划的归属。规划与格式化共享时间预算。用户主动选择 OCR 时，仅识别缺少原生文字的扫描页。Web 入库时从快照重新物化并验证来源、条目归属、原文和身份事实。技能类别在结构规划、失败兜底、格式化和最终展示中保持独立，同类别的工具不逐个拆条，语言能力可以作为独立技能。来源合法但违反类别边界时，只修复技能范围。设置 `RESUME_SKILL_GROUPING_ENABLED=0` 可将新任务回退到 v8/v9；设置 `RESUME_SEMANTIC_ENABLED=0` 可将新 Canonical 任务回退到 v6/v7。版本、隐私边界和模型配置见 [Agent 文档](../agent/README.md)。
 
 十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，已有任务按 ID 查询、取消和继续执行。
 
@@ -61,12 +61,12 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 | `POST /tasks/:id/fail` | `{leaseToken,errorCode,retryable}` → `{ok}` |
 | `POST /tasks/:id/ack-cancel` | `{leaseToken}` → `{ok}` |
 | `POST /resume-tasks/lease` | `{workerId,waitMs?,supportedResumeWorkflows?}` → `204` 或解析任务及租约 |
-| `POST /resume-tasks/:id/structure-input` | 仅 v8/v9：`x-agent-lease` + `resume-layout-v1` → 脱敏的 `resume-structure-input-v1`，验证私有 PDF 元数据和有效租约，不保存半成品快照；超限返回 `413 INPUT_LIMIT`，Agent 直接提交规则兜底 |
-| `POST /resume-tasks/:id/layout-plan` | v6/v7 仍提交原 `resume-layout-v1`；v8/v9 提交 `{layout,proposal,fallbackReason?}`，提案可为 `null`。Web 独立编译并验证原件哈希、文件归属、页数、OCR 页和期限，保存最终不可变快照。JSON 最多 8 MiB |
-| `GET /resume-tasks/:id/layout-plan` | v6-v9 的 `x-agent-lease` → `{layout,plan}`，快照尚未创建时返回 `404`。v6/v7 的计划固定为 v2，v8/v9 固定为 v3 |
-| `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft}` → `{ok}`。v6-v9 必须提交与快照一致的 `resume-source-v3`；v8/v9 的最终分类不能在摘要阶段改变 |
+| `POST /resume-tasks/:id/structure-input` | v8-v11：`x-agent-lease` + `resume-layout-v1` → 脱敏的结构输入；v8/v9 使用 `resume-structure-input-v1`，v10/v11 使用含来源类别线索的 [`resume-structure-input-v2`](../../packages/contracts/schema/resume-structure-input.v2.json)，验证私有 PDF 元数据和有效租约，不保存半成品快照；超限返回 `413 INPUT_LIMIT`，Agent 直接提交规则兜底 |
+| `POST /resume-tasks/:id/layout-plan` | v6/v7 仍提交原 `resume-layout-v1`；v8-v11 提交 `{layout,proposal,fallbackReason?}`，提案可为 `null`。Web 独立编译并验证原件哈希、文件归属、页数、OCR 页和期限，保存最终不可变快照。JSON 最多 8 MiB |
+| `GET /resume-tasks/:id/layout-plan` | v6-v11 的 `x-agent-lease` → `{layout,plan}`，快照尚未创建时返回 `404`。v6/v7 的计划固定为 v2，v8-v11 固定为 v3 |
+| `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft}` → `{ok}`。v6-v11 必须提交与快照一致的 `resume-source-v3`；v8-v11 的最终分类不能在摘要阶段改变 |
 
-除文件和图片传输外使用 JSON。旧解析 Worker 仍可使用 `supportsPresentationHighlights: true` 声明支持 v4/v5。v6-v9 仅由 `supportedResumeWorkflows` 显式包含该版本的 Worker 领取。生成 Worker 继续通过 `supportsPresentationHighlights` 和 `supportsPixelWorld` 声明支持的合同。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。最终语义计划的 Schema 为 [`resume-parse-plan.v3.json`](../../packages/contracts/schema/resume-parse-plan.v3.json)，当前模型提案使用支持单元内逐字片段的 [`resume-structure-proposal.v2.json`](../../packages/contracts/schema/resume-structure-proposal.v2.json)，并兼容 v1 整单元提案。
+除文件和图片传输外使用 JSON。旧解析 Worker 仍可使用 `supportsPresentationHighlights: true` 声明支持 v4/v5。v6-v11 仅由 `supportedResumeWorkflows` 显式包含该版本的 Worker 领取。生成 Worker 继续通过 `supportsPresentationHighlights` 和 `supportsPixelWorld` 声明支持的合同。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。最终语义计划的 Schema 为 [`resume-parse-plan.v3.json`](../../packages/contracts/schema/resume-parse-plan.v3.json)，当前模型提案使用支持单元内逐字片段的 [`resume-structure-proposal.v2.json`](../../packages/contracts/schema/resume-structure-proposal.v2.json)，并兼容 v1 整单元提案。
 
 ## 可靠性与存储
 

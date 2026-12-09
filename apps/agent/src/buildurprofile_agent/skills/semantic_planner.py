@@ -18,6 +18,8 @@ from importlib.resources import files
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING
 from buildurprofile_agent.providers.text_model import FormattedOutputError, ResumeTextModelError
 from buildurprofile_agent.transport.node_api import CancelRequested, LeaseLost
+from .skill_grouping import prepare_skill_groups, validate_skill_groups, SkillGroupingInputLimit
+from .structure_recovery import retain_grouping_candidate
 
 
 PLANNING_TIMEOUT_SECONDS = 60.0
@@ -147,8 +149,8 @@ def validate_proposal(answer, units):
     return json.loads(json.dumps(answer, ensure_ascii=False))
 
 
-def _prompt_units(data):
-    if (not isinstance(data, dict) or data.get("version") != "resume-structure-input-v1"
+def _prompt_units(data, expected_version="resume-structure-input-v1"):
+    if (not isinstance(data, dict) or data.get("version") != expected_version
             or not isinstance(data.get("units"), list)):
         _invalid()
     units = data["units"]
@@ -195,15 +197,27 @@ def _prompt_headings(data):
 
 
 async def plan_structure(inputs, grants):
+    return await _plan_structure(inputs, grants, grouped=False)
+
+
+async def plan_structure_grouped(inputs, grants):
+    return await _plan_structure(inputs, grants, grouped=True)
+
+
+async def _plan_structure(inputs, grants, *, grouped):
+    last_source_valid=None
     def fallback(code):
+        if grouped and last_source_valid is not None:
+            return {"proposal": last_source_valid, "fallbackReason": "INVALID_PROPOSAL"}
         return {"proposal": None, "fallbackReason": code}
 
     try:
         data = inputs.get("structureInput")
-        units = _prompt_units(data)
+        units = _prompt_units(data, "resume-structure-input-v2" if grouped else "resume-structure-input-v1")
         if units is None:
             return fallback("INPUT_LIMIT")
         headings = _prompt_headings(data)
+        grouping = prepare_skill_groups(data) if grouped else None
         if sum(len(u["text"]) for u in units) + sum(len(h["text"]) for h in headings) > MAX_INPUT_CHARS:
             return fallback("INPUT_LIMIT")
         instruction = (
@@ -287,15 +301,42 @@ async def plan_structure(inputs, grants):
             "identityKeys permit that key, never from project contacts. Contact placeholders contain "
             "no actual contact value; select their IDs. Return only the JSON proposal.\n"
         )
-        prompt = instruction + json.dumps({"headings": headings, "units": units}, ensure_ascii=False)
+        payload={"headings": headings, "units": units}
+        if grouped:
+            instruction=instruction.removesuffix("\n") + (
+                " The skillGroups list gives source-backed capability categories, not a fixed taxonomy. "
+                "Keep different required groups in different skills entries. Keep all tools and continuation "
+                "text from the same category in ONE skills entry; do not create one entry per tool. "
+                "For every required group, cover every meaningful body phrase and preserve its labels. "
+                "Its labels belong to its unique skills entry when any body remains skills. "
+                "Independent honors may instead move wholly or partly to awards; when no body remains "
+                "skills, keep the labels with an entry owning that group's body, never a heading-only other. "
+                "When multiple categories share one unit, select exact non-overlapping fragments for each "
+                "category instead of claiming the whole unit. The provided quotes identify local source "
+                "evidence only: use a sufficiently complete, unique quote from the unit. "
+                "Weak groups are advisory. A short unlabelled tool list may stay one entry. "
+                "Do not invent categories or force a fixed number of skill entries.\n")
+            payload["skillGroups"]=grouping.prompt
+        prompt = instruction + json.dumps(payload, ensure_ascii=False)
         schema=_request_schema(units)
         if len(prompt)+len(json.dumps(schema,ensure_ascii=False)) > MAX_PROMPT_CHARS:
             return fallback("INPUT_LIMIT")
         model = grants["text_model"]
 
         async def attempt(candidate):
+            nonlocal last_source_valid
             answer = await candidate.generate_json("resume_structure_v1", copy.deepcopy(schema), prompt)
-            return validate_proposal(answer, units)
+            answer=validate_proposal(answer, units)
+            if grouped:
+                try:validate_skill_groups(answer, grouping)
+                except FormattedOutputError as error:
+                    if getattr(error,'reason',None)=='SKILL_GROUPING':
+                        # Keep trying healthy model candidates. If all fail,
+                        # Web can repair skills without losing other decisions.
+                        last_source_valid=answer
+                        retain_grouping_candidate(answer)
+                    raise
+            return answer
 
         async with asyncio.timeout(PLANNING_TIMEOUT_SECONDS):
             runner = getattr(model, "run_with_fallback", None)
@@ -317,6 +358,8 @@ async def plan_structure(inputs, grants):
         return fallback("MODEL_TIMEOUT")
     except ResumeTextModelError as error:
         return fallback("MODEL_TIMEOUT" if error.reason == "REQUEST_TIMEOUT" else "MODEL_UNAVAILABLE")
+    except SkillGroupingInputLimit:
+        return fallback("INPUT_LIMIT")
     except (FormattedOutputError, ValueError, TypeError, KeyError):
         return fallback("INVALID_PROPOSAL")
     except Exception:

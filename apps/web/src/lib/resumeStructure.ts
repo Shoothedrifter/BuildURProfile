@@ -1,9 +1,11 @@
 /** Semantic planning sees bounded, source-bound units. Only the compiler reads original values. */
 import {validateResumeLayout,validateResumeParsePlanV2,validateResumeParsePlanV3,type ResumeLayoutV1,type ResumeParsePlanV2,type ResumeParsePlanV3,type LayoutRef,type LayoutAnchor,type IdentityField,type StructureFailureCode} from '../../../../packages/contracts/src/resume-layout.ts';
-import {validateResumeStructureInput,validateResumeStructureProposal,type ResumeStructureInputV1,type ResumeStructureUnit,type ResumeStructureProposal,type IdentityKey} from '../../../../packages/contracts/src/resume-structure.ts';
+import {validateResumeStructureInput,validateResumeStructureProposal,type ResumeStructureInputV1,type ResumeStructureInputV2,type ResumeStructureUnit,type ResumeStructureProposal,type IdentityKey} from '../../../../packages/contracts/src/resume-structure.ts';
 import {comparableEmail,decorationOnly,lowercaseEmail,normalizeEvidence,removeWhitespace} from '../../../../packages/contracts/src/resume-unicode.ts';
 import {planFromLayout} from './resumeLayout.ts';
 import {sectionNames} from './resume.ts';
+import {detectResumeSkillSections} from './resumeSkillGroups.ts';
+import {repairResumeSkillEntries} from './resumeSkillFallback.ts';
 const reasons=new Set<StructureFailureCode>(['MODEL_TIMEOUT','MODEL_UNAVAILABLE','INVALID_PROPOSAL','INPUT_LIMIT']);
 export class SourceCapacityError extends Error {
  constructor(){super('SOURCE_LIMIT');this.name='SourceCapacityError';}
@@ -302,6 +304,11 @@ export function prepareResumeStructure(raw:unknown,rawRulePlan?:ResumeParsePlanV
  const headings=rulePlan.nonContentRefs.filter(r=>r.reason==='heading').map(r=>({text:refsText(layout,[r]),page:byId.get(r.spanId)!.page,bbox:[...byId.get(r.spanId)!.bbox]}));
  return validateResumeStructureInput({version:'resume-structure-input-v1',fileId:layout.fileId,sourceRevision:layout.sourceRevision,units,headings});
 }
+export function prepareResumeSkillStructure(raw:unknown,rawRulePlan?:ResumeParsePlanV2):ResumeStructureInputV2 {
+ const layout=validateResumeLayout(raw),rule=rawRulePlan?validateResumeParsePlanV2(rawRulePlan,layout):safeRulePlan(layout);
+ const base=prepareResumeStructure(layout,rule),{skillGroups}=detectResumeSkillSections(layout,rule,base.units);
+ return validateResumeStructureInput({...base,version:'resume-structure-input-v2',skillGroups});
+}
 function addAnchors(anchors:LayoutAnchor[],kind:LayoutAnchor['kind'],units:ResumeStructureUnit[],review:boolean) {
  const first=anchors.length;
  let refs:LayoutRef[]=[],length=0;
@@ -397,13 +404,23 @@ function selectProposal(layout:ResumeLayoutV1,proposal:ResumeStructureProposal,u
  }
  return {entries,remaining,nonContent};
 }
-export function compileResumeStructure(raw:unknown,rawProposal:unknown|null,options:{fallbackReason?:StructureFailureCode}={}):ResumeParsePlanV3 {
+function compileStructure(raw:unknown,rawProposal:unknown|null,options:{fallbackReason?:StructureFailureCode},skillGrouping:boolean):ResumeParsePlanV3 {
  const layout=validateResumeLayout(raw),rulePlan=safeRulePlan(layout),{units,nonContent,identityEvidence}=parts(layout,rulePlan);
+ const detected=skillGrouping?detectResumeSkillSections(layout,rulePlan,units):null;
  let proposal:ResumeStructureProposal|null=null,selected:ReturnType<typeof selectProposal>|null=null;
+ let repairable:ReturnType<typeof selectProposal>|null=null;
  let reason:StructureFailureCode=options.fallbackReason&&reasons.has(options.fallbackReason)?options.fallbackReason:'MODEL_UNAVAILABLE';
  if(rawProposal!==null) {
-  try {proposal=validateResumeStructureProposal(rawProposal,prepareResumeStructure(layout,rulePlan));selected=selectProposal(layout,proposal,units);}
-  catch(error){proposal=null;selected=null;reason=error instanceof Error&&error.message==='INPUT_LIMIT'?'INPUT_LIMIT':'INVALID_PROPOSAL';}
+  try {proposal=validateResumeStructureProposal(rawProposal,skillGrouping?prepareResumeSkillStructure(layout,rulePlan):prepareResumeStructure(layout,rulePlan));selected=selectProposal(layout,proposal,units);}
+  catch(error){
+   if(skillGrouping&&error instanceof Error&&error.message==='SKILL_GROUPING'){
+    // A source-valid proposal can be repaired locally without replacing its
+    // otherwise valid project/education/work classifications with old rules.
+    const sourceValid=validateResumeStructureProposal(rawProposal,prepareResumeStructure(layout,rulePlan));
+    repairable=selectProposal(layout,sourceValid,units);
+   }
+   proposal=null;selected=null;reason=error instanceof Error&&error.message==='INPUT_LIMIT'?'INPUT_LIMIT':'INVALID_PROPOSAL';
+  }
  }
  const anchors:LayoutAnchor[]=[];
  addAnchors(anchors,'basicInfo',units.filter(u=>u.private),false);
@@ -414,6 +431,19 @@ export function compileResumeStructure(raw:unknown,rawProposal:unknown|null,opti
   }
   nonContent.push(...selected.nonContent);
   addAnchors(anchors,'other',selected.remaining,true);
+ } else if(detected) {
+  const rules=rulePlan.anchors.map(a=>{
+   const own=units.filter(u=>!u.private&&u.sourceRefs.every(r=>a.sourceRefs.some(o=>o.spanId===r.spanId&&o.start<=r.start&&o.end>=r.end)));
+   own.forEach(u=>claimed.add(u.unitId));return{kind:a.kind==='basicInfo'?'other' as const:a.kind,units:own};
+  });
+  const repaired=repairResumeSkillEntries({layout,units,sections:detected.sections,
+   entries:repairable?.entries??rules,remaining:repairable?.remaining??units.filter(u=>!u.private&&!claimed.has(u.unitId)),preserveNonSkills:Boolean(repairable)});
+  for(const entry of repaired.entries){
+   const pieces=entry.sourceRefs.map(ref=>({...units.find(u=>u.sourceRefs.some(r=>r.spanId===ref.spanId&&r.start<ref.end&&r.end>ref.start))!,sourceRefs:[ref]}));
+   addAnchors(anchors,entry.kind,pieces,entry.needsReview);
+  }
+  if(repairable)nonContent.push(...repairable.nonContent);
+  if(repaired.nonContentRefs)nonContent.push(...repaired.nonContentRefs);
  } else {
   for(const a of rulePlan.anchors) {
    const own=units.filter(u=>!u.private&&u.sourceRefs.every(r=>a.sourceRefs.some(o=>o.spanId===r.spanId&&o.start<=r.start&&o.end>=r.end)));
@@ -426,9 +456,22 @@ export function compileResumeStructure(raw:unknown,rawProposal:unknown|null,opti
   anchors,identityFields:resolveIdentity(layout,units,anchors,proposal,identityEvidence),nonContentRefs:nonContent,
   planning:proposal?{method:'model',reasonCode:null}:{method:'rules-fallback',reasonCode:reason}};
  if(!proposal&&anchors.reduce((sum,anchor)=>sum+anchor.sourceRefs.length,0)>5000)throw new SourceCapacityError();
+ if(detected){
+  // A category which cannot fit one item is a source-contract capacity
+  // failure, rather than permission to silently create several same-class
+  // template controls or drop part of its evidence.
+  for(const g of detected.skillGroups.filter(g=>g.required))if(anchors.filter(a=>a.kind==='skills'
+   &&a.sourceRefs.some(r=>g.contentRefs.some(o=>o.spanId===r.spanId&&r.start<o.end&&r.end>o.start))).length>1)throw new SourceCapacityError();
+ }
  try {return validateResumeParsePlanV3(plan,layout);}
  catch(error) {
-  if(proposal)return compileResumeStructure(layout,null,{fallbackReason:'INVALID_PROPOSAL'});
+  if(proposal)return compileStructure(layout,null,{fallbackReason:'INVALID_PROPOSAL'},skillGrouping);
   throw error;
  }
+}
+export function compileResumeStructure(raw:unknown,rawProposal:unknown|null,options:{fallbackReason?:StructureFailureCode}={}):ResumeParsePlanV3 {
+ return compileStructure(raw,rawProposal,options,false);
+}
+export function compileResumeSkillStructure(raw:unknown,rawProposal:unknown|null,options:{fallbackReason?:StructureFailureCode}={}):ResumeParsePlanV3 {
+ return compileStructure(raw,rawProposal,options,true);
 }

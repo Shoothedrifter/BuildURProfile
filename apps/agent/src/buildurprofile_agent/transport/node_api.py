@@ -51,9 +51,10 @@ class AgentTask:
                    value.get("styleId"), value.get("outputAssetId"))
 
 
-SEMANTIC_RESUME_WORKFLOWS = frozenset({"resume-parse-v8", "resume-parse-v9"})
+GROUPED_SEMANTIC_RESUME_WORKFLOWS = frozenset({"resume-parse-v10", "resume-parse-v11"})
+SEMANTIC_RESUME_WORKFLOWS = frozenset({"resume-parse-v8", "resume-parse-v9"}) | GROUPED_SEMANTIC_RESUME_WORKFLOWS
 CANONICAL_RESUME_WORKFLOWS = frozenset({"resume-parse-v6", "resume-parse-v7"}) | SEMANTIC_RESUME_WORKFLOWS
-OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7", "resume-parse-v9"})
+OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7", "resume-parse-v9", "resume-parse-v11"})
 HIGHLIGHT_RESUME_WORKFLOWS = frozenset({"resume-parse-v4", "resume-parse-v5"}) | CANONICAL_RESUME_WORKFLOWS
 RESUME_WORKFLOWS = {"resume-parse-v2"} | OCR_RESUME_WORKFLOWS | HIGHLIGHT_RESUME_WORKFLOWS
 
@@ -83,8 +84,8 @@ class ResumeParseTask:
         if pages is not None and (not isinstance(pages, list) or any(type(page) is not int or page < 1 or page > value["pageCount"] for page in pages) or len(pages) != len(set(pages))):
             raise ValueError("Invalid OCR page list")
         # Historical uploads may lack blank-page metadata (null), so OCR rediscovers it.
-        if (version in {"resume-parse-v5", "resume-parse-v7", "resume-parse-v9"} and pages == []
-                or version in {"resume-parse-v4", "resume-parse-v6", "resume-parse-v8"} and pages != []):
+        if (version in {"resume-parse-v5", "resume-parse-v7", "resume-parse-v9", "resume-parse-v11"} and pages == []
+                or version in {"resume-parse-v4", "resume-parse-v6", "resume-parse-v8", "resume-parse-v10"} and pages != []):
             raise ValueError("Invalid OCR page list")
         return cls(value["id"], value["leaseToken"], version,
                    value["resumeId"], value["fileId"], value["pageCount"],

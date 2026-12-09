@@ -14,12 +14,14 @@ const STAGES = ['queued', 'validate_source', 'extract_layout', 'ocr_pages', 'cla
 const ERRORS = new Set(['PARSE_TIMEOUT', 'PARSE_FAILED', 'FILE_TYPE_INVALID', 'PDF_PAGE_LIMIT', 'PDF_ENCRYPTED', 'PDF_NO_TEXT',
   'OCR_UNAVAILABLE','OCR_LANGUAGE_MISSING','OCR_TIMEOUT','OCR_NO_TEXT','OCR_FAILED','REVISION_CONFLICT']);
 const iso = value => new Date(value).toISOString().replace('.000Z', 'Z');
-const usesOcr = version => ['resume-parse-v3','resume-parse-v5','resume-parse-v7','resume-parse-v9'].includes(version);
+const usesOcr = version => ['resume-parse-v3','resume-parse-v5','resume-parse-v7','resume-parse-v9','resume-parse-v11'].includes(version);
 const supportsHighlights = version => version === 'resume-parse-v4' || version === 'resume-parse-v5' || isCanonicalWorkflow(version);
 const newWorkflow = ocrRequested => process.env.RESUME_CANONICAL_ENABLED === '1'
   ? process.env.RESUME_SEMANTIC_ENABLED === '0'
     ? (ocrRequested ? 'resume-parse-v7' : 'resume-parse-v6')
-    : (ocrRequested ? 'resume-parse-v9' : 'resume-parse-v8')
+    : process.env.RESUME_SKILL_GROUPING_ENABLED === '0'
+      ? (ocrRequested ? 'resume-parse-v9' : 'resume-parse-v8')
+      : (ocrRequested ? 'resume-parse-v11' : 'resume-parse-v10')
   : (ocrRequested ? 'resume-parse-v5' : 'resume-parse-v4');
 
 /** Private parse queue. No PDF bytes or source text are stored in task rows. */
@@ -430,7 +432,7 @@ export function createResumeParseQueue({
           || (usesOcr(task.workflow_version) ? allowed && [...ocrPages].some(page => !allowed.includes(page)) : ocrPages.size)) {
         throw resumeError(400, 'INVALID_LAYOUT_PLAN');
       }
-      const input = await buildInput(layout);
+      const input = await buildInput(layout, {workflowVersion:task.workflow_version});
       // Building the model input never persists source or a provisional plan.
       // Recheck cancellation, expiry and lease ownership before returning it.
       await requireLease(id, token);

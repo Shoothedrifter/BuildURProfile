@@ -16,7 +16,7 @@ from test_resume_parse import pdf_at
 
 def task(version="resume-parse-v8"):
     return ResumeParseTask("semantic-task", "private-lease", version, "semantic-resume", "semantic-file", 1,
-                           "2026-01-01T00:00:00Z", "2026-01-31T00:00:00Z", [1] if version.endswith("9") else [])
+                           "2026-01-01T00:00:00Z", "2026-01-31T00:00:00Z", [1] if version in {"resume-parse-v9","resume-parse-v11"} else [])
 
 
 class Client:
@@ -98,6 +98,25 @@ async def test_cached_semantic_snapshot_is_replayed_without_replanning():
     await run(client, model)
     assert client.structure_calls == model.structure_calls == 0
     assert client.submissions == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", ["resume-parse-v10", "resume-parse-v11"])
+async def test_grouped_workflow_uses_new_skill_and_input_but_keeps_v4_formatter(version):
+    class Grouped(Client):
+        async def resume_structure_input(self, task, layout):
+            old=await super().resume_structure_input(task,layout)
+            return dict(old,version="resume-structure-input-v2",skillGroups=[])
+    class TrackingRegistry:
+        def __init__(self):self.inner=default_registry();self.calls=[]
+        def describe(self,skill):return self.inner.describe(skill)
+        async def run(self,skill,*args,**kwargs):
+            self.calls.append(skill)
+            return await self.inner.run(skill,*args,**kwargs)
+    registry=TrackingRegistry()
+    result=await run(Grouped(),Model(),registry=registry,version=version)
+    assert result.draft is not None
+    assert registry.calls == ["resume.structure.v2","resume.format.v4"]
 
 
 @pytest.mark.asyncio

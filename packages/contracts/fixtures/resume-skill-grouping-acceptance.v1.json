@@ -1,0 +1,1449 @@
+{
+  "version": "resume-skill-grouping-acceptance-v1",
+  "purpose": "Synthetic category ownership and granularity acceptance; no real CV content.",
+  "cases": [
+    {
+      "id": "explicit-six-categories",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "编程与数据：掌握 Aster、Beryl 和 Coda。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              115,
+              550,
+              129
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "模型训练：能完成样例数据的实验。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              160,
+              550,
+              174
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "智能体开发：能编排工具与任务。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              205,
+              550,
+              219
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "推理部署：能发布演示服务。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s5",
+            "page": 1,
+            "bbox": [
+              30,
+              250,
+              550,
+              264
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "工程化能力：熟悉版本管理与自动化。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s6",
+            "page": 1,
+            "bbox": [
+              30,
+              295,
+              550,
+              309
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "语言能力：具备书面与口头交流能力。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "编程与数据",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 5
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 6,
+                "end": 28
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "模型训练",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s2",
+                "start": 5,
+                "end": 16
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g2",
+            "label": "智能体开发",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 5
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s3",
+                "start": 6,
+                "end": 15
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g3",
+            "label": "推理部署",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s4",
+                "start": 5,
+                "end": 13
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g4",
+            "label": "工程化能力",
+            "sourceRefs": [
+              {
+                "spanId": "s5",
+                "start": 0,
+                "end": 5
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s5",
+                "start": 6,
+                "end": 17
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g5",
+            "label": "语言能力",
+            "sourceRefs": [
+              {
+                "spanId": "s6",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s6",
+                "start": 5,
+                "end": 17
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 28
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 15
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 13
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s5",
+                "start": 0,
+                "end": 17
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s6",
+                "start": 0,
+                "end": 17
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "explicit-three-categories",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "软件工具：掌握 DraftA、SketchB。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              115,
+              550,
+              129
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "视觉表达：能完成图形和排版。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              160,
+              550,
+              174
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "语言沟通：能进行书面交流。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "软件工具",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 5,
+                "end": 23
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "视觉表达",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s2",
+                "start": 5,
+                "end": 14
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g2",
+            "label": "语言沟通",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s3",
+                "start": 5,
+                "end": 13
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 23
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 13
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown-four-categories",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "器械调度：使用样例器械完成实验。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              115,
+              550,
+              129
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "彩谱表达：完成样例颜色组合。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              160,
+              550,
+              174
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "序列推断：推断合成事件序列。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              205,
+              550,
+              219
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "场景排演：编排合成场景。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "器械调度",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 5,
+                "end": 16
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "彩谱表达",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s2",
+                "start": 5,
+                "end": 14
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g2",
+            "label": "序列推断",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s3",
+                "start": 5,
+                "end": 14
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g3",
+            "label": "场景排演",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s4",
+                "start": 5,
+                "end": 12
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 12
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "same-category-many-tools",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "软件工具：掌握 Aster、Beryl、Coda、Delta。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "软件工具",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 5,
+                "end": 31
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 31
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "unlabelled-short-list",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "掌握 Aster、Beryl 和 Coda。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 22
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "single-span-multiple-categories",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "编程：掌握 Aster；工具：使用 Beryl；语言：可进行书面交流",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "编程",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 2
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 3,
+                "end": 11
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "工具",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 12,
+                "end": 14
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 15,
+                "end": 23
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g2",
+            "label": "语言",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 24,
+                "end": 26
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 27,
+                "end": 34
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 11
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 12,
+                "end": 23
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 24,
+                "end": 34
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrapped-repeated-category-across-pages",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 2,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          },
+          {
+            "page": 2,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              550,
+              114
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "编程：掌握 Aster。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              125,
+              550,
+              139
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "并能使用 Beryl 完成调试。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 2,
+            "bbox": [
+              30,
+              25,
+              550,
+              39
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "编程（续）：能够维护 Coda。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 2,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "工具：熟悉 Delta。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "编程",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 2
+              },
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 5
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 3,
+                "end": 12
+              },
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 16
+              },
+              {
+                "spanId": "s3",
+                "start": 6,
+                "end": 16
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "工具",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 2
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s4",
+                "start": 3,
+                "end": 12
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 12
+              },
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 16
+              },
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 16
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s4",
+                "start": 0,
+                "end": 12
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "independent-honour-moves-out-of-skills",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "编程：掌握 Aster 与 Beryl。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              115,
+              550,
+              129
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "荣誉：获得合成创新奖一等奖。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              160,
+              550,
+              174
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "语言：具备样例语言交流能力。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "编程",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 2
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 3,
+                "end": 20
+              }
+            ],
+            "required": true
+          },
+          {
+            "groupId": "g1",
+            "label": "语言",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 2
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s3",
+                "start": 3,
+                "end": 14
+              }
+            ],
+            "required": true
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 20
+              }
+            ]
+          },
+          {
+            "kind": "awards",
+            "sourceRefs": [
+              {
+                "spanId": "s2",
+                "start": 0,
+                "end": 14
+              }
+            ]
+          },
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s3",
+                "start": 0,
+                "end": 14
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "weak-category-cues-do-not-lock-ownership",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "skill-grouping-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              43
+            ],
+            "fontSize": 16,
+            "bold": true,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              70,
+              550,
+              84
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "技能概览：掌握 Aster 和 Beryl。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "skillGroups": [
+          {
+            "groupId": "g0",
+            "label": "技能概览",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 4
+              }
+            ],
+            "contentRefs": [
+              {
+                "spanId": "s1",
+                "start": 5,
+                "end": 22
+              }
+            ],
+            "required": false
+          }
+        ],
+        "items": [
+          {
+            "kind": "skills",
+            "sourceRefs": [
+              {
+                "spanId": "s1",
+                "start": 0,
+                "end": 22
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

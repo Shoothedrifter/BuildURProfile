@@ -50,13 +50,14 @@ async function readyResume(t, configureDraft = () => {}) {
 
 test('semantic queues default to versioned PDF and OCR tasks while queued canonical tasks keep their old contract', async t => {
  const s = await setup(t);
- const saved = [process.env.RESUME_CANONICAL_ENABLED, process.env.RESUME_SEMANTIC_ENABLED];
+ const saved = [process.env.RESUME_CANONICAL_ENABLED, process.env.RESUME_SEMANTIC_ENABLED,process.env.RESUME_SKILL_GROUPING_ENABLED];
  t.after(() => {
-  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED'].entries()) {
+  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED','RESUME_SKILL_GROUPING_ENABLED'].entries()) {
    if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   }
  });
  process.env.RESUME_CANONICAL_ENABLED = '1';
+ process.env.RESUME_SKILL_GROUPING_ENABLED = '0'; // Exercise the queued v8/v9 contract explicitly.
  process.env.RESUME_SEMANTIC_ENABLED = '0';
  const oldFile = await (await s.request('upload','POST',pdf())).json();
  const oldParse = await (await s.request('parse','POST',JSON.stringify({fileId:oldFile.fileId,idempotencyKey:'old-canonical'}))).json();
@@ -81,11 +82,12 @@ test('semantic queues default to versioned PDF and OCR tasks while queued canoni
 
 async function semanticHttpSetup(t, {ocr = false} = {}) {
  const s = await setup(t);
- const saved = [process.env.RESUME_CANONICAL_ENABLED,process.env.RESUME_SEMANTIC_ENABLED];
+ const saved = [process.env.RESUME_CANONICAL_ENABLED,process.env.RESUME_SEMANTIC_ENABLED,process.env.RESUME_SKILL_GROUPING_ENABLED];
  process.env.RESUME_CANONICAL_ENABLED = '1';
  process.env.RESUME_SEMANTIC_ENABLED = '1';
+ process.env.RESUME_SKILL_GROUPING_ENABLED = '0'; // These fixtures belong to v8/v9, not the new default.
  t.after(() => {
-  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED'].entries()) {
+  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED','RESUME_SKILL_GROUPING_ENABLED'].entries()) {
    if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   }
  });

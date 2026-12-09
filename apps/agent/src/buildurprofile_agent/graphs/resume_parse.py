@@ -21,12 +21,13 @@ from buildurprofile_agent.layout_unicode import WHITE_SPACE, normalize_evidence
 from buildurprofile_agent.providers.text_model import FormattedOutputError, ResumeTextModelError
 from buildurprofile_agent.skills.canonical_layout import ExtractionError, extract_resume_layout
 from buildurprofile_agent.skills.anchored_formatter import align_anchors, make_anchored_draft
+from buildurprofile_agent.skills.skill_titles import skill_source_titles
 from buildurprofile_agent.skills.pdf_layout import extract_pdf_source
 from buildurprofile_agent.skills.ocr import OcrError, ocr_pdf_pages
 from buildurprofile_agent.skills.registry import SkillRegistry, default_registry
 from buildurprofile_agent.transport.node_api import (
     CANONICAL_RESUME_WORKFLOWS, CancelRequested, HIGHLIGHT_RESUME_WORKFLOWS, OCR_RESUME_WORKFLOWS,
-    LeaseLost, RESUME_WORKFLOWS, SEMANTIC_RESUME_WORKFLOWS, ResumeParseTask, StructureInputLimit, SourceCapacityError,
+    LeaseLost, RESUME_WORKFLOWS, SEMANTIC_RESUME_WORKFLOWS, GROUPED_SEMANTIC_RESUME_WORKFLOWS, ResumeParseTask, StructureInputLimit, SourceCapacityError,
 )
 
 
@@ -173,6 +174,8 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
         plan = validate_layout_plan(layout, bundle["plan"])
         run.source = materialize_source(layout, plan)
         private["anchors"] = materialize_anchors(layout, plan)
+        if task.workflow_version in GROUPED_SEMANTIC_RESUME_WORKFLOWS:
+            private["skill_titles"] = skill_source_titles(layout,plan.model_dump())
         facts = {}
         for field, fact in zip(plan.identityFields, identity_facts(plan)):
             owner = next(a for a in plan.anchors if all(
@@ -219,7 +222,8 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
         await progress("structure_items", 35)
         layout = private.pop("pending_layout", None)
         if layout is not None:
-            descriptor = registry.describe("resume.structure.v1")
+            skill_id="resume.structure.v2" if task.workflow_version in GROUPED_SEMANTIC_RESUME_WORKFLOWS else "resume.structure.v1"
+            descriptor = registry.describe(skill_id)
             try:
                 decision = private.pop("structure_decision", None)
                 if decision is None:
@@ -227,7 +231,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
                     if remaining <= 0:
                         raise TimeoutError()
                     async with asyncio.timeout(remaining):
-                        decision = await registry.run("resume.structure.v1", {"structureInput": private.pop("structure_input")},
+                        decision = await registry.run(skill_id, {"structureInput": private.pop("structure_input")},
                             grants={"text_model": model}, expected_version=descriptor["version"])
             except (CancelRequested, LeaseLost):
                 raise
@@ -255,6 +259,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
 
     async def format_items(_: ResumeParseState) -> dict:
         await progress("format_items", 50)
+        formatting_fallback=False
         skill_id = "resume.format.v4" if semantic else "resume.format.v3" if canonical else "resume.format.v2" if uses_ocr else "resume.format.v1"
         descriptor = registry.describe(skill_id)
         async def format_current():
@@ -272,12 +277,20 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
                 # formatting degrades to a reviewable draft with exact source.
                 # Cancellation and lease loss deliberately bypass this branch.
                 log.warning("node=format_items code=FORMAT_FALLBACK")
+                formatting_fallback=True
                 private["formatted"] = [dict(anchorId=a["anchorId"], kind=a["kind"],
                     title="基本信息" if a["kind"] == "basicInfo" else "待核对原文",
                     details="" if a["kind"] == "basicInfo" else a["text"], confidence=.5)
                     for a in private["anchors"]]
         else:
             private["formatted"] = await format_current()
+        if task.workflow_version in GROUPED_SEMANTIC_RESUME_WORKFLOWS:
+            titles=private.pop("skill_titles",{})
+            for item in private["formatted"]:
+                if item["kind"]!='skills':continue
+                title=titles.get(item["anchorId"],{})
+                replacement=title.get("label") or (title.get("fallback") if formatting_fallback else None)
+                if replacement:item["title"]=replacement
         return {"stage": "format_items"}
 
     async def verify_evidence(_: ResumeParseState) -> dict:

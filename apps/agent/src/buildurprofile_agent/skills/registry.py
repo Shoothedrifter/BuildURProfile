@@ -19,7 +19,8 @@ from .artifact import verify_artifact, verify_artifact_v2, verify_artifact_v3, v
 from .section_classifier import classify_sections
 from .item_splitter import split_items
 from .anchored_formatter import format_anchors, format_canonical, format_semantic
-from .semantic_planner import plan_structure
+from .semantic_planner import plan_structure, plan_structure_grouped
+from .structure_recovery import begin_structure_recovery, end_structure_recovery
 
 
 KNOWN_CAPABILITIES = frozenset({
@@ -66,13 +67,27 @@ class SkillRegistry:
         provided = grants or {}
         if set(provided) != skill.capabilities:
             raise PermissionError(f"Skill {skill_id} received incorrect capabilities")
-        started = time.monotonic()
-        result = skill.execute(inputs, {key: provided[key] for key in skill.capabilities})
-        if inspect.isawaitable(result):
-            result = await asyncio.wait_for(result, timeout=skill.timeout_seconds)
-        elif time.monotonic() - started > skill.timeout_seconds:
-            raise TimeoutError(f"Skill {skill_id} timed out")
-        return result
+        recovery,token=begin_structure_recovery() if skill_id=='resume.structure.v2' else (None,None)
+        try:
+            started = time.monotonic()
+            result = skill.execute(inputs, {key: provided[key] for key in skill.capabilities})
+            if inspect.isawaitable(result):
+                if recovery is None:
+                    result = await asyncio.wait_for(result, timeout=skill.timeout_seconds)
+                else:
+                    # Identify this registry's own deadline. External task
+                    # cancellation and exceptions never activate recovery.
+                    deadline=asyncio.timeout(skill.timeout_seconds)
+                    try:
+                        async with deadline:result=await result
+                    except TimeoutError:
+                        if deadline.expired() and recovery.get('result') is not None:return recovery['result']
+                        raise
+            elif time.monotonic() - started > skill.timeout_seconds:
+                raise TimeoutError(f"Skill {skill_id} timed out")
+            return result
+        finally:
+            if token is not None:end_structure_recovery(token)
 
 
 def default_registry() -> SkillRegistry:
@@ -122,6 +137,7 @@ def default_registry() -> SkillRegistry:
                             lambda inputs, grants: format_canonical(inputs["source"], inputs["anchors"],
                                                                     grants["text_model"])))
     registry.register(Skill("resume.structure.v1", "1.0.0", frozenset({"text_model"}), True, 60.0, plan_structure))
+    registry.register(Skill("resume.structure.v2", "2.0.0", frozenset({"text_model"}), True, 60.0, plan_structure_grouped))
     registry.register(Skill("resume.format.v4", "4.0.0", frozenset({"text_model"}), True, 120.0,
                             lambda inputs, grants: format_semantic(inputs["source"], inputs["anchors"],
                                                                    grants["text_model"])))

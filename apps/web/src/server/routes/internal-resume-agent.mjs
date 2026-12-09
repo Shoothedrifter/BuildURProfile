@@ -2,8 +2,8 @@ import { leaseWaitMs } from "../queue-notifications.mjs";
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { resumeError } from '../../../../../packages/storage/src/resumes/files.mjs';
 import { planFromLayout } from '../../lib/resumeLayout.ts';
-import { prepareResumeStructure, compileResumeStructure } from '../../lib/resumeStructure.ts';
-import { isSemanticWorkflow } from '../../../../../packages/storage/src/resumes/canonical.mjs';
+import { prepareResumeStructure, compileResumeStructure, prepareResumeSkillStructure, compileResumeSkillStructure } from '../../lib/resumeStructure.ts';
+import { isSemanticWorkflow, isSkillGroupingWorkflow } from '../../../../../packages/storage/src/resumes/canonical.mjs';
 import { planFromPdf, planFromPages } from '../resume-plan.mjs';
 export async function handleInternalResumeAgentRoutes({
   req,
@@ -50,8 +50,8 @@ export async function handleInternalResumeAgentRoutes({
   }
   if (action === 'structure-input' && req.method === 'POST') {
     const layout = await bodyJson(req, 8 * 1024 * 1024);
-    const prepare = validatedLayout => {
-      try { return prepareResumeStructure(validatedLayout); }
+    const prepare = (validatedLayout, {workflowVersion}) => {
+      try { return (isSkillGroupingWorkflow(workflowVersion) ? prepareResumeSkillStructure : prepareResumeStructure)(validatedLayout); }
       catch (error) {
         if (error.message === 'SOURCE_LIMIT') throw resumeError(413, 'SOURCE_LIMIT');
         throw resumeError(error.message === 'INPUT_LIMIT' ? 413 : 400,
@@ -67,7 +67,8 @@ export async function handleInternalResumeAgentRoutes({
       try {
         if (isSemanticWorkflow(workflowVersion)) {
           const {layout,proposal,fallbackReason} = input ?? {};
-          return {layout, plan: compileResumeStructure(layout, proposal, {fallbackReason})};
+          const compile = isSkillGroupingWorkflow(workflowVersion) ? compileResumeSkillStructure : compileResumeStructure;
+          return {layout, plan: compile(layout, proposal, {fallbackReason})};
         }
         return {layout:input, plan: planFromLayout(input)};
       } catch (error) {

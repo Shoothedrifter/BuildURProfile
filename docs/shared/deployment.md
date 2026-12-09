@@ -25,7 +25,7 @@
 
 公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显文字模型供应商名单（只输出供应商名，不含模型名与密钥）；上传页当前不再展示这份名单，接口保留。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则回显名单会与实际处理简历的供应商不符；两项都缺省时回显 `OpenAI`，与 Agent 的默认供应商一致。
 
-在支持 `resume-parse-v8/v9` 的 Agent 就绪后，设置 Web 的 `RESUME_CANONICAL_ENABLED=1` 可为新任务启用统一来源与模型语义规划。Canonical 新任务默认使用 v8（PDF）/v9（主动 OCR）；设置 `RESUME_SEMANTIC_ENABLED=0` 并重启 Web，可让新任务回到只使用规则规划的 v6/v7。`npm run dev` 和 `npm start` 从根 `.env` 读取，Compose 从根 `.env.api` 读取，独立服务可直接注入 Web 进程。关闭 `RESUME_CANONICAL_ENABLED` 后新任务回到 v4/v5。已入队任务始终保留原版本和已固化的规划快照，需要对应能力的 Agent 处理。
+在支持 `resume-parse-v10/v11` 的 Agent 就绪后，设置 Web 的 `RESUME_CANONICAL_ENABLED=1` 可为新任务启用统一来源与模型语义规划。Canonical 新任务默认使用 v10（PDF）/v11（主动 OCR），保留来源中的技能类别。设置 `RESUME_SKILL_GROUPING_ENABLED=0` 并重启 Web，可回退到 v8/v9；设置 `RESUME_SEMANTIC_ENABLED=0` 并重启 Web，可让新任务回到只使用规则规划的 v6/v7。`npm run dev` 和 `npm start` 从根 `.env` 读取，Compose 从根 `.env.api` 读取，独立服务可直接注入 Web 进程。关闭 `RESUME_CANONICAL_ENABLED` 后新任务回到 v4/v5。已入队任务始终保留原版本和已固化的规划快照，需要对应能力的 Agent 处理。
 
 ## 本机开发
 
