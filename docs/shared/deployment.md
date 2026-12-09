@@ -21,17 +21,17 @@
 | `python -m buildurprofile_agent.server` | 进程环境，不自动读取环境文件 |
 | `docker compose -f compose.agent.yml up --build` | 根 `.env` 用于变量替换，`.env.api` / `.env.agent` 分别注入两个服务 |
 
-支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。简历解析与文案优化共用 Agent 的 `SILICONFLOW_API_KEY`，在根 `.env.agent` 单独配置各阶段模型。升级时将已有硅基流动凭据和模型设置集中到 `.env.agent`，回退链只保留 `siliconflow:model` 条目。`RESUME_TEXT_PROVIDER` 已退役。变量及默认值见 [Agent 样例](../../apps/agent/.env.example)。修改模型配置后重启 Agent。Compose 部署需重新创建 Agent 容器以载入更新的环境。
+支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。联合解析使用 Agent 的 `SILICONFLOW_API_KEY`，在根 `.env.agent` 配置 `RESUME_PDF_MODEL` 和请求超时。升级时保留 Agent 的硅基流动凭据，并将自定义模型切换到联合解析变量。变量及默认值见 [Agent 样例](../../apps/agent/.env.example)。修改模型配置后重启 Agent。Compose 部署需重新创建 Agent 容器以载入更新的环境。
 
 公开的 `GET /api/config` 在 `textProviders` 字段中返回硅基流动。Web 无需注入 Agent 的模型配置。
 
-PDF 首次解析和重解析使用 `resume-parse-v8`，由 Agent 的 `SILICONFLOW_API_KEY` 访问硅基流动。
+PDF 首次解析和重解析使用 `resume-parse-v9`，由 Agent 的 `SILICONFLOW_API_KEY` 访问硅基流动。
 
 ## 本机开发
 
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
 2. 运行 `npm ci` 和 `uv sync --project apps/agent --frozen --extra test`。
-   扫描件由视觉分支处理整页图像。
+   扫描件由多模态模型读取整页图像。
 3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。浏览器解析入口已退役；新建作品统一通过服务端 Agent 解析并生成，无照片作品也经过图执行。启动使用 `npm run dev`，简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，填入硅基流动 Key 和所需的模型配置；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
 4. 打开 `http://127.0.0.1:5173`；Next.js 开发服务默认监听 5173（前后端同源），Agent 默认 8788。图像服务配置见[Agent](../agent/README.md)，支付字段见[支付文档](../api/payment.md)。
 

@@ -44,6 +44,23 @@ async function readyResume(t, configureDraft = () => {}) {
  return {...s,resumeId:parsed.resumeId};
 }
 
+test('a saved seven-page draft stays readable and editable while reparsing honors the six-page limit', async t => {
+ const s = await readyResume(t);
+ await s.db.prepare('UPDATE resume_files SET page_count=7').run();
+ const read = await s.request(s.resumeId);
+ assert.equal(read.status, 200);
+ const { draft } = await read.json();
+ const saved = await s.request(s.resumeId, 'PATCH', JSON.stringify({ revision:draft.revision, draft }));
+ assert.equal(saved.status, 200);
+ const current = (await saved.json()).draft;
+ const reparse = await s.request(s.resumeId + '/reparse-candidates', 'POST', JSON.stringify({
+  mode:'overwrite', expectedRevision:current.revision, idempotencyKey:'over-page-limit'
+ }));
+ assert.equal(reparse.status, 400);
+ assert.equal((await reparse.json()).errorCode, 'PDF_PAGE_LIMIT');
+ assert.equal((await s.request(s.resumeId)).status, 200);
+});
+
 test('first completion shows nonempty modules and later saves keep the chosen order and visibility', async t => {
  const s = await readyResume(t, draft => {
   const basic = draft.sections.find(section => section.kind === 'basicInfo');
@@ -452,10 +469,10 @@ test('upload retains one private PDF, source remains after parse, ownership and 
 });
 test('upload rejects invalid type, malformed, oversized, empty text and page limit without orphan files',async t=>{
  const s=await setup(t);
- for(const [data,headers,code] of [[pdf(),{'x-file-name':'x.txt'},'FILE_TYPE_INVALID'],[pdf(),{'content-type':'text/plain'},'FILE_TYPE_INVALID'],[Buffer.from('bad'),{},'FILE_TYPE_INVALID'],[Buffer.from('%PDF-invalid'),{},'FILE_TYPE_INVALID'],[Buffer.alloc(10000001),{},'FILE_TOO_LARGE'],[pdf(21),{},'PDF_PAGE_LIMIT']]) {
+ for(const [data,headers,code] of [[pdf(),{'x-file-name':'x.txt'},'FILE_TYPE_INVALID'],[pdf(),{'content-type':'text/plain'},'FILE_TYPE_INVALID'],[Buffer.from('bad'),{},'FILE_TYPE_INVALID'],[Buffer.from('%PDF-invalid'),{},'FILE_TYPE_INVALID'],[Buffer.alloc(10000001),{},'FILE_TOO_LARGE'],[pdf(7),{},'PDF_PAGE_LIMIT']]) {
   const r=await s.request('upload','POST',data,headers);assert.equal((await r.json()).errorCode,code);assert.equal(readdirSync(s.root).length,0);
  }
- for(const pages of [1,20])assert.equal((await s.request('upload','POST',pdf(pages))).status,201);
+ for(const pages of [1,6])assert.equal((await s.request('upload','POST',pdf(pages))).status,201);
 });
 test('retention expires from upload and removes source and private drafts',async t=>{
  const s=await setup(t);const file=await(await s.request('upload','POST',pdf())).json();const row=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);assert.equal(row.expires_at-row.uploaded_at,30*86400000);
@@ -528,16 +545,16 @@ test('private resume lease authenticates, reclaims, fences cancelled workers and
  const s=await setup(t),token='r'.repeat(64);
  const handler=createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
  const internal=async(path,method='POST',body={},lease,auth=token)=>dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{method,headers:{authorization:'Bearer '+auth,'content-type':'application/json',...(lease?{'x-agent-lease':lease}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}),handler);
- const worker={workerId:'worker',supportedResumeWorkflows:['resume-parse-v8']};
+ const worker={workerId:'worker',supportedResumeWorkflows:['resume-parse-v9']};
  const file=await(await s.request('upload','POST',pdf())).json(),r=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'lease'}))).json();
  assert.equal((await internal('lease','POST',{workerId:'worker'},null,'bad')).status,403);
  assert.equal((await internal('lease','POST',{workerId:'legacy_worker',supportedResumeWorkflows:['resume-parse-v4']})).status,204);
- const response=await internal('lease','POST',worker);assert.equal(response.status,200);const task=await response.json();assert.equal(task.workflowVersion,'resume-parse-v8');assert.equal(task.fileId,file.fileId);assert.equal(task.resumeId,r.resumeId);assert.equal('blocks' in task,false);
+ const response=await internal('lease','POST',worker);assert.equal(response.status,200);const task=await response.json();assert.equal(task.workflowVersion,'resume-parse-v9');assert.equal(task.fileId,file.fileId);assert.equal(task.resumeId,r.resumeId);assert.equal('blocks' in task,false);
  assert.deepEqual(Buffer.from(await(await internal(task.id+'/source','GET',{},task.leaseToken)).arrayBuffer()),pdf());
- s.advance(20_000);assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'extract_dual',progress:20})).status,200);
+ s.advance(20_000);assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'prepare_pages',progress:20})).status,200);
  s.advance(20_000);assert.equal((await internal(task.id+'/source','GET',{},task.leaseToken)).status,200);
  assert.equal((await(await s.request(r.resumeId+'/status')).json()).progress,20);
- assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'format_items',progress:75})).status,200);
+ assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'parse_resume',progress:75})).status,200);
  assert.equal((await s.request(r.resumeId+'/cancel','POST','{}')).status,200);
  assert.equal((await internal(task.id+'/source','GET',{},task.leaseToken)).status,409);
  assert.equal((await internal(task.id+'/complete','POST',{leaseToken:task.leaseToken,source:{},draft:{}})).status,409);
@@ -547,9 +564,8 @@ test('private resume lease authenticates, reclaims, fences cancelled workers and
  const next=await(await internal('lease','POST',worker)).json();assert.notEqual(next.id,task.id);
  assert.equal((await internal(task.id+'/fail','POST',{leaseToken:task.leaseToken,errorCode:'PARSE_FAILED'})).status,409);
  await s.db.prepare('UPDATE resume_parse_tasks SET lease_until=0 WHERE id=?').run(next.id);
- const status=await(await s.request(r.resumeId+'/status')).json();assert.equal(status.status,'QUEUED');assert.equal(status.errorCode,'PARSE_TIMEOUT');assert.equal(status.stage,'queued');assert.equal(status.progress,0);
- await s.db.prepare('UPDATE resume_parse_tasks SET next_attempt_at=0 WHERE id=?').run(next.id);
- const reclaimed=await(await internal('lease','POST',{...worker,workerId:'worker2'})).json();assert.equal(reclaimed.id,next.id);assert.notEqual(reclaimed.leaseToken,next.leaseToken);
+ const status=await(await s.request(r.resumeId+'/status')).json();assert.equal(status.status,'FAILED');assert.equal(status.errorCode,'PARSE_TIMEOUT');
+ assert.equal((await internal('lease','POST',{...worker,workerId:'worker2'})).status,204);
  assert.equal((await internal(next.id+'/source','GET',{},next.leaseToken)).status,409);
  assert.equal((await internal(next.id+'/heartbeat','POST',{leaseToken:next.leaseToken})).status,409);
 });
@@ -588,7 +604,7 @@ test('new parse completions preserve private unchecked candidates and reject use
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
  const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'highlights'}))).json();
  const task=await s.repo.queue.lease('worker');
- assert.equal(task.workflowVersion,'resume-parse-v8');
+ assert.equal(task.workflowVersion,'resume-parse-v9');
  const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
  const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
  Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),
@@ -709,11 +725,11 @@ test('owner can attach supplement images to a completed resume draft',async t=>{
  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM resume_images').get()).n,0);
 });
 
-test('parse session rate limit and bounded retries do not affect other queues',async t=>{
+test('parse session rate limit and terminal failures do not affect other queues',async t=>{
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();let id;
  for(let i=0;i<10;i++){const r=await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'rate'+i}));assert.equal(r.status,202);id=(await r.json()).resumeId;}
  const limited=await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'limited'}));assert.equal(limited.status,429);assert.equal((await limited.json()).errorCode,'RATE_LIMITED');
- for(let i=0;i<3;i++){const task=await s.repo.queue.lease('worker');assert.ok(task);await s.repo.queue.fail(task.id,task.leaseToken,'PARSE_FAILED',true);await s.db.prepare('UPDATE resume_parse_tasks SET next_attempt_at=0').run();}
+ const task=await s.repo.queue.lease('worker');assert.ok(task);await s.repo.queue.fail(task.id,task.leaseToken,'PARSE_FAILED',true);
  assert.equal((await s.repo.queue.status((await s.db.prepare('SELECT owner_session_id FROM resume_files').get()).owner_session_id,id)).status,'FAILED');assert.equal(await s.repo.queue.lease('worker'),null);assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM generations').get()).n,0);
 });
 
@@ -746,7 +762,7 @@ test('expiry while submitting queue work returns expired rather than nesting tra
  s.advance();await assert.rejects(async ()=>await s.repo.queue.parse(owner,{fileId:file.fileId,idempotencyKey:'expired'}),e=>e.status===410&&e.errorCode==='RESUME_EXPIRED');
 });
 
-test('competing PostgreSQL recovery and stale writers preserve the active lease', async t => {
+test('expired parse leases are terminal and stale writers are fenced', async t => {
  const root = mkdtempSync(join(tmpdir(), 'resume-status-race-'));
  const dbA = await openDatabase();
  const dbB = await openDatabase({ schema: dbA.schema, cleanup: false });
@@ -763,12 +779,15 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
  await Promise.all([repoA.queue.status('owner', parsed.resumeId), repoB.queue.lease('worker-b')]);
  time += 2000;
  const leases = await Promise.all([repoA.queue.lease('worker-a'), repoB.queue.lease('worker-b')]);
- assert.equal(leases.filter(Boolean).length, 1);
- const reclaimed = leases.find(Boolean);
- assert.equal(reclaimed.id, expired.id);
- assert.notEqual(reclaimed.leaseToken, expired.leaseToken);
+ assert.deepEqual(leases, [null, null]);
  await assert.rejects(repoA.queue.heartbeat(expired.id, expired.leaseToken), { errorCode: 'LEASE_LOST' });
- assert.equal((await repoB.queue.status('owner', parsed.resumeId)).status, 'RUNNING');
+ assert.equal((await repoB.queue.status('owner', parsed.resumeId)).status, 'FAILED');
+ await repoA.queue.parse('owner', { fileId: file.fileId, idempotencyKey: 'explicit-retry' });
+ const retried = await repoB.queue.lease('worker-b');
+ assert.notEqual(retried.id, expired.id);
+ assert.equal(retried.resumeId, parsed.resumeId);
+ await repoB.queue.fail(retried.id, retried.leaseToken, 'PARSE_TIMEOUT', true);
+ assert.equal(await repoA.queue.lease('worker-a'), null);
 });
 
 for (const contact of ['email','phone']) {
@@ -811,9 +830,9 @@ test('dual parser is the default and persists visual evidence and coverage for c
  assert.equal(response.status,202);
  const {resumeId} = await response.json();
  assert.equal(await repo.queue.lease('old-agent',{supportedResumeWorkflows:['resume-parse-v7']}),null);
- const lease = () => repo.queue.lease('new-agent',{supportedResumeWorkflows:['resume-parse-v8']});
+ const lease = () => repo.queue.lease('new-agent',{supportedResumeWorkflows:['resume-parse-v9']});
  const task = await lease();
- assert.equal(task.workflowVersion,'resume-parse-v8');
+ assert.equal(task.workflowVersion,'resume-parse-v9');
  assert.equal('ocrPages' in task,false);
  const fixture = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
  const owner = (await s.db.prepare('SELECT owner_session_id FROM resumes WHERE id=?').get(resumeId)).owner_session_id;

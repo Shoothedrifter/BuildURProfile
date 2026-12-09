@@ -37,21 +37,30 @@ def _number_equivalent(number: str, original_numbers: list[str], segments: set[s
     return digits in digits_stream
 
 
-def _grounded_output(item: dict, anchor: dict) -> bool:
-    original = re.sub(r"\s+", "", unicodedata.normalize("NFKC", anchor["text"]).lower())
-    output = re.sub(r"\s+", "", unicodedata.normalize("NFKC", item["title"] + "\n" + item["details"]).lower())
-    # 原文数字的等价段集合：按 . , / - 切分并去前导零；数字流按出现顺序拼接，供排版变体回源比较
-    original_numbers = re.findall(r"\d+(?:[.,/-]\d+)*", original)
+NUMBER = re.compile(r"\d+(?:[.,/-]\d+)*")
+
+
+def numbers_grounded(output: str, original: str) -> bool:
+    def compact(value):
+        return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).lower())
+
+    original = compact(original)
+    original_numbers = NUMBER.findall(original)
     segments = {part.lstrip("0") or "0" for whole in original_numbers
                 for part in re.split(r"[.,/-]", whole)}
     digits_stream = "".join(re.sub(r"\D", "", whole) for whole in original_numbers)
-    for number in re.findall(r"\d+(?:[.,/-]\d+)*", output):
-        if number not in original and not _number_equivalent(number, original_numbers, segments,
-                                                             digits_stream):
-            # 带 anchorId 定位条目；被拒数字与锚文本原文不进消息（隐私约束），
-            # 该候选输出不合格，抛 FormattedOutputError 供 fallback 链换候选重跑
-            raise FormattedOutputError(
-                f"PARSE_FAILED: formatted number absent from source anchor={anchor['anchorId']}")
+    return all(number in original or _number_equivalent(number, original_numbers, segments, digits_stream)
+               for number in NUMBER.findall(compact(output)))
+
+
+def _grounded_output(item: dict, anchor: dict) -> bool:
+    original = re.sub(r"\s+", "", unicodedata.normalize("NFKC", anchor["text"]).lower())
+    content = item["title"] + "\n" + item["details"]
+    if not numbers_grounded(content, original):
+        # Include only the anchor ID in diagnostics, never the source or its numbers.
+        raise FormattedOutputError(
+            f"PARSE_FAILED: formatted number absent from source anchor={anchor['anchorId']}")
+    output = re.sub(r"\s+", "", unicodedata.normalize("NFKC", content).lower())
     return any(token not in original for token in re.findall(r"[a-z][a-z0-9._+-]{2,}", output))
 
 

@@ -212,7 +212,7 @@ test("the latest generation updates the same paid project and recovery transfers
   const pendingCandidate = await s.queue.createCandidate("owner", s.draft.resumeId, {
     expectedRevision: revision, mode: "fillEmpty", idempotencyKey: "recovery-candidate"
   });
-  const parseLease = await s.queue.lease("fixture-worker",{supportedResumeWorkflows:["resume-parse-v8"]});
+  const parseLease = await s.queue.lease("fixture-worker",{supportedResumeWorkflows:["resume-parse-v9"]});
   const { recoveryId } = await recovery.issue("owner", projectId);
   assert.equal((await recovery.issue("owner", projectId)).recoveryId, recoveryId);
   await assert.rejects(() => recovery.restore("other", projectId), { status: 404 });

@@ -9,7 +9,7 @@
 | `src/buildurprofile_agent/server.py` | FastAPI、checkpoint 和 worker 生命周期 |
 | `src/buildurprofile_agent/worker.py` | 消费任务、心跳、取消与错误分类 |
 | `src/buildurprofile_agent/graph.py` | LangGraph 节点、条件分支与 Skill 计划 |
-| `src/buildurprofile_agent/resume_dual/` | `resume-parse-v8` 渲染、双路提取、融合和私有解析图 |
+| `src/buildurprofile_agent/resume_joint/` | `resume-parse-v9` 联合推理、校验和私有解析图 |
 | `src/buildurprofile_agent/contracts.py` | Python 边界数据模型 |
 | `src/buildurprofile_agent/transport/node_api.py` | 带令牌和租约的 Node 客户端 |
 | `src/buildurprofile_agent/skills/` | 注册表、模板映射、内容组装、肖像和 QA |
@@ -24,13 +24,11 @@
 
 简历解析由独立 Worker 领取。checkpoint 仅记录任务元数据。原 PDF、页面图像、提取文字、模型提示与响应不进入 checkpoint 或日志。原件、草稿和来源块由 Web 私有保存。
 
-新任务使用 `resume-parse-v8`。视觉分支用 PyMuPDF 渲染整页，文本分支用 pdfplumber 提取文字和坐标，两路提取与冲突裁判都使用 Agent 的硅基流动 `SILICONFLOW_API_KEY`，默认模型均为 `deepseek-ai/DeepSeek-V4.1-Flash`，请求关闭思考。坐标文本、整页视觉和裁判分别通过 `RESUME_PDF_TEXT_MODEL`、`RESUME_PDF_VISION_MODEL` 和 `RESUME_PDF_JUDGE_MODEL` 覆盖。视觉和裁判使用支持图像输入及 JSON 输出的模型。规则完成直接合并，冲突有界送裁判。扫描件走视觉，单路失败保留可用条目并返回页面提示。融合后的条目交给 `resume.format.v5`，用 `RESUME_TEXT_MODEL` 指定硅基流动文案模型，默认也是 `deepseek-ai/DeepSeek-V4.1-Flash`。设置非空的 `RESUME_TEXT_FALLBACKS` 时，按逗号分隔的 `siliconflow:model` 候选顺序尝试。文案优化每批至多 4 条、合计 6,000 字符，超长单条单独成批（沿用单条输入上限），每份简历最多同时优化 8 批。批次失败或 120 秒阶段预算耗尽时，保留已通过校验的优化，其他条目用带来源的融合原文填充并标记待核对。
+新任务使用 `resume-parse-v9`。PyMuPDF 渲染整页，pdfplumber 提取带坐标的文字。Agent 将全部页面图像、文本块和 JSON Schema 送入一次硅基流动多模态请求，模型直接提取十个栏目并生成呈现摘要。可提取文字优先引用块 ID，由 Agent 直接拼接详情原文。扫描页以整页图像转录。普通条目的标题、摘要和可核对的原文摘录分别填入 `title`、`details`、`sourceText`。只在本地容量检查超限时按相邻页码分批，每批最多两页，最多并行两批。程序校验后按页序整合，失败批次会结束整个任务。
 
-文本模型请求的 HTTP 等待与墙钟时间均有 90 秒上限，关闭 SDK 隐式重试。单次格式化操作的候选链共用 90 秒，并按剩余候选数分配等待预算（三个候选初始各约 30 秒，快速失败后未消耗的时间留给后续候选）；候选超时、接口错误或输出校验失败立即切换，不在同一候选上重复采样。压缩过长输出的修正请求仍计入同一候选预算。全部候选超时时保留 `PARSE_TIMEOUT`，由现有任务队列决定是否重试；取消与丢失租约直接取消在途调用，不启动备用候选。Agent 的代码与配置更新需重启进程后生效。
+模型默认 `deepseek-ai/DeepSeek-V4.1-Flash`，可用 `RESUME_PDF_MODEL` 配置。启用思考和 JSON 模式，并在本地校验响应。默认模型发送 `high` 思考强度，显式留空 `RESUME_PDF_REASONING_EFFORT=` 可采用供应商的思考默认值。自定义模型确认支持后可显式设置 `RESUME_PDF_REASONING_EFFORT=high`。单请求墙钟与 HTTP 超时默认 180 秒，可通过 `RESUME_PDF_TIMEOUT_SECONDS` 调整。请求体和文本的本地初始预算分别为 8 MiB 和 128 KiB。任务仅能领取一次，失败后由用户显式重试；取消或失去租约会取消在途调用。Agent 的配置更新需重启进程。
 
-v8 提取和裁判调用使用 60 秒单次请求上限。双路提取阶段共享 135 秒预算，裁判阶段使用 75 秒预算。阶段预算用完时保留已经完成的结果。独立文案优化和作品生成仍使用各自的超时设置。
-
-Agent 将结构化 JSON 日志逐行输出到标准错误。Docker Compose 环境可通过 `docker compose logs agent` 按 `task_id` 追踪任务。默认 `LOG_LEVEL=ERROR` 会记录任务失败、最终分支降级和连续基础设施故障的起点。排查时可在 `.env.agent` 设置 `LOG_LEVEL=WARNING` 查看重试，或设置 `LOG_LEVEL=INFO` 查看阶段耗时及模型用量。健康检查访问日志及成功心跳始终静默。日志只保留诊断字段，供应商原始错误及请求内容不写入日志。
+Agent 将结构化 JSON 日志逐行输出到标准错误。Docker Compose 环境可通过 `docker compose logs agent` 按 `task_id` 追踪任务。默认 `LOG_LEVEL=ERROR` 会记录任务失败、连续基础设施故障的起点。排查时可在 `.env.agent` 设置 `LOG_LEVEL=WARNING` 查看重试，或设置 `LOG_LEVEL=INFO` 查看阶段耗时。健康检查访问日志及成功心跳始终静默。日志只保留诊断字段，供应商原始错误及请求内容不写入日志。
 
 
 新增 Skill 时，在 `skills/` 实现并注册稳定 ID、版本、输入输出校验、能力、许可和超时，再由图节点显式授予所需能力。新增能力需加入 `KNOWN_CAPABILITIES` 并审查数据边界；不注入支付、数据库、任意 shell 或文件系统对象。外部下载的 `SKILL.md` 不作为可执行指令运行。

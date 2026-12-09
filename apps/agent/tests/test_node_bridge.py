@@ -201,14 +201,15 @@ async def test_real_node_bridge_pixel_avatar_stays_private():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scan", [False, True])
-async def test_resume_bridge_runs_v8_and_commits_source(scan, monkeypatch, tmp_path):
+async def test_resume_bridge_runs_v9_and_commits_source(scan, monkeypatch, tmp_path):
     from buildurprofile_agent import worker
     from buildurprofile_agent.transport.node_api import LeaseLost
-    from test_resume_dual import FakeModel, Formatter, make_pdf
+    from test_resume_dual import make_pdf
+    from test_resume_joint import FakeJointModel
 
-    model = FakeModel()
-    build = worker.build_dual_resume_graph
-    monkeypatch.setattr(worker, "build_dual_resume_graph", lambda *args, **kwargs: build(*args, model=model, **kwargs))
+    model = FakeJointModel()
+    build = worker.build_joint_resume_graph
+    monkeypatch.setattr(worker, "build_joint_resume_graph", lambda *args, **kwargs: build(*args, model=model, **kwargs))
     token = "r" * 64
     pdf_path = tmp_path / "synthetic.pdf"
     pdf_path.write_bytes(make_pdf(scan))
@@ -225,7 +226,7 @@ async def test_resume_bridge_runs_v8_and_commits_source(scan, monkeypatch, tmp_p
         client = NodeAgentClient(endpoint["baseUrl"], token)
         try:
             task = await client.lease_resume("test_resume")
-            assert task.workflow_version == "resume-parse-v8" and task.resume_id == endpoint["resumeId"]
+            assert task.workflow_version == "resume-parse-v9" and task.resume_id == endpoint["resumeId"]
             complete = client.complete_resume
             completions = []
             async def record_completion(*args, **kwargs):
@@ -233,10 +234,9 @@ async def test_resume_bridge_runs_v8_and_commits_source(scan, monkeypatch, tmp_p
                 return completions[-1]
             monkeypatch.setattr(client, "complete_resume", record_completion)
             async with postgres_checkpoints() as saver:
-                await process_resume_task(task, client, Formatter(), default_registry(), saver)
+                await process_resume_task(task, client, saver)
             assert completions == [True]
-            assert "vision" in model.calls
-            assert ("pdf_text" in model.calls) is (not scan)
+            assert model.calls == [(1,)]
             with pytest.raises(LeaseLost):
                 await client.resume_source(task)
             assert await client.lease_resume("test_resume") is None

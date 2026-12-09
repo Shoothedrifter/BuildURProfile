@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { projectConfirmedResumeV3, readSiteIdentityFacts, RESUME_MODULE_MAPPING } from "../../../../../../packages/contracts/src/resume-draft";
 import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2, ResumeModuleKind, SiteIdentityKey } from "../../../../../../packages/contracts/src/resume-draft";
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
+import { RESUME_MAX_PAGES } from "../../../../../../packages/contracts/src/resume-input.mjs";
 import { supportsHighlights } from "../../../../../../packages/contracts/src/presentation-highlights.mjs";
 import { resumeApi, type ParseWarnings, type ResumeCandidate } from "../../../lib/resumeApi";
 import { suggestionState, type SuggestionAction } from "../../../lib/resumeSuggestion";
@@ -443,7 +444,10 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       setCandidate(created);setCandidateTaskId(created.taskId);
       sessionStorage.setItem(`burp-reparse-candidate-${resumeId}`,created.taskId);
       setDialog(null);
-    }catch(cause){setError(cause instanceof Error?cause.message:'重解析启动失败。');}
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '重解析启动失败。';
+      setError(message === 'PDF_PAGE_LIMIT' ? `原 PDF 超过 ${RESUME_MAX_PAGES} 页，请上传精简后的 PDF。` : message);
+    }
     finally{setBusy(false);}
   };
   const applyCandidate=async()=>{

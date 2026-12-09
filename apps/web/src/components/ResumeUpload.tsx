@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RESUME_MAX_PAGES } from "../../../../packages/contracts/src/resume-input.mjs";
 import { resumeApi } from "../lib/resumeApi";
 import { preflightPdf } from "../lib/pdfPreflight";
 import { ProofButton, ProofCard, StepHeader } from "./BuilderChrome";
@@ -12,14 +13,15 @@ const sampleResumeName = "示例简历.pdf";
 
 // 解析阶段 → 四步列表里「正在进行」的步骤号（首行「已上传」恒为完成）
 const STAGE_STEP: Record<string, 1 | 2 | 3> = {
-  queued: 1, validate_source: 1, extract_layout: 1, extract_dual: 1, ocr_pages: 1,
+  queued: 1, validate_source: 1, prepare_pages: 1, parse_resume: 2, extract_layout: 1, extract_dual: 1, ocr_pages: 1,
   fuse_fields: 2, classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
   verify_evidence: 3, complete_draft: 3
 };
 // 第 4 步对应 Agent 的 verify_evidence / complete_draft：解析页已不逐条显示原文摘录，这里只说「核对原文依据」
-const PARSE_STEPS = ["文本提取", "按模块整理", "核对原文依据"] as const;
+const PARSE_STEPS = ["准备页面图像和文本", "按模块整理", "核对原文依据"] as const;
 const ACTIVE_STAGE_LABEL: Record<string, string> = {
-  queued: "等待解析", validate_source: "检查 PDF", extract_layout: "提取文本", extract_dual: "并行提取页面图像和文字", ocr_pages: "识别扫描页文字",
+  queued: "等待解析", validate_source: "检查 PDF", prepare_pages: "准备页面图像和文本",
+  parse_resume: "AI 正在解析并整理简历", verify_evidence: "核对原文依据", extract_layout: "提取文本", extract_dual: "并行提取页面图像和文字", ocr_pages: "识别扫描页文字",
   fuse_fields: "合并并核对提取结果", classify_sections: "识别简历模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
 };
 
@@ -27,13 +29,14 @@ const ACTIVE_STAGE_LABEL: Record<string, string> = {
 // 页数 / 体积两条由 rejectTitle 带上实际值，这里的旧句只作兜底
 const REJECT_COPY: Record<string, string> = {
   FILE_TOO_LARGE: "文件超过 10MB。",
-  PDF_PAGE_LIMIT: "页数超出限制（> 20 页）。",
+  PDF_PAGE_LIMIT: `页数超出限制（> ${RESUME_MAX_PAGES} 页）。`,
   PDF_ENCRYPTED: "不支持加密 PDF，请解除密码后重新上传。",
   PDF_NO_TEXT: "这份 PDF 没有可辨认的文字，请检查页面清晰度后重试。",
   OCR_UNAVAILABLE: "本机 OCR 服务未安装，请联系管理员。",
   OCR_LANGUAGE_MISSING: "本机 OCR 缺少中文或英文语言包，请联系管理员。",
   OCR_TIMEOUT: "本机 OCR 处理超时，可重试。",
   PARSE_WORKFLOW_RETIRED: "解析流程已更新，请重新解析这份 PDF。",
+  PARSE_REQUEST_TOO_LARGE: "图像和文本超出解析容量，请压缩 PDF 或减少页数。",
   PARSE_TIMEOUT: "简历解析超时，可重试。",
   OCR_NO_TEXT: "OCR 未能识别出文字，请检查 PDF 清晰度。",
   OCR_FAILED: "OCR 处理失败，可重试或更换 PDF。",
@@ -53,7 +56,7 @@ type Check =
 // 拒绝主句：页数 / 体积带上实际值；没有实际值（服务端只给码）时退回不带 N 的句式；其他码查表
 function rejectTitle(code: string, pageCount?: number, sizeMB?: string): string | undefined {
   if (code === "PDF_PAGE_LIMIT") {
-    return pageCount ? `页数超出限制（${pageCount} 页 > 20 页）。` : REJECT_COPY.PDF_PAGE_LIMIT;
+    return pageCount ? `页数超出限制（${pageCount} 页 > ${RESUME_MAX_PAGES} 页）。` : REJECT_COPY.PDF_PAGE_LIMIT;
   }
   if (code === "FILE_TOO_LARGE") {
     return sizeMB ? `文件超过 10MB（${sizeMB}）。` : REJECT_COPY.FILE_TOO_LARGE;
@@ -217,7 +220,7 @@ export function ResumeUpload({ renderLayout }: {
     setCheck({ status: "checking" });
     void preflightPdf(next).then(({ pageCount }) => {
       if (seq !== preflightSeq.current) return;
-      if (pageCount > 20) {
+      if (pageCount > RESUME_MAX_PAGES) {
         setErrorCode("PDF_PAGE_LIMIT"); setError(rejectTitle("PDF_PAGE_LIMIT", pageCount)!);
         // 页数留给红框的「文件名 · 体积 · N 页」
         setPages(pageCount);
@@ -306,7 +309,7 @@ export function ResumeUpload({ renderLayout }: {
       const code = (cause as { code?: string } | null)?.code ?? "";
       setErrorCode(code);
       const sizeMB = file ? `${(file.size / 1_048_576).toFixed(1)}MB` : undefined;
-      setError(rejectTitle(code, undefined, sizeMB)
+      setError(rejectTitle(code, pages && pages > RESUME_MAX_PAGES ? pages : undefined, sizeMB)
         ?? (cause instanceof Error ? cause.message : "上传或解析失败，请重试。"));
       // 只有校验码才把 check 置为 error（禁掉主按钮）；其余失败主按钮保持可重试
       if (!uploaded && VALIDATION_CODES.has(code)) setCheck({ status: "error", code });
@@ -333,7 +336,7 @@ export function ResumeUpload({ renderLayout }: {
   const heading = parsing || (error && fileId)
     ? { title: "正在整理你的经历…", description: parsing
         ? parseDelayed ? "整理时间比平时稍长，仍在处理中。完成后会自动进入核对，可随时取消。"
-          : "保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。"
+          : "保持页面打开即可，整理完成后自动进入核对。"
         : "解析未完成，可在下方重试或换一份文件。" }
     : { title: "从你的经历开始制作作品集", description: validationFailed
         ? "选中的文件未通过校验，修正后即可继续。"
@@ -426,7 +429,7 @@ export function ResumeUpload({ renderLayout }: {
               {sampleSelected && <span className="proof-file-meta">示例简历</span>}
               <span className="proof-file-meta">{(file.size / 1_048_576).toFixed(1)}MB
                 {check.status === "checking" ? <span> 正在检查文件…</span>
-                  : check.status === "ok" ? <b className="ok"> ✓ 页数 {check.pageCount} / 20 · 未加密</b>
+                  : check.status === "ok" ? <b className="ok"> ✓ 页数 {check.pageCount} / {RESUME_MAX_PAGES} · 未加密</b>
                   : check.status === "skipped" ? <span> 未能预检，上传后由服务端校验</span>
                   : null}</span>
             </div>
@@ -483,7 +486,7 @@ export function ResumeUpload({ renderLayout }: {
                 <dt>加密</dt>
                 <dd>请先解除 PDF 密码保护再上传</dd>
                 <dt>超限</dt>
-                <dd>{"文件 > 10MB 或页数 > 20 页"}</dd>
+                <dd>{`文件 > 10MB 或页数 > ${RESUME_MAX_PAGES} 页`}</dd>
                 <dt>扫描版</dt>
                 <dd>扫描版 PDF 会直接尝试读取页面图像，请确保文字清晰。</dd>
               </dl>
@@ -504,7 +507,7 @@ export function ResumeUpload({ renderLayout }: {
             <ul>
               {!file && <>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>仅 PDF · 单次 1 个文件</li>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–20 页</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–{RESUME_MAX_PAGES} 页</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
               </>}
               <li><span className="proof-rule-key" aria-hidden="true">✓</span>整页图像及必要文字会发送给外部解析服务，用于提取和核对简历内容。</li>

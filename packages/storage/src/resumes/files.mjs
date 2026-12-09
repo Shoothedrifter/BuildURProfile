@@ -1,3 +1,4 @@
+import { RESUME_MAX_PAGES } from "../../../contracts/src/resume-input.mjs";
 import { mkdirSync, chmodSync, writeFileSync, renameSync, rmSync, readFileSync, opendirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 export const PDF_MAX_BYTES = 10_000_000;
@@ -12,7 +13,7 @@ export async function validatePdf(bytes) {
  let doc;
  try {
   doc=await task.promise;
-  if(doc.numPages<1||doc.numPages>20)throw resumeError(400,'PDF_PAGE_LIMIT');
+  if(doc.numPages<1||doc.numPages>RESUME_MAX_PAGES)throw resumeError(400,'PDF_PAGE_LIMIT');
   // Encrypted PDFs remain disallowed even when an empty password opens them.
   if(await doc.getPermissions() !== null)throw resumeError(400,'PDF_ENCRYPTED');
   const emptyPages=[];

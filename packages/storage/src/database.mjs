@@ -6,6 +6,8 @@ import unifiedProjects from "./migrations/003-unified-projects.mjs";
 import resumeLayoutSnapshots from "./migrations/004-resume-layout-snapshots.mjs";
 import retireWorkflows from "./migrations/006-retire-workflows.mjs";
 
+import retireDualResumeWorkflow from "./migrations/007-retire-dual-resume-workflow.mjs";
+
 const migrations = [
   [1, initialSchema],
   [2, `DROP INDEX generation_project;
@@ -13,7 +15,8 @@ const migrations = [
   [3, unifiedProjects],
   [4, resumeLayoutSnapshots],
   [5, "ALTER TABLE resume_parse_tasks ADD COLUMN warnings_json TEXT;"],
-  [6, retireWorkflows]
+  [6, retireWorkflows],
+  [7, retireDualResumeWorkflow]
 ];
 
 export function databaseOptions(connectionString, schema = "public") {

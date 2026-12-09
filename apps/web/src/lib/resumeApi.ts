@@ -18,8 +18,8 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
     headers: method === "GET" ? {} : { "content-type": "application/json", "x-csrf-token": await csrfToken() },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({})) as { error?: string };
-    throw Object.assign(new Error(data.error ?? `请求失败（${response.status}）。`), { status: response.status });
+    const data = await response.json().catch(() => ({})) as { error?: string; errorCode?: string };
+    throw Object.assign(new Error(data.error ?? `请求失败（${response.status}）。`), { status: response.status, code: data.errorCode });
   }
   return response.json() as Promise<T>;
 }

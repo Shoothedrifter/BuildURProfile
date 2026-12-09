@@ -1,18 +1,19 @@
 import { validateImage } from '../generation/assets.mjs';
 import { randomUUID } from 'node:crypto';
 import { transaction } from '../database.mjs';
+import { RESUME_MAX_PAGES } from '../../../contracts/src/resume-input.mjs';
 import { resumeError } from './files.mjs';
 import { validateResumeSource } from '../../../contracts/src/resume-source.ts';
 import { normalizeResumeDraft, selectSiteIdentityFacts, validateResumeDraft, validateResumeDraftV2 } from '../../../contracts/src/resume-draft.ts';
 import { highlightIsValid, supportsHighlights as eligibleHighlightModule } from '../../../contracts/src/presentation-highlights.mjs';
 import { draftImageIds, historyImageIds, listVersions, readVersion, reclaimImages, restoreVersion, snapshotPrevious } from './versions.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource, recordDeletedItems } from './candidates.mjs';
-const STAGES = ['queued', 'validate_source', 'extract_dual', 'fuse_fields', 'format_items', 'verify_evidence', 'complete_draft'];
+const STAGES = ['queued', 'validate_source', 'prepare_pages', 'parse_resume', 'verify_evidence', 'complete_draft'];
 const ERRORS = new Set(['PARSE_TIMEOUT', 'PARSE_FAILED', 'FILE_TYPE_INVALID', 'PDF_PAGE_LIMIT', 'PDF_ENCRYPTED', 'PDF_NO_TEXT',
-  'SKILL_VERSION_MISMATCH', 'REVISION_CONFLICT']);
+  'SKILL_VERSION_MISMATCH', 'REVISION_CONFLICT', 'PARSE_REQUEST_TOO_LARGE']);
 const iso = value => new Date(value).toISOString().replace('.000Z', 'Z');
 const usesOcr = version => version === 'resume-parse-v3' || version === 'resume-parse-v5' || version === 'resume-parse-v7';
-const DUAL_WORKFLOW = 'resume-parse-v8';
+const PARSE_WORKFLOW = 'resume-parse-v9';
 const WARNING_FIELDS = ['visionUnavailablePages', 'textUnavailablePages', 'uncoveredPages'];
 function validateWarnings(warnings, pageCount) {
   if (!warnings || Object.keys(warnings).length !== WARNING_FIELDS.length ||
@@ -28,7 +29,6 @@ export function createResumeParseQueue({
   repository,
   now = Date.now,
   leaseMs = 30_000,
-  maxAttempts = 3,
   rateLimit = 10
 }) {
   // Queue transactions must not invoke repository expiry cleanup (which owns its transaction).
@@ -66,7 +66,7 @@ export function createResumeParseQueue({
   }
   async function requireLease(id, token, allowCancel = false, lock = false) {
     if (lock) await db.prepare("SELECT r.id FROM resume_parse_tasks t JOIN resumes r ON r.id=t.resume_id WHERE t.id=? FOR UPDATE OF r").get(id);
-    const row = await db.prepare(`SELECT * FROM resume_parse_tasks WHERE id=? AND workflow_version='resume-parse-v8' AND lease_token=? AND lease_until>?${lock ? " FOR UPDATE" : ""}`).get(id, typeof token === 'string' ? token : '', now());
+    const row = await db.prepare(`SELECT * FROM resume_parse_tasks WHERE id=? AND workflow_version=? AND lease_token=? AND lease_until>?${lock ? " FOR UPDATE" : ""}`).get(id, PARSE_WORKFLOW, typeof token === 'string' ? token : '', now());
     if (!row || !(row.status === 'RUNNING' || allowCancel && row.status === 'CANCELLING')) throw resumeError(409, 'LEASE_LOST');
     await liveFile(row.owner_session_id, row.file_id);
     return row;
@@ -82,9 +82,8 @@ export function createResumeParseQueue({
       ORDER BY r.id LIMIT 25 FOR UPDATE OF r SKIP LOCKED`).all(time);
     for (const parent of parents) {
       for (const row of await db.prepare("SELECT * FROM resume_parse_tasks WHERE resume_id=? AND status IN ('RUNNING','CANCELLING') AND lease_until<=? FOR UPDATE").all(parent.id, time)) {
-        const status = row.status === 'CANCELLING' ? 'CANCELLED' : row.attempt_count >= maxAttempts ? 'FAILED' : 'QUEUED';
-        await db.prepare('UPDATE resume_parse_tasks SET status=?,lease_token=NULL,lease_until=NULL,error_code=?,next_attempt_at=?,updated_at=? WHERE id=?').run(status, status === 'CANCELLED' ? null : 'PARSE_TIMEOUT', now() + 1000 * 2 ** Math.max(0, row.attempt_count - 1), now(), row.id);
-        if (status === 'QUEUED') await db.prepare("UPDATE resume_parse_tasks SET stage='queued',progress=0 WHERE id=?").run(row.id);
+        const status = row.status === 'CANCELLING' ? 'CANCELLED' : 'FAILED';
+        await db.prepare('UPDATE resume_parse_tasks SET status=?,lease_token=NULL,lease_until=NULL,error_code=?,updated_at=? WHERE id=?').run(status, status === 'CANCELLED' ? null : 'PARSE_TIMEOUT', now(), row.id);
         if(!row.candidate_id)await state(row.resume_id, status);
       }
     }
@@ -121,7 +120,8 @@ export function createResumeParseQueue({
           return await publicStatus(await owned(owner, prior.resume_id));
         }
         if (ocrRequested) throw resumeError(410, 'OCR_RETIRED');
-        await liveFile(owner, fileId, true);
+        const file = await liveFile(owner, fileId, true);
+        if (file.page_count > RESUME_MAX_PAGES) throw resumeError(400, 'PDF_PAGE_LIMIT');
         if ((await db.prepare('SELECT COUNT(*) AS n FROM resume_parse_requests WHERE owner_session_id=? AND created_at>?').get(owner, now() - 60_000)).n >= rateLimit) throw resumeError(429, 'RATE_LIMITED');
         let row = await db.prepare('SELECT * FROM resumes WHERE file_id=? AND owner_session_id=? FOR UPDATE').get(fileId, owner);
         if (!row) {
@@ -135,7 +135,7 @@ export function createResumeParseQueue({
           // Fence all historical leases before making a new task for this resume.
           await db.prepare('UPDATE resume_parse_tasks SET lease_token=NULL,lease_until=NULL WHERE resume_id=?').run(row.id);
           const id = randomUUID();
-          await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").run(id, row.id, owner, fileId, DUAL_WORKFLOW, idempotencyKey, now(), now());
+          await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").run(id, row.id, owner, fileId, PARSE_WORKFLOW, idempotencyKey, now(), now());
           await state(row.id, 'QUEUED');
           task = await latest(row.id);
         }
@@ -158,13 +158,14 @@ export function createResumeParseQueue({
               ||Boolean(previous.ocr_requested)!==Boolean(input.ocrRequested))throw resumeError(409,'IDEMPOTENCY_CONFLICT');
           return {taskId:previous.task_id,resumeId:id,...await this.candidate(owner,id,previous.task_id)};
         }
+        if ((await liveFile(owner, row.file_id)).page_count > RESUME_MAX_PAGES) throw resumeError(400, 'PDF_PAGE_LIMIT');
         if(row.revision!==input.expectedRevision)throw resumeError(409,'REVISION_CONFLICT');
         if (input.ocrRequested) throw resumeError(410, 'OCR_RETIRED');
         if((await db.prepare('SELECT COUNT(*) n FROM resume_reparse_candidates WHERE owner_session_id=? AND created_at>?').get(owner,now()-60_000)).n>=rateLimit)
           throw resumeError(429,'RATE_LIMITED');
         const taskId=randomUUID();
         await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at,candidate_id) VALUES(?,?,?,?,?,?,'QUEUED',?,?,?)")
-          .run(taskId,id,owner,row.file_id,DUAL_WORKFLOW,input.idempotencyKey,now(),now(),taskId);
+          .run(taskId,id,owner,row.file_id,PARSE_WORKFLOW,input.idempotencyKey,now(),now(),taskId);
         await db.prepare('INSERT INTO resume_reparse_candidates(task_id,resume_id,owner_session_id,base_revision,mode,idempotency_key,created_at,updated_at,ocr_requested) VALUES(?,?,?,?,?,?,?,?,?)')
           .run(taskId,id,owner,row.revision,input.mode,input.idempotencyKey,now(),now(),input.ocrRequested?1:0);
         return {taskId,resumeId:id,status:'QUEUED',mode:input.mode,baseRevision:row.revision};
@@ -389,28 +390,28 @@ export function createResumeParseQueue({
         };
       });
     },
-    async lease(workerId, { supportedResumeWorkflows = [DUAL_WORKFLOW] } = {}) {
+    async lease(workerId, { supportedResumeWorkflows = [PARSE_WORKFLOW] } = {}) {
       if (typeof workerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(workerId)) throw resumeError(400, 'INVALID_WORKER');
       if (!Array.isArray(supportedResumeWorkflows) || supportedResumeWorkflows.length > 32 || supportedResumeWorkflows.some(v => typeof v !== 'string')) {
         throw resumeError(400, 'INVALID_WORKER');
       }
-      if (!supportedResumeWorkflows.includes(DUAL_WORKFLOW)) return null;
+      if (!supportedResumeWorkflows.includes(PARSE_WORKFLOW)) return null;
       return await transaction(db, async () => {
         await sweep();
         const row = await db.prepare(`SELECT t.* FROM resume_parse_tasks t JOIN resumes r ON r.id=t.resume_id JOIN resume_files f ON f.id=r.file_id
-          WHERE t.status='QUEUED' AND t.next_attempt_at<=? AND f.expires_at>?
+          WHERE t.status='QUEUED' AND t.attempt_count=0 AND t.next_attempt_at<=? AND f.expires_at>?
             AND t.workflow_version=?
-          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), DUAL_WORKFLOW);
+          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), PARSE_WORKFLOW);
         if (!row) return null;
         const token = randomUUID();
-        const claimed = await db.prepare("UPDATE resume_parse_tasks SET status='RUNNING',stage='validate_source',error_code=NULL,lease_token=?,lease_until=?,worker_id=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND status='QUEUED' AND next_attempt_at<=?").run(token, now() + leaseMs, workerId, now(), row.id, now());
+        const claimed = await db.prepare("UPDATE resume_parse_tasks SET status='RUNNING',stage='validate_source',error_code=NULL,lease_token=?,lease_until=?,worker_id=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND status='QUEUED' AND attempt_count=0 AND next_attempt_at<=?").run(token, now() + leaseMs, workerId, now(), row.id, now());
         if (!claimed.changes) return null;
         if(!row.candidate_id)await state(row.resume_id, 'RUNNING');
         const file = await liveFile(row.owner_session_id, row.file_id);
         return {
           id: row.id,
           leaseToken: token,
-          workflowVersion: DUAL_WORKFLOW,
+          workflowVersion: PARSE_WORKFLOW,
           resumeId: row.resume_id,
           fileId: row.file_id,
           pageCount: file.page_count,
@@ -490,15 +491,12 @@ export function createResumeParseQueue({
         };
       });
     },
-    async fail(id, token, code, retryable = false) {
+    async fail(id, token, code) {
       return await transaction(db, async () => {
         const row = await requireLease(id, token, false, true);
         const error = ERRORS.has(code) ? code : 'PARSE_FAILED';
-        const retry = retryable === true && ['PARSE_TIMEOUT', 'PARSE_FAILED'].includes(error) && row.attempt_count < maxAttempts;
-        const status = retry ? 'QUEUED' : 'FAILED';
-        await db.prepare('UPDATE resume_parse_tasks SET status=?,error_code=?,lease_token=NULL,lease_until=NULL,next_attempt_at=?,updated_at=? WHERE id=?').run(status, error, now() + 1000 * 2 ** (row.attempt_count - 1), now(), id);
-        if (retry) await db.prepare("UPDATE resume_parse_tasks SET stage='queued',progress=0 WHERE id=?").run(id);
-        if(!row.candidate_id)await state(row.resume_id, status);
+        await db.prepare("UPDATE resume_parse_tasks SET status='FAILED',error_code=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(error, now(), id);
+        if (!row.candidate_id) await state(row.resume_id, 'FAILED');
         return {
           ok: true
         };

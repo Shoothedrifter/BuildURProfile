@@ -49,7 +49,7 @@ export async function handleInternalResumeAgentRoutes({
   let result;
   if (action === 'heartbeat') result = await queue.heartbeat(id, input?.leaseToken, input ?? {});
   if (action === 'complete') result = await queue.complete(id, input?.leaseToken, input?.source, input?.draft, input?.warnings);
-  if (action === 'fail') result = await queue.fail(id, input?.leaseToken, input?.errorCode, input?.retryable);
+  if (action === 'fail') result = await queue.fail(id, input?.leaseToken, input?.errorCode);
   if (action === 'ack-cancel') result = await queue.ackCancel(id, input?.leaseToken);
   sendJson(res, 200, result);
   return true;

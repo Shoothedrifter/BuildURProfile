@@ -146,7 +146,7 @@ test("workflow retirement fences old leases and preserves current tasks and save
       VALUES ('initial','pending','owner','f1','resume-parse-v5','initial','RUNNING','old',9999999999999,'worker',NULL,1,1),
              ('saved','ready','owner','f2','resume-parse-v6','saved','SUCCEEDED',NULL,NULL,NULL,NULL,1,1),
              ('candidate','ready','owner','f2','resume-parse-v7','candidate','CANCELLING','old',9999999999999,'worker','candidate',1,1),
-             ('current','ready','owner','f2','resume-parse-v8','current','QUEUED',NULL,NULL,NULL,'current',1,1);
+             ('previous','ready','owner','f2','resume-parse-v8','previous','RUNNING','old',9999999999999,'worker','previous',1,1);
     INSERT INTO generations(id,owner_session_id,idempotency_key,workflow_version,status,portrait_asset_id,style_id,
          lease_token,lease_until,created_at,updated_at)
       VALUES ('base-old','owner','base-old','python-agent-v6','RUNNING',NULL,NULL,'old',9999999999999,1,1),
@@ -156,12 +156,19 @@ test("workflow retirement fences old leases and preserves current tasks and save
              ('pixel','owner','pixel','python-agent-v11','QUEUED','photo','pixel-halfbody-v1',NULL,NULL,1,1),
              ('saved','owner','saved','python-agent-v10','SUCCEEDED','photo','pixel-halfbody-v1',NULL,NULL,1,1);
   `);
+  await migrateDatabase(db, { through: 6 });
+  await db.exec(`
+    INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,
+      idempotency_key,status,candidate_id,created_at,updated_at)
+    VALUES ('current','ready','owner','f2','resume-parse-v9','current','QUEUED','current',1,1);
+  `);
   await migrateDatabase(db);
   await migrateDatabase(db);
   const taskQuery = "SELECT id,status,lease_token FROM ";
   assert.deepEqual((await db.query(taskQuery + "resume_parse_tasks ORDER BY id")).rows, [
     { id:"candidate",status:"CANCELLED",lease_token:null }, { id:"current",status:"QUEUED",lease_token:null },
-    { id:"initial",status:"FAILED",lease_token:null }, { id:"saved",status:"SUCCEEDED",lease_token:null }
+    { id:"initial",status:"FAILED",lease_token:null }, { id:"previous",status:"FAILED",lease_token:null },
+    { id:"saved",status:"SUCCEEDED",lease_token:null }
   ]);
   assert.deepEqual((await db.query(taskQuery + "generations ORDER BY id")).rows, [
     { id:"base-old",status:"FAILED",lease_token:null }, { id:"cyber",status:"RUNNING",lease_token:"active" },

@@ -40,7 +40,8 @@ class AgentTask:
                    value.get("styleId"), value.get("outputAssetId"))
 
 
-DUAL_RESUME_WORKFLOW = "resume-parse-v8"
+RESUME_PARSE_WORKFLOW = "resume-parse-v9"
+RESUME_MAX_PAGES = 6
 
 
 @dataclass(frozen=True)
@@ -60,8 +61,8 @@ class ResumeParseTask:
         if any(not isinstance(value.get(key), str) or not value[key] for key in keys):
             raise ValueError("Invalid resume lease response")
         version = value.get("workflowVersion")
-        if (version != DUAL_RESUME_WORKFLOW
-                or type(value.get("pageCount")) is not int or not 1 <= value["pageCount"] <= 20):
+        if (version != RESUME_PARSE_WORKFLOW
+                or type(value.get("pageCount")) is not int or not 1 <= value["pageCount"] <= RESUME_MAX_PAGES):
             raise ValueError("Invalid resume lease response")
         return cls(value["id"], value["leaseToken"], version,
                    value["resumeId"], value["fileId"], value["pageCount"],
@@ -173,7 +174,7 @@ class NodeAgentClient:
     async def lease_resume(self, worker_id: str, *, wait_ms: int = 0) -> ResumeParseTask | None:
         response = await self._request("POST", "/_internal/agent/resume-tasks/lease",
                                        json={"workerId": worker_id, "waitMs": wait_ms,
-                                             "supportedResumeWorkflows": [DUAL_RESUME_WORKFLOW]})
+                                             "supportedResumeWorkflows": [RESUME_PARSE_WORKFLOW]})
         return None if response.status_code == 204 else ResumeParseTask.from_json(response.json())
 
     async def resume_source(self, task: ResumeParseTask) -> bytes:

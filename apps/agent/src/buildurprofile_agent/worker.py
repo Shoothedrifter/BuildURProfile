@@ -13,12 +13,11 @@ from typing import Any
 from .logging_config import event
 from .graph import SUPPORTED_WORKFLOWS, build_generation_graph, task_input
 from .resume_dual.errors import ResumeParseFailure, resume_parse_failure
-from .resume_dual.workflow import build_dual_resume_graph
+from .resume_joint.workflow import build_joint_resume_graph
 from .providers.base import ImageProviderError
-from .providers.text_model import build_text_model
 from .skills.registry import SkillRegistry, default_registry
 from .transport.node_api import (
-    AgentTask, CancelRequested, DUAL_RESUME_WORKFLOW, LeaseLost, NodeAgentClient, ResumeParseTask,
+    AgentTask, CancelRequested, RESUME_PARSE_WORKFLOW, LeaseLost, NodeAgentClient, ResumeParseTask,
 )
 
 log = logging.getLogger(__name__)
@@ -105,14 +104,10 @@ async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
                 await heart
 
 
-async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, model: Any,
-                              registry: SkillRegistry, checkpointer: Any,
-                              worker_id: str = "agent_test") -> None:
+async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, checkpointer: Any) -> None:
     processing: asyncio.Task | None = None
     reason: list[Exception] = []
     heart: asyncio.Task | None = None
-
-    run = None
 
     async def renew() -> None:
         while True:
@@ -132,9 +127,9 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
                 return
 
     try:
-        if task.workflow_version != DUAL_RESUME_WORKFLOW:
+        if task.workflow_version != RESUME_PARSE_WORKFLOW:
             raise ValueError("SKILL_VERSION_MISMATCH")
-        run = build_dual_resume_graph(task, client, model, registry, checkpointer=checkpointer)
+        run = build_joint_resume_graph(task, client, checkpointer=checkpointer)
         state = {"task_id": task.id, "file_id": task.file_id, "resume_id": task.resume_id,
                  "workflow_version": task.workflow_version, "stage": "queued"}
         processing = asyncio.create_task(run.graph.ainvoke(state, config={"configurable": {
@@ -166,17 +161,14 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
     except Exception as error:
         failure = error if isinstance(error, ResumeParseFailure) else resume_parse_failure(error)
         event(log, logging.ERROR, "resume_failed", task_id=task.id, workflow=task.workflow_version,
-              code=failure.code, reason=failure.reason, retryable=failure.retryable)
+              code=failure.code, reason=failure.reason)
         with suppress(LeaseLost):
-            await client.fail_resume(task, failure.code, retryable=failure.retryable)
+            await client.fail_resume(task, failure.code, retryable=False)
     finally:
         if heart:
             heart.cancel()
             with suppress(asyncio.CancelledError):
                 await heart
-        if run is not None:
-            with suppress(Exception):
-                await run.close()
 
 
 
@@ -254,11 +246,8 @@ async def worker_loop(client: NodeAgentClient, provider: Any, checkpointer: Any,
 
 
 async def resume_worker_loop(client: NodeAgentClient, checkpointer: Any,
-                             *, registry: SkillRegistry | None = None,
-                             worker_id: str | None = None, poll_seconds: float = 2.0, wait_ms: int = 20_000,
-                             text_model: Any = None) -> None:
-    registry = registry or default_registry()
-    text_model = text_model or build_text_model()
+                             *, worker_id: str | None = None, poll_seconds: float = 2.0,
+                             wait_ms: int = 20_000) -> None:
     worker_id = worker_id or f"resume_{socket.gethostname().split('.')[0]}_{uuid.uuid4().hex[:8]}"
     if len(worker_id) > 100 or not all(c.isalnum() or c in "_-" for c in worker_id):
         raise ValueError("Invalid AGENT_WORKER_ID")
@@ -266,6 +255,6 @@ async def resume_worker_loop(client: NodeAgentClient, checkpointer: Any,
         return await client.lease_resume(worker_id, wait_ms=wait_ms)
 
     async def process(task):
-        await process_resume_task(task, client, text_model, registry, checkpointer, worker_id)
+        await process_resume_task(task, client, checkpointer)
 
     await consume_tasks(client, worker_id, lease, process, poll_seconds)

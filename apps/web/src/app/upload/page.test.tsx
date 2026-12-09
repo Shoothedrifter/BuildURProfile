@@ -159,7 +159,7 @@ it("shows upload requirements and data disclosures together", () => {
   const rules = screen.getByRole("region", { name: "上传须知" });
   expect(within(rules).getAllByRole("listitem")).toHaveLength(6);
   expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
-  expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
+  expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–6 页")).toBeVisible();
   expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
   expect(within(rules).getByText("私有原件与草稿保留 30 天，到期自动删除。")).toBeVisible();
   expect(within(rules).getByText("作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。")).toBeVisible();
@@ -185,7 +185,7 @@ it("explains a rejected upload with the readable copy and a hint", async () => {
   await screen.findByText(/✓ 页数/);
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("页数超出限制（> 20 页）。");
+  expect(alert).toHaveTextContent("页数超出限制（> 6 页）。");
   expect(alert).toHaveTextContent("可以只导出包含经历的核心页面，或拆分后再上传。");
   // 上传阶段被拒：服务端没返回 fileId，「换一份文件」不出现；红框态给「重新选择文件」
   expect(screen.queryByRole("button", { name: "换一份文件" })).not.toBeInTheDocument();
@@ -235,7 +235,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     // 服务端返回的 emptyPages 是空白页页码数组（packages/storage files.mjs），不是数字
     vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2, emptyPages: [2, 4] });
     vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
-    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "parse_resume", progress: 35 });
     const view = render(<UploadPage />);
     fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
       target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
@@ -246,7 +246,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
     expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页无文本层）");
     // 耗时区间移到副标题，进度行不再带「预计」
-    expect(card).toHaveTextContent("约 60% · 已用时 0 秒");
+    expect(card).toHaveTextContent("约 35% · 已用时 0 秒");
     expect(card).not.toHaveTextContent("预计");
     const steps = within(card).getAllByRole("listitem");
     expect(steps).toHaveLength(4);
@@ -331,7 +331,7 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
     expect(screen.getByRole("button", { name: "回到上一步" })).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
-    expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。通常需要 30–90 秒。");
+    expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。");
     expect(screen.getByRole("status")).not.toHaveTextContent("预计");
     view.unmount();
   } finally { vi.useRealTimers(); }
@@ -342,7 +342,7 @@ it("90 秒后提示仍在处理并继续轮询，恢复的任务完成后仍可�
   vi.setSystemTime(0);
   try {
     sessionStorage.setItem("burp-agent-resume-id", "resume-1");
-    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "parse_resume", progress: 35 });
     const view = render(<ResumeUpload />);
     await screen.findByRole("status");
     // 89 秒：仍在轮询，无超时提示
@@ -354,7 +354,7 @@ it("90 秒后提示仍在处理并继续轮询，恢复的任务完成后仍可�
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(document.querySelector('.proof-step-heading')).toHaveTextContent('整理时间比平时稍长');
-    expect(screen.getByRole('status')).toHaveTextContent('AI 正在整理条目');
+    expect(screen.getByRole('status')).toHaveTextContent('AI 正在解析并整理简历');
     expect(screen.getByLabelText('选择或拖入 PDF 简历')).toBeDisabled();
     vi.mocked(resumeApi.status).mockResolvedValue({ resumeId:'resume-1',status:'SUCCEEDED' });
     expect(await screen.findByRole('link',{name:/继续核对/},{timeout:3000})).toBeInTheDocument();
@@ -367,7 +367,7 @@ it('本次上传超过 90 秒后完成仍自动进入编辑器，不重复上传
   try {
     vi.mocked(resumeApi.upload).mockResolvedValue({fileId:'file-slow',pageCount:1});
     vi.mocked(resumeApi.parse).mockResolvedValue({resumeId:'resume-slow',status:'QUEUED'});
-    vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'RUNNING',stage:'format_items',progress:60});
+    vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'RUNNING',stage:'parse_resume',progress:35});
     const view = render(<StrictMode><ResumeUpload /></StrictMode>);
     await act(async () => {
       fireEvent.change(screen.getByLabelText('选择或拖入 PDF 简历'),{
@@ -378,7 +378,7 @@ it('本次上传超过 90 秒后完成仍自动进入编辑器，不重复上传
     await act(async () => {await vi.advanceTimersByTimeAsync(91_500);});
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(document.querySelector('.proof-step-heading')).toHaveTextContent('整理时间比平时稍长');
-    expect(screen.getByRole('status')).toHaveTextContent('AI 正在整理条目');
+    expect(screen.getByRole('status')).toHaveTextContent('AI 正在解析并整理简历');
     vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'SUCCEEDED'});
     await act(async () => {await vi.advanceTimersByTimeAsync(1500);});
     expect((globalThis as Record<string,unknown>).locationAssignSpy).toHaveBeenCalledWith('/editor/resume-slow');
@@ -400,7 +400,7 @@ it("shows a file chip with the preflight page count and gates the upload until i
   expect(screen.getByText("正在检查文件…")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeDisabled();
   resolve({ pageCount: 3 });
-  expect(await screen.findByText("✓ 页数 3 / 20 · 未加密")).toBeInTheDocument();
+  expect(await screen.findByText("✓ 页数 3 / 6 · 未加密")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "移除文件" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "再看看别的文件" })).toBeInTheDocument();
@@ -422,9 +422,9 @@ it("keeps the second file when the first file's preflight resolves late", async 
   fireEvent.change(input, { target: { files: [new File(["%PDF-b"], "b.pdf", { type: "application/pdf" })] } });
   resolvers[0]({ pageCount: 9 });
   await act(async () => { await Promise.resolve(); });
-  expect(screen.queryByText("✓ 页数 9 / 20 · 未加密")).not.toBeInTheDocument();
+  expect(screen.queryByText("✓ 页数 9 / 6 · 未加密")).not.toBeInTheDocument();
   resolvers[1]({ pageCount: 2 });
-  expect(await screen.findByText("✓ 页数 2 / 20 · 未加密")).toBeInTheDocument();
+  expect(await screen.findByText("✓ 页数 2 / 6 · 未加密")).toBeInTheDocument();
   expect(screen.getByText("b.pdf")).toBeInTheDocument();
   view.unmount();
 });
@@ -435,13 +435,13 @@ it("returns to the empty state after removing the file and accepts another drop"
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  await screen.findByText("✓ 页数 1 / 20 · 未加密");
+  await screen.findByText("✓ 页数 1 / 6 · 未加密");
   fireEvent.click(screen.getByRole("button", { name: "移除文件" }));
   const zone = screen.getByText("将 PDF 拖到这里，或点击选择文件").closest(".proof-upload-card")!;
   expect(zone).not.toHaveAttribute("data-dragging");
   expect(screen.queryByText("synthetic.pdf")).not.toBeInTheDocument();
   fireEvent.drop(zone, { dataTransfer: { files: [new File(["%PDF-next"], "next.pdf", { type: "application/pdf" })] } });
-  expect(await screen.findByText("✓ 页数 1 / 20 · 未加密")).toBeInTheDocument();
+  expect(await screen.findByText("✓ 页数 1 / 6 · 未加密")).toBeInTheDocument();
   expect(screen.getByText("next.pdf")).toBeInTheDocument();
   view.unmount();
 });
@@ -452,7 +452,7 @@ it("describes what parsing does with the Mockup copy and the module-level third 
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  await screen.findByText("✓ 页数 1 / 20 · 未加密");
+  await screen.findByText("✓ 页数 1 / 6 · 未加密");
   const guide = screen.getByRole("region", { name: "解析会做什么" });
   expect(within(guide).getByText("提取 PDF 文本，按模块整理（经历 / 项目 / 技能…）")).toBeInTheDocument();
   expect(within(guide).getByText("逐条对照 PDF 原文核验内容")).toBeInTheDocument();
@@ -470,7 +470,7 @@ it("turns the drop zone red with the banner above it when preflight rejects the 
     target: { files: [new File(["%PDF-synthetic"], "full_profile.pdf", { type: "application/pdf" })] }
   });
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("页数超出限制（28 页 > 20 页）。");
+  expect(alert).toHaveTextContent("页数超出限制（28 页 > 6 页）。");
   expect(alert).toHaveTextContent("可以只导出包含经历的核心页面，或拆分后再上传。");
   const zone = document.querySelector(".proof-upload-card")!;
   expect(zone).toHaveAttribute("data-error", "true");
@@ -486,7 +486,7 @@ it("turns the drop zone red with the banner above it when preflight rejects the 
   expect(within(common).getByText("加密")).toBeInTheDocument();
   expect(within(common).getByText("请先解除 PDF 密码保护再上传")).toBeInTheDocument();
   expect(within(common).getByText("超限")).toBeInTheDocument();
-  expect(within(common).getByText("文件 > 10MB 或页数 > 20 页")).toBeInTheDocument();
+  expect(within(common).getByText("文件 > 10MB 或页数 > 6 页")).toBeInTheDocument();
   expect(within(common).getByText("扫描版")).toBeInTheDocument();
   expect(within(common).getByText("扫描版 PDF 会直接尝试读取页面图像，请确保文字清晰。")).toBeInTheDocument();
   view.unmount();
@@ -512,11 +512,11 @@ it("keeps the red state when the server rejects a file preflight let through", a
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  await screen.findByText("✓ 页数 2 / 6 · 未加密");
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   // 服务端口径：无实际页数，用不带 N 的主句
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("页数超出限制（> 20 页）。");
+  expect(alert).toHaveTextContent("页数超出限制（> 6 页）。");
   expect(document.querySelector(".proof-upload-card")).toHaveAttribute("data-error", "true");
   expect(screen.getByRole("region", { name: "常见校验失败" })).toBeInTheDocument();
   view.unmount();
@@ -549,7 +549,7 @@ it("keeps the retry entry when the upload fails without a validation code", asyn
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
-  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  await screen.findByText("✓ 页数 2 / 6 · 未加密");
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("上传失败，请检查网络后重试。");
   // 文件行仍在、主按钮可重试、不出现红框态的按钮集与右栏卡
@@ -589,7 +589,7 @@ it("ignores the first file's late preflight after an oversized file replaces it"
   expect(zone).toHaveAttribute("data-error", "true");
   expect(zone).toHaveTextContent("big.pdf · 10.5MB");
   expect(zone).not.toHaveTextContent("7 页");
-  expect(screen.queryByText(/页数 7 \/ 20/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/页数 7 \/ 6/)).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "重新选择文件" })).toBeInTheDocument();
   view.unmount();
 });
@@ -651,7 +651,7 @@ it("turns the drop zone red for an oversized file before any preflight runs", ()
 it("clears the previous file when a non-PDF is chosen instead", async () => {
   const view = render(<ResumeUpload />);
   choosePdf("a.pdf");
-  await screen.findByText("✓ 页数 2 / 20 · 未加密");
+  await screen.findByText("✓ 页数 2 / 6 · 未加密");
   chooseTxt();
   expect(screen.getByRole("alert")).toHaveTextContent("请选择 PDF 文件。");
   // 上一份文件的状态一并清掉：chip 收起、拖拽框回到空态而不是红框
@@ -735,7 +735,7 @@ it("renders each parse step with a round status icon and right-aligns the percen
   try {
     vi.mocked(resumeApi.upload).mockResolvedValue({ fileId: "file-1", pageCount: 2 });
     vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
-    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "format_items", progress: 60 });
+    vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "parse_resume", progress: 35 });
     const view = render(<ResumeUpload />);
     choosePdf("synthetic.pdf");
     await screen.findByText(/✓ 页数/);
@@ -744,7 +744,7 @@ it("renders each parse step with a round status icon and right-aligns the percen
     const icons = Array.from(card.querySelectorAll(".proof-parse-steps .proof-step-dot"));
     expect(icons.map((icon) => icon.textContent)).toEqual(["✓", "✓", "◌", "4"]);
     expect(icons.every((icon) => icon.hasAttribute("aria-hidden"))).toBe(true);
-    expect(within(card).getByText(/约 60% · 已用时 0 秒/)).toHaveClass("proof-parse-pct");
+    expect(within(card).getByText(/约 35% · 已用时 0 秒/)).toHaveClass("proof-parse-pct");
     view.unmount();
   } finally { vi.useRealTimers(); }
 });
@@ -794,7 +794,7 @@ it("keeps the hidden file input in the tab order only while the drop zone is vis
   expect(input).toHaveAttribute("tabindex", "0");
   vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 3 });
   fireEvent.change(input, { target: { files: [new File(["%PDF-synthetic"], "b.pdf", { type: "application/pdf" })] } });
-  await screen.findByText("✓ 页数 3 / 20 · 未加密");
+  await screen.findByText("✓ 页数 3 / 6 · 未加密");
   // chip 态：拖拽框收起，input 退出 Tab 顺序
   expect(document.querySelector(".proof-upload-card")).toBeNull();
   expect(input).toHaveAttribute("tabindex", "-1");
