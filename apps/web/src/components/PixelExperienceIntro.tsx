@@ -33,7 +33,7 @@ function BrainLobe() {
 }
 
 /** Chapter-level opener shared by education, work, honors and skills alike. */
-export function PixelExperienceIntro({recordCount,onContinue}:{recordCount:number;onContinue:()=>void}){
+export function PixelExperienceIntro({onContinue}:{onContinue:()=>void}){
   const scene=useRef<HTMLDivElement>(null);
   const motion=usePixelMotionPreference();
   useEffect(()=>{
@@ -61,12 +61,11 @@ export function PixelExperienceIntro({recordCount,onContinue}:{recordCount:numbe
     window.addEventListener('resize',schedule);
     update();
     return()=>{window.cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('scroll',schedule,true);window.removeEventListener('resize',schedule);};
-  },[motion.reduced,recordCount]);
+  },[motion.reduced]);
   return (
     <div ref={scene} className="pixel-brain-intro" data-reduced={motion.reduced || undefined}><div className="pixel-brain-stage">
       <PixelPointerTrail enabled={motion.fine && !motion.reduced}/>
       <span className="pixel-brain-eyebrow pixel-label">FROM THOUGHT TO PRACTICE</span>
-      <span className="pixel-brain-corner pixel-label" aria-hidden="true">[ {String(recordCount).padStart(2,'0')} ]</span>
       <div className="pixel-brain-art" aria-hidden="true">
         <div className="pixel-brain-lobe pixel-brain-lobe--left"><BrainLobe /></div>
         <div className="pixel-brain-lobe pixel-brain-lobe--right"><BrainLobe /></div>

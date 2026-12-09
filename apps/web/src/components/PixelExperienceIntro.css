@@ -14,9 +14,8 @@
   background-image: radial-gradient(var(--pixel-border) 1px, transparent 1px); background-size: 16px 16px;
   mask-image: radial-gradient(ellipse, #000, transparent 70%);
 }
-.pixel-brain-eyebrow, .pixel-brain-corner { position: absolute; top: max(88px, 10%); font-size: 12px; letter-spacing: .02em; color: var(--pixel-muted); }
+.pixel-brain-eyebrow { position: absolute; top: max(88px, 10%); font-size: 12px; letter-spacing: .02em; color: var(--pixel-muted); }
 .pixel-brain-eyebrow { left: var(--pixel-gutter); }
-.pixel-brain-corner { right: var(--pixel-gutter); color: var(--pixel-accent); }
 .pixel-brain-art { position: absolute; inset: 80px 0 70px; display: flex; align-items: center; justify-content: center; gap: 0; }
 .pixel-brain-lobe { width: min(28cqi, calc(var(--brain-viewport) * .43), 360px); flex-shrink: 0; }
 .pixel-brain-lobe svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(5px 6px 0 #0008); }
@@ -44,7 +43,7 @@
   .pixel-brain-copy p { font-size: clamp(28px, 5cqi, 40px); }
 }
 @container pixel-world (max-width: 30rem) {
-  .pixel-brain-eyebrow, .pixel-brain-corner { top: 88px; }
+  .pixel-brain-eyebrow { top: 88px; }
   .pixel-brain-lobe { width: min(48cqi, calc(var(--brain-viewport) * .35)); }
   .pixel-brain-lobe--left { translate: calc(var(--brain-progress) * -28cqi) 0; }
   .pixel-brain-lobe--right { translate: calc(var(--brain-progress) * 28cqi) 0; }

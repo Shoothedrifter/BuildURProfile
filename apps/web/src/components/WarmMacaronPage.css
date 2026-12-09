@@ -123,8 +123,6 @@
 .warm-macaron .macaron-content-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
 .warm-macaron .macaron-content-grid[data-has-side] { grid-template-columns: minmax(0, 1.3fr) minmax(286px, .7fr); }
 .warm-macaron .macaron-panel { min-width: 0; padding: 26px 28px; border: 1px solid rgba(255,255,255,.58); border-radius: 24px; background: rgba(255,253,250,.72); box-shadow: var(--macaron-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.warm-macaron .macaron-panel-label { display: flex; gap: 8px; margin: 0 0 18px; color: var(--macaron-rose-deep); font: 700 10px/1.6 var(--macaron-mono); letter-spacing: .16em; }
-.warm-macaron .macaron-panel-label > span { color: var(--macaron-muted); }
 .warm-macaron .macaron-entries { display: grid; gap: 22px; }
 .warm-macaron .macaron-card { display: grid; gap: 12px; min-width: 0; }
 .warm-macaron .macaron-card + .macaron-card { padding-top: 22px; border-top: 1px dashed rgba(58,51,47,.14); }
