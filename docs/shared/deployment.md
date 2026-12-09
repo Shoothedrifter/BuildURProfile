@@ -25,13 +25,13 @@
 
 公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显文字模型供应商名单（只输出供应商名，不含模型名与密钥）；上传页当前不再展示这份名单，接口保留。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则回显名单会与实际处理简历的供应商不符；两项都缺省时回显 `OpenAI`，与 Agent 的默认供应商一致。
 
-在支持 `resume-parse-v6/v7` 的 Agent 就绪后，设置 Web 的 `RESUME_CANONICAL_ENABLED=1` 可为新任务启用统一来源解析。`npm run dev` 和 `npm start` 从根 `.env` 读取，Compose 从根 `.env.api` 读取，独立服务可直接注入 Web 进程。设置为 `0` 或移除变量后重启 Web，新入队任务回到 `resume-parse-v4/v5`。已入队任务保留原版本，需要对应版本的 Agent 处理。
+新建 PDF 解析任务与重解析候选默认使用 `resume-parse-v8`。Web 与 Agent 一起更新，使用 Agent 环境已有的 `SILICONFLOW_API_KEY` 访问硅基流动。旧任务仍由声明支持其版本的 Worker 领取。
 
 ## 本机开发
 
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
 2. 运行 `npm ci` 和 `uv sync --project apps/agent --frozen --extra test`。
-   若需在本机处理扫描页，另安装 Tesseract 可执行文件及 `eng`、`chi_sim` 语言包，并验证 `tesseract --list-langs` 包含两者；Compose 的 Agent 镜像已安装这些组件。缺少组件时普通文本解析仍可使用，OCR 会返回专用错误码。
+   扫描件由新版视觉分支读取整页图像。仅在验证已入队的旧 OCR 任务时才需要 Tesseract 和相应语言包。
 3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。浏览器解析入口已退役；新建作品统一通过服务端 Agent 解析并生成，无照片作品也经过图执行。启动使用 `npm run dev`，简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，按所选供应商填入模型和对应 Key；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
 4. 打开 `http://127.0.0.1:5173`；Next.js 开发服务默认监听 5173（前后端同源），Agent 默认 8788。图像服务配置见[Agent](../agent/README.md)，支付字段见[支付文档](../api/payment.md)。
 

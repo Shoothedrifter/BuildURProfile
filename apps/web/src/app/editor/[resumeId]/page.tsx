@@ -6,7 +6,7 @@ import { projectConfirmedResumeV3, readSiteIdentityFacts, RESUME_MODULE_MAPPING 
 import type { DraftFact, ResumeDraftItemV2, ResumeDraftSectionV2, ResumeDraftV2, ResumeModuleKind, SiteIdentityKey } from "../../../../../../packages/contracts/src/resume-draft";
 import { validHttpUrl } from "../../../../../../packages/contracts/src/resume-v2.mjs";
 import { supportsHighlights } from "../../../../../../packages/contracts/src/presentation-highlights.mjs";
-import { resumeApi, type ResumeCandidate } from "../../../lib/resumeApi";
+import { resumeApi, type ParseWarnings, type ResumeCandidate } from "../../../lib/resumeApi";
 import { suggestionState, type SuggestionAction } from "../../../lib/resumeSuggestion";
 import { createResumeAutosave } from "../../../lib/resumeAutosave";
 import { applyLocalDelta, getLocalDelta, makeLocalDelta, putLocalDelta, removeLocalDelta, type ResumeLocalDelta } from "../../../lib/resumeLocalDraft";
@@ -23,6 +23,19 @@ const labels: Record<ResumeModuleKind, string> = {
   workExperience: "实习 / 工作经历", projects: "项目经历", awards: "荣誉奖项",
   campusExperience: "校园经历", skills: "专业技能", other: "其他内容"
 };
+function ParseNotice({ warnings }: { warnings?: ParseWarnings }) {
+  if (!warnings) return null;
+  const notes = [
+    [warnings.uncoveredPages, "未读出内容，建议对照原 PDF 补充"],
+    [warnings.visionUnavailablePages, "图像解析未完成"],
+    [warnings.textUnavailablePages, "文本解析未完成"],
+  ] as const;
+  const visible = notes.filter(([pages]) => pages.length);
+  return visible.length ? <ul aria-label="解析核对提示" className="proof-inline-notice">
+    {visible.map(([pages, label]) => <li key={label}>第 {pages.join("、")} 页{label}</li>)}
+  </ul> : null;
+}
+
 const identityRequired = "请在基本信息中填写姓名，以及邮箱或电话，再继续。";
 
 type DialogState = null | { kind: "removeResume" }
@@ -39,7 +52,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const [expiresAt, setExpiresAt] = useState("");
-  const [ocrAvailable,setOcrAvailable]=useState(false);
+  const [parseWarnings, setParseWarnings] = useState<ParseWarnings>();
+  const [candidateFeedback, setCandidateFeedback] = useState("");
   const [blocksById, setBlocksById] = useState<Record<string, { blockId: string; page: number; text: string }>>({});
   const uploading = useRef(false);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
@@ -148,7 +162,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       if (!active) return;
       baseDraftRef.current=result.draft;cacheScopeRef.current=result.cacheScope ?? '';
       autosaveRef.current?.initialize(result.draft);
-      setDraft(result.draft); setExpiresAt(result.expiresAt);setOcrAvailable(Boolean(result.ocrAvailable));
+      setDraft(result.draft); setExpiresAt(result.expiresAt);setParseWarnings(result.parseWarnings);
       if(result.cacheScope)void getLocalDelta(result.cacheScope,resumeId)
         .then(local=>{if(active&&local)setRecoverableDelta(local);})
         .catch(()=>{}).finally(()=>{if(active)setLocalReady(true);});
@@ -418,14 +432,14 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
     }
   };
 
-  const createCandidate=async(ocrRequested=false)=>{
+  const createCandidate=async()=>{
     if(!resumeId||!draft)return;
-    setBusy(true);setError('');
+    setBusy(true);setError('');setCandidateFeedback('');
     try{
       await autosaveRef.current?.flush(draft);
       if(autosaveRef.current?.status()!=='saved')throw new Error('请先解决未保存修改。');
       const revision=autosaveRef.current.latest()?.revision??draft.revision;
-      const created=await resumeApi.createCandidate(resumeId,revision,ocrRequested?'fillEmpty':candidateMode,ocrRequested);
+      const created=await resumeApi.createCandidate(resumeId,revision,candidateMode,false);
       setCandidate(created);setCandidateTaskId(created.taskId);
       sessionStorage.setItem(`burp-reparse-candidate-${resumeId}`,created.taskId);
       setDialog(null);
@@ -434,7 +448,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   };
   const applyCandidate=async()=>{
     if(!resumeId||!draft||!candidate)return;
-    setBusy(true);setError('');
+    setBusy(true);setError('');setCandidateFeedback('');
     try{
       await autosaveRef.current?.flush(draft);
       if(autosaveRef.current?.status()!=='saved')throw new Error('请先解决未保存修改。');
@@ -442,6 +456,8 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       const result=await resumeApi.applyCandidate(resumeId,candidate.taskId,revision);
       const updated=result.draft??(await resumeApi.read(resumeId)).draft;
       baseDraftRef.current=updated;autosaveRef.current?.initialize(updated);setDraft(updated);
+      setParseWarnings(candidate.parseWarnings);
+      if (result.skippedAmbiguous) setCandidateFeedback(`已保留现有内容，${result.skippedAmbiguous} 条来源对应不明确的候选未自动合并。`);
       setCandidate(null);setCandidateTaskId('');setDialog(null);
       sessionStorage.removeItem(`burp-reparse-candidate-${resumeId}`);
     }catch(cause){setError(cause instanceof Error?cause.message:'候选应用失败，请重新核对。');}
@@ -526,15 +542,16 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       <ProofButton className="proof-button--sm" disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
       <ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
         onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
-      {ocrAvailable&&<ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
-        onClick={()=>void createCandidate(true)}>对无文字页尝试本机 OCR</ProofButton>}
     </>}>
     <section className="proof-step-page">
       <StepHeader title="核对经历，把你的能力补充完整"
         description={`Agent 已按模块整理内容。请选择要展示的模块，并填写作品集使用的姓名和联系方式。原 PDF 与草稿保留至 ${expiresAt ? new Date(expiresAt).toLocaleString("zh-CN") : "上传 30 天后"} 自动删除。`} />
       {error && <p role="alert" className="proof-inline-error">{error}</p>}
+      <ParseNotice warnings={parseWarnings} />
+      {candidateFeedback && <p className="proof-inline-notice">{candidateFeedback}</p>}
       {candidate&&<section className="proof-card" aria-label="重解析候选">
         <h2>重解析候选</h2>
+        <ParseNotice warnings={candidate.parseWarnings} />
         <p role="status">{candidate.mode==='fillEmpty'?'仅补充空白字段':'覆盖当前内容'} · {candidate.status} {candidate.progress??0}%</p>
         {candidate.errorCode&&<p role="alert">{candidate.errorCode}。当前草稿未更改。</p>}
         {candidate.status==='SUCCEEDED'&&candidate.preview&&<>
@@ -642,7 +659,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       </div>
     </section>
     <ConfirmDialog open={dialog?.kind==='reparseCandidate'} title="重新解析原 PDF"
-      description={<><p>先保存当前修改，再在同一份简历上创建待审核候选；原草稿会保持可用。</p>
+      description={<><p>将整页图像及必要文字发送给外部解析服务以创建待审核候选。应用候选前保留当前草稿。</p>
         <label>应用方式<select value={candidateMode} onChange={event=>setCandidateMode(event.target.value as typeof candidateMode)}>
           <option value="fillEmpty">仅补充空白字段，保留人工编辑</option>
           <option value="overwrite">覆盖当前内容，保留可恢复历史</option>

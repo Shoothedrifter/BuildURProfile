@@ -52,7 +52,7 @@ test('private plan endpoint requires service token and active lease', async t =>
   const root = mkdtempSync(join(tmpdir(), 'resume-plan-test-'));
   const db = await openDatabase();
   t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
-  const repository = createResumeRepository({ db, root });
+  const repository = createResumeRepository({ db, root, chooseWorkflow: () => 'resume-parse-v4' });
   const token = 'p'.repeat(64);
   const handler = createRequestHandler({ db, service: {}, resumeRepository: repository,
     agentToken: token, secret: Buffer.alloc(32, 9) });

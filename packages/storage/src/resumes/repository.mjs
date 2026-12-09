@@ -3,7 +3,7 @@ import { transaction } from "../database.mjs";
 import { createResumeParseQueue } from "./queue.mjs";
 import { createResumeFileStore, validatePdf, resumeError } from "./files.mjs";
 
-export function createResumeRepository({ db, root, now = Date.now }) {
+export function createResumeRepository({ db, root, now = Date.now, chooseWorkflow }) {
   const store = createResumeFileStore(root);
   let cleanupInProgress;
 
@@ -97,6 +97,6 @@ export function createResumeRepository({ db, root, now = Date.now }) {
       return { ok: true };
     }
   };
-  repository.queue = createResumeParseQueue({ db, repository, now });
+  repository.queue = createResumeParseQueue({ db, repository, now, chooseWorkflow });
   return repository;
 }

@@ -43,7 +43,8 @@ class AgentTask:
 CANONICAL_RESUME_WORKFLOWS = frozenset({"resume-parse-v6", "resume-parse-v7"})
 OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7"})
 HIGHLIGHT_RESUME_WORKFLOWS = frozenset({"resume-parse-v4", "resume-parse-v5"}) | CANONICAL_RESUME_WORKFLOWS
-RESUME_WORKFLOWS = {"resume-parse-v2"} | OCR_RESUME_WORKFLOWS | HIGHLIGHT_RESUME_WORKFLOWS
+DUAL_RESUME_WORKFLOW = "resume-parse-v8"
+RESUME_WORKFLOWS = {"resume-parse-v2", DUAL_RESUME_WORKFLOW} | OCR_RESUME_WORKFLOWS | HIGHLIGHT_RESUME_WORKFLOWS
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class ResumeParseTask:
             raise ValueError("Invalid OCR page list")
         # Historical uploads may lack blank-page metadata (null), so OCR rediscovers it.
         if (version in {"resume-parse-v5", "resume-parse-v7"} and pages == []
-                or version in {"resume-parse-v4", "resume-parse-v6"} and pages != []):
+                or version in {"resume-parse-v4", "resume-parse-v6", DUAL_RESUME_WORKFLOW} and pages != []):
             raise ValueError("Invalid OCR page list")
         return cls(value["id"], value["leaseToken"], version,
                    value["resumeId"], value["fileId"], value["pageCount"],
@@ -230,9 +231,10 @@ class NodeAgentClient:
             raise LeaseLost("Resume lease is no longer active")
         return result
 
-    async def complete_resume(self, task: ResumeParseTask, source: dict, draft: dict) -> bool:
+    async def complete_resume(self, task: ResumeParseTask, source: dict, draft: dict, *, warnings=None) -> bool:
         response = await self._request("POST", f"/_internal/agent/resume-tasks/{task.id}/complete",
-                                       json={"leaseToken": task.lease_token, "source": source, "draft": draft})
+                                       json={"leaseToken": task.lease_token, "source": source, "draft": draft,
+                                             **({"warnings": warnings} if warnings is not None else {})})
         return bool(response.json().get("ok"))
 
     async def fail_resume(self, task: ResumeParseTask, code: str, *, retryable: bool) -> bool:

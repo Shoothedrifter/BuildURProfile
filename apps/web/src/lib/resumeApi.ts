@@ -3,10 +3,11 @@ import { csrfToken } from "./sessionApi";
 
 export type ResumeStatus = { resumeId: string; fileId?: string; status: string; stage?: string; progress?: number; errorCode?: string | null; ocrAvailable?: boolean };
 export type PendingResumeImage = { imageId: string; itemId: string | null; contentType: string; size: number };
-export type StoredResume = { draft: ResumeDraftV2; revision: number; expiresAt: string; cacheScope?: string; ocrAvailable?: boolean };
+export type ParseWarnings = { visionUnavailablePages: number[]; textUnavailablePages: number[]; uncoveredPages: number[] };
+export type StoredResume = { draft: ResumeDraftV2; revision: number; expiresAt: string; cacheScope?: string; ocrAvailable?: boolean; parseWarnings?: ParseWarnings };
 export type ResumeVersion = { revision:number; createdAt:number };
 export type ResumeCandidate = {taskId:string;resumeId:string;status:string;stage?:string|null;progress?:number;
-  errorCode?:string|null;mode:'overwrite'|'fillEmpty';baseRevision:number;appliedRevision?:number|null;
+  errorCode?:string|null;mode:'overwrite'|'fillEmpty';baseRevision:number;appliedRevision?:number|null;parseWarnings?:ParseWarnings;
   preview?:{kind:string;items:{itemId:string;title:string;details:string;facts:{key:string;label:string;value:string}[]}[]}[]|null};
 // PDF 来源块摘录（服务端已裁剪：仅 blockId/page/readingOrder/text）；解析页只用于核对「作品集成果」的来源，不再逐条展示
 export type SourceBlockExcerpt = { blockId: string; page: number; readingOrder: number; text: string };
@@ -66,7 +67,7 @@ export const resumeApi = {
   candidate(resumeId:string,taskId:string):Promise<ResumeCandidate>{
     return request(`/api/resumes/${encodeURIComponent(resumeId)}/reparse-candidates/${encodeURIComponent(taskId)}`);
   },
-  applyCandidate(resumeId:string,taskId:string,expectedRevision:number):Promise<{draft?:ResumeDraftV2;revision:number}>{
+  applyCandidate(resumeId:string,taskId:string,expectedRevision:number):Promise<{draft?:ResumeDraftV2;revision:number;skippedAmbiguous?:number}>{
     return request(`/api/resumes/${encodeURIComponent(resumeId)}/reparse-candidates/${encodeURIComponent(taskId)}/apply`,'POST',{expectedRevision});
   },
   cancelCandidate(resumeId:string,taskId:string):Promise<{status:string}>{

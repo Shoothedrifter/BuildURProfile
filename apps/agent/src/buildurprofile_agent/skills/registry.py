@@ -18,7 +18,7 @@ from .pixel_avatar_v2 import generate_clothed_pixel_avatar, generate_detailed_pi
 from .artifact import verify_artifact, verify_artifact_v2, verify_artifact_v3, verify_artifact_v4
 from .section_classifier import classify_sections
 from .item_splitter import split_items
-from .anchored_formatter import format_anchors, format_canonical
+from .anchored_formatter import format_anchors, format_canonical, format_source_batches
 
 
 KNOWN_CAPABILITIES = frozenset({
@@ -120,4 +120,7 @@ def default_registry() -> SkillRegistry:
     registry.register(Skill("resume.format.v3", "3.0.0", frozenset({"text_model"}), True, 120.0,
                             lambda inputs, grants: format_canonical(inputs["source"], inputs["anchors"],
                                                                     grants["text_model"])))
+    registry.register(Skill("resume.format.v4", "4.0.0", frozenset({"text_model"}), True, 120.0,
+                            lambda inputs, grants: format_source_batches(inputs["anchors"], grants["text_model"],
+                                                                         fused=True)))
     return registry

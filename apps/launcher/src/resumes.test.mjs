@@ -12,11 +12,13 @@ import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource } from '../..
 import {
  normalizeResumeDraft, projectConfirmedResumeV3, selectSiteIdentityFacts, validateResumeDraftV2
 } from '../../../packages/contracts/src/resume-draft.ts';
-async function setup(t) {
+const legacyWorkflow = ocr => process.env.RESUME_CANONICAL_ENABLED === '1'
+ ? (ocr ? 'resume-parse-v7' : 'resume-parse-v6') : (ocr ? 'resume-parse-v5' : 'resume-parse-v4');
+async function setup(t, chooseWorkflow = legacyWorkflow) {
  const root=mkdtempSync(join(tmpdir(),'resume-test-')),db=await openDatabase();let time=Date.now();
  t.after(async ()=>{await db.close();rmSync(root,{recursive:true,force:true});});
  const {createResumeRepository}=await import('../../../packages/storage/src/resumes/repository.mjs');
- const repo=createResumeRepository({db,root,now:()=>time});
+ const repo=createResumeRepository({db,root,now:()=>time,chooseWorkflow:chooseWorkflow ?? undefined});
  const service=createPaymentService(db,{paymentConfig:null,resumeQueue:repo.queue,now:()=>time});
  const handler=createRequestHandler({db,service,resumeRepository:repo,secret:Buffer.alloc(32,7)});
  const session=await dispatchWebRequest(new Request('http://test/api/session'),handler);
@@ -838,8 +840,8 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
  let time = Date.now();
  await dbA.prepare('INSERT INTO sessions VALUES(?,?,?)').run('owner', time, time + 86400000);
  const { createResumeRepository } = await import('../../../packages/storage/src/resumes/repository.mjs');
- const repoA = createResumeRepository({ db: dbA, root: join(root, 'files'), now: () => time });
- const repoB = createResumeRepository({ db: dbB, root: join(root, 'files'), now: () => time });
+ const repoA = createResumeRepository({ db: dbA, root: join(root, 'files'), now: () => time, chooseWorkflow: legacyWorkflow });
+ const repoB = createResumeRepository({ db: dbB, root: join(root, 'files'), now: () => time, chooseWorkflow: legacyWorkflow });
  const file = await repoA.upload('owner', pdf(), 'synthetic.pdf', 'application/pdf');
  const parsed = await repoA.queue.parse('owner', { fileId: file.fileId, idempotencyKey: 'status-race' });
  const expired = await repoA.queue.lease('worker-a');
@@ -1124,3 +1126,59 @@ for (const contact of ['email','phone']) {
   assert.throws(() => projectConfirmedResumeV3(incomplete),/Name and email or phone required/);
  });
 }
+
+test('dual parser is the default and persists visual evidence and coverage for candidates', async t => {
+ const s = await setup(t, null);
+ const {createResumeRepository} = await import('../../../packages/storage/src/resumes/repository.mjs');
+ const repo = createResumeRepository({db:s.db,root:s.root});
+ const file = await (await s.request('upload','POST',pdf())).json();
+ const response = await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'dual'}));
+ assert.equal(response.status,202);
+ const {resumeId} = await response.json();
+ assert.equal(await repo.queue.lease('old-agent'),null);
+ const lease = () => repo.queue.lease('new-agent',{supportedResumeWorkflows:['resume-parse-v8']});
+ const task = await lease();
+ assert.equal(task.workflowVersion,'resume-parse-v8');
+ assert.deepEqual(task.ocrPages,[]);
+ const fixture = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
+ const owner = (await s.db.prepare('SELECT owner_session_id FROM resumes WHERE id=?').get(resumeId)).owner_session_id;
+ const draft = {...fixture,resumeId,fileId:file.fileId,revision:1,sections:fixture.sections.map(section=>({...section,visible:false,items:[]}))};
+ const projects = draft.sections.find(section=>section.kind==='projects');
+ const example = fixture.sections.flatMap(section=>section.items)[0];
+ projects.items = [{...example,itemId:'visual-1',order:0,title:'Visual Project',details:'Project detail',
+   facts:[],sourceBlockIds:['v1'],sourceText:'Visual Project',included:false,origin:'agent'}];
+ const source = {version:'resume-source-v4',extractionVersion:'pdf-layout-v4',fileId:file.fileId,
+   pageCount:task.pageCount,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,
+   blocks:[{blockId:'v1',page:1,text:'Visual Project',sourceType:'vision',readingOrder:0}]};
+ const row = await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
+ assert.equal(source.fileId,task.fileId);
+ assert.equal(source.pageCount,row.page_count);
+ assert.equal(source.uploadedAt,new Date(row.uploaded_at).toISOString().replace('.000Z','Z'));
+ assert.equal(source.expiresAt,new Date(row.expires_at).toISOString().replace('.000Z','Z'));
+ assert.equal(draft.resumeId,task.resumeId);
+ const warnings = {textUnavailablePages:[1],visionUnavailablePages:[],uncoveredPages:[]};
+ await assert.rejects(repo.queue.complete(task.id,task.leaseToken,source,draft,{...warnings,uncoveredPages:[99]}),
+   {errorCode:'INVALID_DRAFT'});
+ await repo.queue.complete(task.id,task.leaseToken,source,draft,warnings);
+ const stored = await repo.queue.draft(owner,resumeId);
+ assert.deepEqual(stored.parseWarnings,warnings);
+ assert.equal(stored.ocrAvailable,false);
+ await assert.rejects(repo.queue.createCandidate(owner,resumeId,{
+   expectedRevision:1,mode:'fillEmpty',idempotencyKey:'ocr',ocrRequested:true}), {errorCode:'OCR_RETIRED'});
+ const candidate = await repo.queue.createCandidate(owner,resumeId,{
+   expectedRevision:1,mode:'fillEmpty',idempotencyKey:'new'});
+ const next = await lease();
+ assert.equal(candidate.taskId,next.id);
+ await repo.queue.complete(next.id,next.leaseToken,source,draft,warnings);
+ assert.deepEqual((await repo.queue.candidate(owner,resumeId,next.id)).parseWarnings,warnings);
+ const applied = await repo.queue.applyCandidate(owner,resumeId,next.id,{expectedRevision:1});
+ assert.equal(applied.revision,2);
+ assert.equal(applied.draft.sections.find(section=>section.kind==='projects').items.length,1);
+ assert.deepEqual((await repo.queue.draft(owner,resumeId)).parseWarnings,warnings);
+ const overwrite = await repo.queue.createCandidate(owner,resumeId,{
+   expectedRevision:2,mode:'overwrite',idempotencyKey:'overwrite'});
+ const overwriteTask = await lease();
+ await repo.queue.complete(overwriteTask.id,overwriteTask.leaseToken,source,draft,warnings);
+ const replaced = await repo.queue.applyCandidate(owner,resumeId,overwrite.taskId,{expectedRevision:2});
+ assert.equal(replaced.draft.sections.find(section=>section.kind==='projects').visible,true);
+});

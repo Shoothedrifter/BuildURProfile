@@ -246,6 +246,20 @@ class ResumeSourceV2(ResumeSourceV1):
     blocks: list[PdfBlockV2] = Field(min_length=1, max_length=5000)
 
 
+class VisionResumeBlock(StrictModel):
+    sourceType: Literal['vision']
+    blockId: ResumeId
+    page: int = Field(ge=1, le=20)
+    readingOrder: int = Field(ge=0, le=10000)
+    text: str = Field(min_length=1, max_length=12000)
+
+
+class ResumeSourceV4(ResumeSourceV1):
+    version: Literal['resume-source-v4']
+    extractionVersion: Literal['pdf-layout-v4']
+    blocks: list[PdfBlockV2 | VisionResumeBlock] = Field(min_length=1, max_length=5000)
+
+
 class DraftFact(StrictModel):
     key: ResumeId
     label: str = Field(max_length=100)
@@ -443,7 +457,7 @@ class ResumeDraftV2(ResumeDraftV1):
         return self
 
 
-def validate_resume_draft(raw: object, source: ResumeSourceV1) -> ResumeDraftV1:
+def validate_resume_draft(raw: object, source: ResumeSourceV1 | ResumeSourceV4) -> ResumeDraftV1:
     draft = ResumeDraftV1.model_validate(raw)
     ids = {b.blockId for b in source.blocks}
     if draft.fileId != source.fileId or any(set(i.sourceBlockIds) - ids for s in draft.sections for i in s.items):

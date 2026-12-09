@@ -9,7 +9,8 @@
 | `src/buildurprofile_agent/server.py` | FastAPI、checkpoint 和 worker 生命周期 |
 | `src/buildurprofile_agent/worker.py` | 消费任务、心跳、取消与错误分类 |
 | `src/buildurprofile_agent/graph.py` | LangGraph 节点、条件分支与 Skill 计划 |
-| `src/buildurprofile_agent/graphs/resume_parse.py` | `resume-parse-v2` 至 `resume-parse-v7` 私有解析图，checkpoint 仅含任务元数据 |
+| `src/buildurprofile_agent/resume_dual/` | `resume-parse-v8` 渲染、双路提取、融合和私有解析图 |
+| `src/buildurprofile_agent/graphs/resume_parse.py` | 已入队的旧版解析任务 |
 | `src/buildurprofile_agent/contracts.py` | Python 边界数据模型 |
 | `src/buildurprofile_agent/transport/node_api.py` | 带令牌和租约的 Node 客户端 |
 | `src/buildurprofile_agent/skills/` | 注册表、评分、设计、内容组装、肖像和 QA |
@@ -20,15 +21,15 @@
 
 ## Skill 扩展
 
-生成图使用版本化的 `assessment.score`、`design.map`、`design.template`、`resume.compose`、`avatar.cyber`、`avatar.wibi`、`avatar.pixel` 和 `artifact.qa` Skills。`python-agent-v6` 按风格 ID 路由到 `avatar.cyber.v1` 或旧版 `avatar.wibi.v2`。简历格式化 Skill 仅获得文本模型能力，条目边界由 Web 的规则解析计划固定，结果须经来源块校验。细节见[解析流程 v2](resume-anchored-formatting.md)。
+生成图使用版本化的 `assessment.score`、`design.map`、`design.template`、`resume.compose`、`avatar.cyber`、`avatar.wibi`、`avatar.pixel` 和 `artifact.qa` Skills。`python-agent-v6` 按风格 ID 路由到 `avatar.cyber.v1` 或旧版 `avatar.wibi.v2`。简历格式化 Skill 仅获得文本模型能力，条目边界由提取和融合阶段固定，输出须经来源校验。
 
-简历解析由独立 Worker 通过有界长轮询领取。LangGraph 的 checkpoint 存在 Agent 专用 PostgreSQL 数据库，仅记录任务元数据，线程标识使用独立随机值。原 PDF、页面图像、提取文字、模型提示与结果均不进入 checkpoint 或日志。OCR 需用户主动选择，由 `pypdfium2` 渲染扫描页，再用本机 Tesseract 中英文语言包识别。缺组件、缺语言包、超时和无文字有独立错误码。文本模型由 Agent 环境配置，缺少模型或对应 Key 时，需格式化的任务返回 `PARSE_FAILED`。配置见 [Agent 样例](../../apps/agent/.env.example)。
+简历解析由独立 Worker 领取。checkpoint 仅记录任务元数据。原 PDF、页面图像、提取文字、模型提示与响应不进入 checkpoint 或日志。原件、草稿和来源块由 Web 私有保存。
 
-默认新任务使用 `resume-parse-v4`（PDF）和 `resume-parse-v5`（OCR），由 Web 复用旧浏览器规则划分条目。启用 `RESUME_CANONICAL_ENABLED=1` 后，新任务使用 v6/v7。Agent 提取一份含几何位置的 `resume-layout-v1`，Web 基于同一份片段制定 `resume-parse-plan-v2` 并持久化私有快照。Agent 按引用物化 `resume-source-v3`，`resume.format.v3` 只格式化普通条目，每批最多 8 条、12,000 个 Unicode 码点，最多并行 3 批，全部批次及重试共用 120 秒。身份字段直接取自计划中的已校验引用。低置信度或未知模块的条目标记为待核对，仍可提交草稿。校园成果和奖项计数继续从所属条目的来源块提取，候选默认未勾选。旧任务按原版本执行，Worker 在领取时声明支持的版本。
+新任务使用 `resume-parse-v8`。视觉分支用 PyMuPDF 渲染整页，文本分支用 pdfplumber 提取文字和坐标，两路都调用硅基流动的 `deepseek-ai/DeepSeek-V4.1-Flash`。共用 Agent 的 `SILICONFLOW_API_KEY`，默认请求关闭思考。规则完成直接合并，冲突有界送裁判。扫描件走视觉，单路失败保留可用条目并返回页面提示。融合后的条目交给 `resume.format.v4`，沿用现有文案模型配置。
 
 文本模型请求的 HTTP 等待与墙钟时间均有 90 秒上限，关闭 SDK 隐式重试。单次格式化操作的候选链共用 90 秒，并按剩余候选数分配等待预算（三个候选初始各约 30 秒，快速失败后未消耗的时间留给后续候选）；候选超时、接口错误或输出校验失败立即切换，不在同一候选上重复采样。压缩过长输出的修正请求仍计入同一候选预算。全部候选超时时保留 `PARSE_TIMEOUT`，由现有任务队列决定是否重试；取消与丢失租约直接取消在途调用，不启动备用候选。Agent 的代码与配置更新需重启进程后生效。
 
-Canonical 摘要阶段以来源计划的普通模块归属为准：模型建议更改已确定模块时保留来源分类并标记需核对，不因此重跑整批；原本为 `other` 的条目仍遵循置信度与身份隔离规则。条目 ID、数量、字段类型和数字回源继续严格校验。候选的核对标记只在整批校验通过后应用，失败候选不污染最终草稿。
+已排队的旧版本任务按各自合同执行。旧版条目划分规则见[历史解析流程](resume-anchored-formatting.md)。
 
 新增 Skill 时，在 `skills/` 实现并注册稳定 ID、版本、输入输出校验、能力、许可和超时，再由图节点显式授予所需能力。新增能力需加入 `KNOWN_CAPABILITIES` 并审查数据边界；不注入支付、数据库、任意 shell 或文件系统对象。外部下载的 `SKILL.md` 不作为可执行指令运行。
 

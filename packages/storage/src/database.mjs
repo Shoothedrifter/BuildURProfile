@@ -10,7 +10,8 @@ const migrations = [
   [2, `DROP INDEX generation_project;
     CREATE INDEX generation_project ON generations(project_id) WHERE project_id IS NOT NULL;`],
   [3, unifiedProjects],
-  [4, resumeLayoutSnapshots]
+  [4, resumeLayoutSnapshots],
+  [5, "ALTER TABLE resume_parse_tasks ADD COLUMN warnings_json TEXT;"]
 ];
 
 export function databaseOptions(connectionString, schema = "public") {

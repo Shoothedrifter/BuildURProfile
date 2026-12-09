@@ -76,7 +76,7 @@ export async function handleInternalResumeAgentRoutes({
   const input = await bodyJson(req, action === 'complete' ? 80 * 1024 * 1024 : 4096);
   let result;
   if (action === 'heartbeat') result = await queue.heartbeat(id, input?.leaseToken, input ?? {});
-  if (action === 'complete') result = await queue.complete(id, input?.leaseToken, input?.source, input?.draft);
+  if (action === 'complete') result = await queue.complete(id, input?.leaseToken, input?.source, input?.draft, input?.warnings);
   if (action === 'fail') result = await queue.fail(id, input?.leaseToken, input?.errorCode, input?.retryable);
   if (action === 'ack-cancel') result = await queue.ackCancel(id, input?.leaseToken);
   sendJson(res, 200, result);

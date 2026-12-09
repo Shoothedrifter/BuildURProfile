@@ -226,7 +226,7 @@ it("reports candidate reparse failure and keeps the current draft open", async (
   await waitFor(() => expect(reparseButton).toBeEnabled());
   fireEvent.click(reparseButton);
   const dialog = screen.getByRole("dialog");
-  expect(dialog).toHaveTextContent(/原草稿会保持可用/);
+  expect(dialog).toHaveTextContent(/应用候选前保留当前草稿/);
   fireEvent.click(within(dialog).getByRole("button", { name: "开始解析" }));
   await waitFor(() => expect(resumeApi.createCandidate).toHaveBeenCalledWith("resume-1", 1, "fillEmpty", false));
   expect(await screen.findByRole("alert")).toHaveTextContent("暂时无法重新解析");
@@ -1405,4 +1405,16 @@ it('locates an ordinary invalid link without treating schema-valid private basic
   expect(await screen.findByRole('alert')).toHaveTextContent(/HTTP/);
   expect(article.querySelector('details.proof-supplement-disclosure')).toHaveAttribute('open');
   expect(within(article).getByLabelText('相关链接 1')).toHaveFocus();
+});
+
+it("shows persisted partial-parse coverage alongside the editable draft", async () => {
+  vi.mocked(resumeApi.read).mockResolvedValue({
+    draft: draftWithProjects(1) as never, revision: 1, expiresAt: "",
+    parseWarnings: { visionUnavailablePages: [2], textUnavailablePages: [], uncoveredPages: [2] }
+  });
+  render(<StrictMode><ResumeEditorPage params={Promise.resolve({ resumeId: "resume-1" })} /></StrictMode>);
+  const notice = await screen.findByRole("list", { name: "解析核对提示" });
+  expect(notice).toHaveTextContent("第 2 页未读出内容");
+  expect(notice).toHaveTextContent("第 2 页图像解析未完成");
+  expect(screen.getByRole("button", { name: /^✓ 项目经历$/ })).toBeEnabled();
 });

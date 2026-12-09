@@ -12,11 +12,12 @@ from typing import Any
 
 from .graph import SUPPORTED_WORKFLOWS, build_generation_graph, task_input
 from .graphs.resume_parse import ResumeParseFailure, build_resume_parse_graph, resume_parse_failure
+from .resume_dual.workflow import build_dual_resume_graph
 from .providers.base import ImageProviderError
 from .providers.text_model import build_text_model
 from .skills.registry import SkillRegistry, default_registry
 from .transport.node_api import (
-    AgentTask, CancelRequested, LeaseLost, NodeAgentClient, RESUME_WORKFLOWS, ResumeParseTask,
+    AgentTask, CancelRequested, DUAL_RESUME_WORKFLOW, LeaseLost, NodeAgentClient, RESUME_WORKFLOWS, ResumeParseTask,
 )
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,9 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
     reason: list[Exception] = []
     heart: asyncio.Task | None = None
 
+    run = None
+    dual = task.workflow_version == DUAL_RESUME_WORKFLOW
+
     async def renew() -> None:
         while True:
             await asyncio.sleep(15)
@@ -128,7 +132,8 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
     try:
         if task.workflow_version not in RESUME_WORKFLOWS:
             raise ValueError("SKILL_VERSION_MISMATCH")
-        run = build_resume_parse_graph(task, client, model, registry, checkpointer=checkpointer)
+        build = build_dual_resume_graph if dual else build_resume_parse_graph
+        run = build(task, client, model, registry, checkpointer=checkpointer)
         state = {"task_id": task.id, "file_id": task.file_id, "resume_id": task.resume_id,
                  "workflow_version": task.workflow_version, "stage": "queued"}
         processing = asyncio.create_task(run.graph.ainvoke(state, config={"configurable": {
@@ -138,7 +143,9 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
         status = await client.heartbeat_resume(task)
         if status.get("cancelRequested"):
             raise CancelRequested("Resume parsing was cancelled")
-        if not await client.complete_resume(task, run.source.model_dump(), run.draft.model_dump(exclude_none=True)):
+        metadata = {"warnings": run.warnings} if dual else {}
+        if not await client.complete_resume(task, run.source.model_dump(exclude_none=dual),
+                                            run.draft.model_dump(exclude_none=True), **metadata):
             raise LeaseLost("Resume completion lost its lease")
         log.info("resume parse completed id=%s", task.id)
     except asyncio.CancelledError:
@@ -166,6 +173,10 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
             heart.cancel()
             with suppress(asyncio.CancelledError):
                 await heart
+        if dual and run is not None:
+            with suppress(Exception):
+                await run.close()
+
 
 
 async def worker_heartbeat(client: NodeAgentClient, worker_id: str) -> None:

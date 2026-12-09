@@ -211,7 +211,7 @@ test("the latest generation updates the same paid project and recovery transfers
   const pendingCandidate = await s.queue.createCandidate("owner", s.draft.resumeId, {
     expectedRevision: revision, mode: "fillEmpty", idempotencyKey: "recovery-candidate"
   });
-  const parseLease = await s.queue.lease("fixture-worker");
+  const parseLease = await s.queue.lease("fixture-worker",{supportedResumeWorkflows:["resume-parse-v8"]});
   const { recoveryId } = await recovery.issue("owner", projectId);
   assert.equal((await recovery.issue("owner", projectId)).recoveryId, recoveryId);
   await assert.rejects(() => recovery.restore("other", projectId), { status: 404 });
@@ -291,7 +291,7 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
  const gateway=createAlipayGateway(merchant);gateway.pagePay=async()=>'<form>synthetic checkout</form>';
  const payments=createPaymentService(db,{gateway,paymentConfig:merchant,now:()=>time});
  const generations=createGenerationService({db,assetRoot:join(root,'avatars'),now:()=>time});
- const repository=createResumeRepository({db,root:join(root,'pdf'),now:()=>time});
+ const repository=createResumeRepository({db,root:join(root,'pdf'),now:()=>time,chooseWorkflow:()=> 'resume-parse-v4'});
  const token='synthetic-agent-token-for-test-only-32';
  const handler=createRequestHandler({db,service:payments,generationService:generations,resumeRepository:repository,agentToken:token,secret:Buffer.alloc(32,9)});
  const session=await dispatchWebRequest(new Request('http://test/api/session'),handler);

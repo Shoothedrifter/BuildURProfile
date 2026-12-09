@@ -4,8 +4,16 @@ import { highlightIsPrivate } from '../../../contracts/src/presentation-highligh
 
 const overlap=(a,b)=>a.sourceBlockIds.some(id=>b.sourceBlockIds.includes(id));
 const clone=value=>structuredClone(value);
+const normalizedEvidence = text => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase();
+function possibleSameEntry(first, second, blocks) {
+  const pages = new Set(first.sourceBlockIds.map(id=>blocks.get(id)?.page).filter(Boolean));
+  if (!second.sourceBlockIds.some(id=>pages.has(blocks.get(id)?.page))) return false;
+  const a = normalizedEvidence(first.sourceText ?? '');
+  const b = normalizedEvidence(second.sourceText ?? '');
+  return (a.length >= 12 && b.includes(a)) || (b.length >= 12 && a.includes(b));
+}
 
-export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),allowHiddenItems=false) {
+export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),allowHiddenItems=false, evidenceCheck) {
   const result=clone(current);
   const usedIds=new Set(result.sections.flatMap(section=>section.items.map(item=>item.itemId)));
   for(const section of result.sections){
@@ -21,7 +29,16 @@ export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),all
       ])
       : []);
     for(const entry of incoming.items){
-      const original=section.items.find(item=>overlap(item,entry));
+      const matching = section.items.filter(item=>overlap(item,entry));
+      if (evidenceCheck && (matching.length > 1 || (matching.length === 0 && (
+          section.items.some(item=>possibleSameEntry(item,entry,evidenceCheck.blocks)) ||
+          [...deletedSourceIds].some(id=>possibleSameEntry(
+            {sourceBlockIds:[id],sourceText:evidenceCheck.blocks.get(id)?.text},entry,evidenceCheck.blocks))
+        )))) {
+        evidenceCheck.skipped++;
+        continue;
+      }
+      const original=matching[0];
       const newFacts = entry.facts.filter(fact => !SITE_IDENTITY_FACT_KEYS.has(fact.key)
         || !protectedIdentity.has(`fact:${fact.key}`));
       if(!section.visible&&original)continue;
@@ -59,18 +76,28 @@ export function mergeEmptyDraft(current,candidate,deletedSourceIds=new Set(),all
 }
 
 export function reconcileCandidateSource(existing,candidate,draft,taskId) {
-  const v2=candidate.version==='resume-source-v2'||existing.version==='resume-source-v2';
+  const v4=candidate.version==='resume-source-v4'||existing.version==='resume-source-v4';
+  const v2=v4||candidate.version==='resume-source-v2'||existing.version==='resume-source-v2';
   const oldBlocks=v2?existing.blocks.map(block=>block.sourceType?block:{...block,sourceType:'pdf',ocrConfidence:null}):existing.blocks;
   const nextOrder=new Map();
   for(const block of oldBlocks)nextOrder.set(block.page,Math.max(nextOrder.get(block.page)??-1,block.readingOrder));
-  const oldByContent=new Map(existing.blocks.map(block=>[
-    JSON.stringify([block.page,block.readingOrder,block.text]),block.blockId]));
+  const keyOf = block => v4
+    ? JSON.stringify([block.page, block.sourceType ?? 'pdf', block.bbox ?? null,
+      block.text.normalize('NFKC').replace(/\s+/gu, '')])
+    : JSON.stringify([block.page,block.readingOrder,block.text]);
+  const oldByContent = new Map(), ambiguous = new Set();
+  for (const block of existing.blocks) {
+    const key = keyOf(block);
+    if (oldByContent.has(key)) ambiguous.add(key);
+    oldByContent.set(key, block.blockId);
+  }
   const mapped=new Map(),newBlocks=[];
   for(const [index,block] of candidate.blocks.entries()){
-    const key=JSON.stringify([block.page,block.readingOrder,block.text]);
-    const id=oldByContent.get(key)??`reparse_${taskId.replaceAll('-','').slice(0,16)}_${index}`;
+    const key=keyOf(block);
+    const matchingId = v4 && ambiguous.has(key) ? undefined : oldByContent.get(key);
+    const id=matchingId??`reparse_${taskId.replaceAll('-','').slice(0,16)}_${index}`;
     mapped.set(block.blockId,id);
-    if(!oldByContent.has(key)){
+    if(!matchingId){
       const readingOrder=(nextOrder.get(block.page)??-1)+1;
       nextOrder.set(block.page,readingOrder);
       const provenance = v2 && !block.sourceType ? {sourceType:"pdf",ocrConfidence:null} : {};
@@ -85,7 +112,8 @@ export function reconcileCandidateSource(existing,candidate,draft,taskId) {
     }
   }
   return {draft:next,newBlocks,source:{...existing,
-    ...(v2?{version:'resume-source-v2',extractionVersion:'pdf-layout-v2'}:{}),blocks:[...oldBlocks,...newBlocks]}};
+    ...(v4?{version:'resume-source-v4',extractionVersion:'pdf-layout-v4'}:
+      v2?{version:'resume-source-v2',extractionVersion:'pdf-layout-v2'}:{}),blocks:[...oldBlocks,...newBlocks]}};
 }
 
 export async function recordDeletedItems(db,resumeId,previous,next) {

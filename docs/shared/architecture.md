@@ -32,7 +32,7 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 新图顺序为：校验输入 → 选择 Skill 计划 → 固定模板映射 → 注入确认内容 → 可选肖像 → 最终 QA → 提交配置。旧图保留评分节点。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
 
-简历上传后由独立队列和 LangGraph 图解析。默认新任务使用 `resume-parse-v4/v5`，Web 依据私有原件或本机 OCR 文字生成 `resume-parse-plan-v1`，再由 Agent 对齐来源块并格式化。已排队的 v2/v3 继续按各自合同执行。启用 `RESUME_CANONICAL_ENABLED=1` 后，新任务使用 `resume-parse-v6/v7`。Web 在 Agent 提取的统一版面上划分条目并保存私有快照，Agent 根据引用生成来源块并用 `resume.format.v3` 整理普通条目。用户主动选择 OCR 时，仅识别缺少原生文字的扫描页。Web 入库时从快照重新物化并验证来源、条目归属、原文和身份事实。模型失败保留可重试状态或按错误结束任务。版本和模型配置见 [Agent 文档](../agent/README.md)。
+简历上传后由独立队列与 `resume-parse-v8` LangGraph 工作流解析。Agent 并行发送 PyMuPDF 整页图与 pdfplumber 文本块至硅基流动，基于来源匹配条目，必要时仅就冲突询问裁判，然后调用独立的文案优化 Skill。Web 入库时核对租约、原件元数据、十栏目草稿与来源块引用。原生块保留坐标，视觉摘录记录页码。单路降级或未覆盖页只影响覆盖提示；无可用内容时解析失败。版本和配置见 [Agent 文档](../agent/README.md)。
 
 十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，已有任务按 ID 查询、取消和继续执行。
 

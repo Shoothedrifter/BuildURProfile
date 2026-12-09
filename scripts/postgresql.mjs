@@ -20,9 +20,9 @@ const tables = [
 ];
 const ordered = new Set(["orders", "resume_blocks", "resume_parse_tasks", "resume_images", "github_deployments"]);
 const latestLegacyVersion = 15;
-const postgresProjectColumns = {
+const postgresOnlyColumns = {
   sessions: ["recovery_window", "recovery_attempts"], resumes: ["latest_generation_id"],
-  projects: ["recovery_id"], generations: ["base_project_id", "base_project_revision"]
+  projects: ["recovery_id"], resume_parse_tasks: ["warnings_json"], generations: ["base_project_id", "base_project_revision"]
 };
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
 
@@ -129,7 +129,7 @@ async function transferSqlite(source, target, report, apply) {
       [target.schema, table])).rows.map(column => column.column_name);
     const extraColumns = targetColumns.filter(column => !columns.includes(column));
     if (!key.length || columns.some(column => !targetColumns.includes(column)) ||
-        extraColumns.some(column => !postgresProjectColumns[table]?.includes(column))) {
+        extraColumns.some(column => !postgresOnlyColumns[table]?.includes(column))) {
       fail("TARGET_SCHEMA_MISMATCH", table);
     }
     if (apply) {

@@ -12,15 +12,15 @@ const sampleResumeName = "示例简历.pdf";
 
 // 解析阶段 → 四步列表里「正在进行」的步骤号（首行「已上传」恒为完成）
 const STAGE_STEP: Record<string, 1 | 2 | 3> = {
-  queued: 1, validate_source: 1, extract_layout: 1, ocr_pages: 1,
-  classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
+  queued: 1, validate_source: 1, extract_layout: 1, extract_dual: 1, ocr_pages: 1,
+  fuse_fields: 2, classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
   verify_evidence: 3, complete_draft: 3
 };
 // 第 4 步对应 Agent 的 verify_evidence / complete_draft：解析页已不逐条显示原文摘录，这里只说「核对原文依据」
 const PARSE_STEPS = ["文本提取", "按模块整理", "核对原文依据"] as const;
 const ACTIVE_STAGE_LABEL: Record<string, string> = {
-  queued: "等待解析", validate_source: "检查 PDF", extract_layout: "提取文本", ocr_pages: "识别扫描页文字",
-  classify_sections: "识别简历模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
+  queued: "等待解析", validate_source: "检查 PDF", extract_layout: "提取文本", extract_dual: "并行提取页面图像和文字", ocr_pages: "识别扫描页文字",
+  fuse_fields: "合并并核对提取结果", classify_sections: "识别简历模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
 };
 
 // 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）；
@@ -29,7 +29,7 @@ const REJECT_COPY: Record<string, string> = {
   FILE_TOO_LARGE: "文件超过 10MB。",
   PDF_PAGE_LIMIT: "页数超出限制（> 20 页）。",
   PDF_ENCRYPTED: "不支持加密 PDF，请解除密码后重新上传。",
-  PDF_NO_TEXT: "这份 PDF 没有可提取文字。可主动尝试本机 OCR。",
+  PDF_NO_TEXT: "这份 PDF 没有可辨认的文字，请检查页面清晰度后重试。",
   OCR_UNAVAILABLE: "本机 OCR 服务未安装，请联系管理员。",
   OCR_LANGUAGE_MISSING: "本机 OCR 缺少中文或英文语言包，请联系管理员。",
   OCR_TIMEOUT: "本机 OCR 处理超时，可重试。",
@@ -87,7 +87,6 @@ export function ResumeUpload({ renderLayout }: {
   const [error, setError] = useState("");
   // 记录最近一次失败的 errorCode，用于附带操作提示
   const [errorCode, setErrorCode] = useState("");
-  const [ocrAvailable, setOcrAvailable] = useState(false);
   const [doneResumeId, setDoneResumeId] = useState<string | null>(null);
   const [check, setCheck] = useState<Check>({ status: "idle" });
   const [sampleLoading, setSampleLoading] = useState(false);
@@ -134,7 +133,6 @@ export function ResumeUpload({ renderLayout }: {
           setFileId(next.fileId);
           sessionStorage.setItem(savedFileKey, next.fileId);
         }
-        setOcrAvailable(Boolean(next.ocrAvailable));
         if (next.status === "SUCCEEDED") {
           if (sessionStarted.current) {
             window.location.assign(`/editor/${encodeURIComponent(resumeId)}`);
@@ -191,7 +189,7 @@ export function ResumeUpload({ renderLayout }: {
     sessionStorage.removeItem(savedResumeKey);
     sessionStorage.removeItem(savedFileKey);
     setFile(null); setFileId(null); setResumeId(null); setPages(null); setEmptyPages(0); setDoneResumeId(null);
-    setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setErrorCode(""); setOcrAvailable(false);
+    setStatus(""); setStage(undefined); setProgress(undefined); setError(""); setErrorCode("");
     setParseDelayed(false);
     setCheck({ status: "idle" });
   };
@@ -277,7 +275,7 @@ export function ResumeUpload({ renderLayout }: {
     setError(""); setErrorCode("");
   };
 
-  const start = async (ocrRequested = false) => {
+  const start = async () => {
     if (busy || (!file && !fileId)) return;
     if (resumeId) setResumeId(null);
     sessionStarted.current = true;
@@ -298,7 +296,7 @@ export function ResumeUpload({ renderLayout }: {
         sessionStorage.setItem(savedFileKey, id);
       }
       setStatus("已上传，等待 Agent 领取解析任务…");
-      const task = await resumeApi.parse(id, ocrRequested);
+      const task = await resumeApi.parse(id, false);
       sessionStorage.setItem(savedResumeKey, task.resumeId);
       setResumeId(task.resumeId);
     } catch (cause) {
@@ -353,7 +351,7 @@ export function ResumeUpload({ renderLayout }: {
 
   // 首行：有文件时带体积；刷新恢复的解析没有文件信息，不伪造体积
   const sizePart = file ? `${(file.size / 1_048_576).toFixed(1)}MB · ` : "";
-  const firstLine = `已上传 ${file?.name ?? "PDF"}（${sizePart}${pages ? `${pages} 页` : "页数未知"} · 未加密${emptyPages ? ` · 含 ${emptyPages} 页空白` : ""}）`;
+  const firstLine = `已上传 ${file?.name ?? "PDF"}（${sizePart}${pages ? `${pages} 页` : "页数未知"} · 未加密${emptyPages ? ` · 含 ${emptyPages} 页无文本层` : ""}）`;
 
   const content = <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
       <StepHeader {...heading} />
@@ -440,8 +438,6 @@ export function ResumeUpload({ renderLayout }: {
             {/* 选了新文件要等预检通过才能上传（预检本身没跑起来时放行，交给服务端）；刷新恢复的 fileId 没有本地文件，直接可重试 */}
             <ProofButton variant="primary" disabled={busy || (file ? check.status !== "ok" && check.status !== "skipped" : !fileId)} onClick={() => void start()}>
               {fileId ? "重新解析原 PDF" : "上传并解析简历 →"}</ProofButton>
-            {fileId && ocrAvailable && !busy && <ProofButton onClick={() => void start(true)}>
-              尝试本机 OCR</ProofButton>}
             {resumeId && <ProofButton onClick={() => void cancel()}>取消解析</ProofButton>}
             {file && !busy && <ProofButton onClick={remove}>再看看别的文件</ProofButton>}
             {/* 只在解析失败 / 超时后出现，进行中不常驻以免诱导取消已计费的任务 */}
@@ -488,7 +484,7 @@ export function ResumeUpload({ renderLayout }: {
                 <dt>超限</dt>
                 <dd>{"文件 > 10MB 或页数 > 20 页"}</dd>
                 <dt>扫描版</dt>
-                <dd>无文本层：普通解析失败后会提示尝试本机 OCR</dd>
+                <dd>扫描版 PDF 会直接尝试读取页面图像，请确保文字清晰。</dd>
               </dl>
             </ProofCard>
             : file
@@ -510,6 +506,7 @@ export function ResumeUpload({ renderLayout }: {
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–20 页</li>
                 <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
               </>}
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>整页图像及必要文字会发送给外部解析服务，用于提取和核对简历内容。</li>
               <li><span className="proof-rule-key" aria-hidden="true">✓</span>私有原件与草稿保留 30 天，到期自动删除。</li>
               <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。</li>
             </ul>

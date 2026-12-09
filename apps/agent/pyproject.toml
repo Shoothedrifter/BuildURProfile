@@ -17,6 +17,7 @@ dependencies = [
   "uvicorn>=0.34,<1",
   "cloudflare>=5,<7",
   "pdfplumber>=0.11,<1",
+  "pymupdf>=1.26,<2",
   "pypdfium2>=5.15.2,<6",
   "langgraph-checkpoint-postgres>=3,<4",
   "psycopg[binary,pool]>=3.2,<4",

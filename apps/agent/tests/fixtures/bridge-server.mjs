@@ -22,7 +22,9 @@ const portraitMime = portraitPath ? ({ ".jpg": "image/jpeg", ".jpeg": "image/jpe
 if (!portraitMime) throw new Error("Unsupported test portrait format");
 const portrait = await generationService.savePortrait("test-owner", `data:${portraitMime};base64,${portraitBytes.toString("base64")}`);
 const queuedPortrait = await seedLegacyPortrait(db, "test-owner", { brief, idempotencyKey: "python-bridge-photo", portraitAssetId: portrait.id });
-const resumeRepository = createResumeRepository({db,root:join(root,'resumes')});
+const chooseWorkflow = ocr => process.env.RESUME_CANONICAL_ENABLED === '1'
+  ? (ocr ? 'resume-parse-v7' : 'resume-parse-v6') : (ocr ? 'resume-parse-v5' : 'resume-parse-v4');
+const resumeRepository = createResumeRepository({db,root:join(root,'resumes'),chooseWorkflow});
 const ocrRequested=process.env.AGENT_TEST_OCR==='1';
 const pdfBytes = process.env.AGENT_TEST_PDF_BASE64
   ? Buffer.from(process.env.AGENT_TEST_PDF_BASE64, 'base64') : pdf(1, !ocrRequested);

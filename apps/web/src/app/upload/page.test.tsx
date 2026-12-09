@@ -123,16 +123,17 @@ it("explains why an encrypted PDF is rejected", async () => {
   view.unmount();
 });
 
-it("offers local OCR only after a scanned PDF failed normal parsing", async () => {
+it("retries an unreadable scanned PDF through the same parser", async () => {
   sessionStorage.setItem("burp-agent-resume-id", "resume-1");
   sessionStorage.setItem("burp-agent-file-id", "file-1");
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "FAILED",
     fileId: "file-1", errorCode: "PDF_NO_TEXT", ocrAvailable: true });
   vi.mocked(resumeApi.parse).mockResolvedValue({ resumeId: "resume-1", status: "QUEUED" });
   const view = render(<ResumeUpload />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(/本机 OCR/);
-  fireEvent.click(screen.getByRole("button", { name: "尝试本机 OCR" }));
-  await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", true));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/没有可辨认的文字/);
+  expect(screen.queryByRole("button", { name: /OCR/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /重新解析/ }));
+  await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("file-1", false));
   view.unmount();
 });
 
@@ -156,7 +157,7 @@ it("highlights the drop zone while a file is dragged over it and resets on drop"
 it("shows upload requirements and data disclosures together", () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
-  expect(within(rules).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(rules).getAllByRole("listitem")).toHaveLength(6);
   expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
   expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–20 页")).toBeVisible();
   expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
@@ -243,7 +244,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     // 上传期间也有 role=status 的进度句，按首行文案定位解析卡
     const card = (await screen.findByText(/已上传 synthetic\.pdf/)).closest<HTMLElement>('[role="status"]')!;
-    expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页空白）");
+    expect(card).toHaveTextContent("已上传 synthetic.pdf（0.0MB · 2 页 · 未加密 · 含 2 页无文本层）");
     // 耗时区间移到副标题，进度行不再带「预计」
     expect(card).toHaveTextContent("约 60% · 已用时 0 秒");
     expect(card).not.toHaveTextContent("预计");
@@ -487,7 +488,7 @@ it("turns the drop zone red with the banner above it when preflight rejects the 
   expect(within(common).getByText("超限")).toBeInTheDocument();
   expect(within(common).getByText("文件 > 10MB 或页数 > 20 页")).toBeInTheDocument();
   expect(within(common).getByText("扫描版")).toBeInTheDocument();
-  expect(within(common).getByText("无文本层：普通解析失败后会提示尝试本机 OCR")).toBeInTheDocument();
+  expect(within(common).getByText("扫描版 PDF 会直接尝试读取页面图像，请确保文字清晰。")).toBeInTheDocument();
   view.unmount();
 });
 
@@ -718,7 +719,7 @@ it("leads each rule with a decorative key", async () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
   const checks = rules.querySelectorAll(".proof-rule-key");
-  expect(checks).toHaveLength(5);
+  expect(checks).toHaveLength(6);
   expect(checks[0]).toHaveAttribute("aria-hidden", "true");
   expect(checks[0]).toHaveTextContent("✓");
   choosePdf("synthetic.pdf");
@@ -759,11 +760,13 @@ it("uses a small solid button and a square icon button in the file chip", async 
   view.unmount();
 });
 
-it("omits the removed OCR and supplier hints from the upload notice", () => {
+it("discloses external page-image parsing before upload", () => {
   const view = render(<ResumeUpload />);
   expect(screen.queryByText(/模型供应商处理/)).toBeNull();
   const notice = screen.getByRole("region", { name: "上传须知" });
+  expect(notice.textContent).toContain("整页图像及必要文字会发送给外部解析服务");
   expect(notice.textContent).not.toMatch(/本机 OCR|供应商|网站附件独立|HR 可直接下载|随时提前删除/);
+  expect(notice.textContent).toContain("整页图像及必要文字会发送给外部解析服务");
   expect(notice.textContent).not.toMatch(/OpenAI|智谱|硅基流动/);
   view.unmount();
 });
