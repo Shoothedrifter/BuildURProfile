@@ -15,7 +15,8 @@ from ..transport.node_api import Portrait
 from .base import GeneratedImage, ImageProviderError
 
 
-MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+DEFAULT_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+DEFAULT_CUTOUT_MODEL = "bria/remove-background"
 API_ROOT = "https://api.cloudflare.com/client/v4/accounts"
 INPUT_MAX_EDGE = 480  # Cloudflare requires each reference image to be smaller than 512×512.
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -84,6 +85,8 @@ class CloudflareImageProvider:
                  http: httpx.AsyncClient | None = None) -> None:
         self.account_id = account_id if account_id is not None else os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
         self.api_token = api_token if api_token is not None else os.getenv("CLOUDFLARE_API_TOKEN", "")
+        self.image_model = os.getenv("CLOUDFLARE_IMAGE_MODEL", "").strip() or DEFAULT_IMAGE_MODEL
+        self.cutout_model = os.getenv("CLOUDFLARE_CUTOUT_MODEL", "").strip() or DEFAULT_CUTOUT_MODEL
         self.http = http
 
     async def cutout(self, image: GeneratedImage) -> GeneratedImage:
@@ -96,7 +99,7 @@ class CloudflareImageProvider:
         try:
             response = await client.post(f"{API_ROOT}/{self.account_id}/ai/run",
                 headers={"Authorization": f"Bearer {self.api_token}"},
-                json={"model": "bria/remove-background", "input": {"image": f"data:image/png;base64,{encoded}"}},
+                json={"model": self.cutout_model, "input": {"image": f"data:image/png;base64,{encoded}"}},
                 timeout=120.0)
             if response.status_code == 402:
                 raise ImageProviderError("CUTOUT_BILLING_REQUIRED")
@@ -160,7 +163,7 @@ class CloudflareImageProvider:
             "without text, watermark, collage or split screen.\n\n"
             f"Style summary:\n{summary}\n\nFull style instructions:\n{instructions}"
         )
-        url = f"{API_ROOT}/{self.account_id}/ai/run/{MODEL}"
+        url = f"{API_ROOT}/{self.account_id}/ai/run/{self.image_model}"
         owned = self.http is None
         client = self.http or httpx.AsyncClient(timeout=180.0)
         try:

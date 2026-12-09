@@ -447,5 +447,6 @@ async def test_v6_cutout_failure_keeps_original_artwork_and_reports_reason(caplo
     assert state['qa'] is True
     assert state['output_asset_id'] == client.asset_id
     assert client.cutout_image is None
-    assert any("CUTOUT_BILLING_REQUIRED" in record.message and item.id in record.message
+    assert any(record.message == "avatar_cutout_skipped" and
+               record.agent_fields == {"task_id": item.id, "code": "CUTOUT_BILLING_REQUIRED"}
                for record in caplog.records)

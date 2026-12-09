@@ -21,9 +21,9 @@
 | `python -m buildurprofile_agent.server` | 进程环境，不自动读取环境文件 |
 | `docker compose -f compose.agent.yml up --build` | 根 `.env` 用于变量替换，`.env.api` / `.env.agent` 分别注入两个服务 |
 
-支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。Agent 简历解析需在根 `.env.agent` 配置 `RESUME_TEXT_PROVIDER`、`RESUME_TEXT_MODEL`，以及对应的 `OPENAI_API_KEY` 或 `ZAI_API_KEY`；缺少时解析任务返回 `PARSE_FAILED`。GLM Key 不能放在 `OPENAI_API_KEY` 下冒充 OpenAI Key。
+支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。简历解析与文案优化共用 Agent 的 `SILICONFLOW_API_KEY`，在根 `.env.agent` 单独配置各阶段模型。升级时将已有硅基流动凭据和模型设置集中到 `.env.agent`，回退链只保留 `siliconflow:model` 条目。`RESUME_TEXT_PROVIDER` 已退役。变量及默认值见 [Agent 样例](../../apps/agent/.env.example)。修改模型配置后重启 Agent。Compose 部署需重新创建 Agent 容器以载入更新的环境。
 
-公开的 `GET /api/config` 按进程环境中的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 回显文字模型供应商名单（只输出供应商名，不含模型名与密钥）；上传页当前不再展示这份名单，接口保留。`npm run dev` 自动从根 `.env.agent` 把这两项透传给 Web；Compose 由根 `.env` 插值注入 `web-api`（见 `deploy/.env.compose.example`），独立部署需在 Web 进程另行注入。它们必须与 `.env.agent` 保持一致，否则回显名单会与实际处理简历的供应商不符；两项都缺省时回显 `OpenAI`，与 Agent 的默认供应商一致。
+公开的 `GET /api/config` 在 `textProviders` 字段中返回硅基流动。Web 无需注入 Agent 的模型配置。
 
 新建 PDF 解析任务与重解析候选默认使用 `resume-parse-v8`。Web 与 Agent 一起更新，使用 Agent 环境已有的 `SILICONFLOW_API_KEY` 访问硅基流动。旧任务仍由声明支持其版本的 Worker 领取。
 
@@ -32,7 +32,7 @@
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
 2. 运行 `npm ci` 和 `uv sync --project apps/agent --frozen --extra test`。
    扫描件由新版视觉分支读取整页图像。仅在验证已入队的旧 OCR 任务时才需要 Tesseract 和相应语言包。
-3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。浏览器解析入口已退役；新建作品统一通过服务端 Agent 解析并生成，无照片作品也经过图执行。启动使用 `npm run dev`，简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，按所选供应商填入模型和对应 Key；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
+3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。浏览器解析入口已退役；新建作品统一通过服务端 Agent 解析并生成，无照片作品也经过图执行。启动使用 `npm run dev`，简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，填入硅基流动 Key 和所需的模型配置；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
 4. 打开 `http://127.0.0.1:5173`；Next.js 开发服务默认监听 5173（前后端同源），Agent 默认 8788。图像服务配置见[Agent](../agent/README.md)，支付字段见[支付文档](../api/payment.md)。
 
 启动脚本会自动检测 `apps/agent/.venv/bin/python`（Unix）与 `apps/agent/.venv/Scripts/python.exe`（Windows），也可通过环境变量 `PYTHON` 显式指定 Python 路径。
@@ -58,7 +58,7 @@ docker compose -f compose.agent.yml up --build
 
 在服务器上安装 Docker Engine 与 Compose 插件，将仓库部署文件复制到服务器；不复制开发环境的 `.env`、沙箱凭据或 `data/`。使用下列样例分别准备仓库根目录 `.env`、`.env.api` 和 `.env.agent`；已有文件逐项合并，不覆盖。限制这些文件的读取权限，例如 `chmod 600 .env .env.api .env.agent`。
 
-- `.env`：从 `deploy/.env.compose.example` 设置独立随机 `AGENT_SERVICE_TOKEN` 和三项 PostgreSQL 密码；并把与 `.env.agent` 一致的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 抄入根 `.env`，供上传披露回显。
+- `.env`：从 `deploy/.env.compose.example` 设置独立随机 `AGENT_SERVICE_TOKEN` 和三项 PostgreSQL 密码。
 - `.env.api`：从 `apps/launcher/.env.example` 配置 `PAYMENT_ENV=production`、生产售价、生产应用和商户参数，`PUBLIC_BASE_URL=https://域名`，`ALIPAY_NOTIFY_URL=https://域名/api/payment/notify`。私钥由部署者自行安全注入，不能提交或发送到聊天。
 - `.env.agent`：从 `apps/agent/.env.example` 设置所需供应商参数；无肖像作品仍需要运行 Agent。
 
@@ -104,7 +104,7 @@ WHERE status IN ('QUEUED', 'RUNNING')
 
 完整运行需要两个服务：Next.js 先执行 `npm run build`，再以进程环境启动 `npm start`（监听 `SERVER_PORT`，默认 8787）；Python 安装锁定依赖后，以其虚拟环境执行 `python -m buildurprofile_agent.server`。两者注入相同服务令牌，Python 的 `AGENT_API_URL` 指向可访问的 Next.js 私有地址。
 
-Python 环境包括 `AGENT_SERVICE_TOKEN`、`AGENT_API_URL`、`AGENT_CHECKPOINT_DATABASE_URL`、可选 `AGENT_CHECKPOINT_SCHEMA`，以及所选供应商配置；可设置 `AGENT_HOST`、`AGENT_PORT`。Next.js 服务端独立配置服务绑定、数据库、资产目录和支付，并注入与 Agent 一致的 `RESUME_TEXT_PROVIDER` / `RESUME_TEXT_FALLBACKS` 供上传披露回显。部署平台负责环境注入，不依赖模块目录中隐式加载的环境文件。
+Python 环境包括 `AGENT_SERVICE_TOKEN`、`AGENT_API_URL`、`AGENT_CHECKPOINT_DATABASE_URL`、可选 `AGENT_CHECKPOINT_SCHEMA`，以及所选供应商配置；可设置 `AGENT_HOST`、`AGENT_PORT`。Next.js 服务端独立配置服务绑定、数据库、资产目录和支付。部署平台负责环境注入，不依赖模块目录中隐式加载的环境文件。
 
 从旧版升级成果展示合同，先更新 Agent Worker 再更新 Web。新建 PDF 或 OCR 解析任务及包含成果字段的生成任务会等待新版 Worker。两端启动完成后再验收完整生成链路。
 

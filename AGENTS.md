@@ -22,7 +22,7 @@
 - `npm run dev` 通过 `apps/launcher` 同时启动 Next.js Web（5173）和 Python Agent（8788）；`npm start` 启动 Next.js 生产服务（默认 8787），完整生成还需运行 Agent。
 - 环境变量样例位于 `apps/launcher`、`apps/agent`、`deploy`。实际加载位置保持在仓库根目录（`.env`、`.env.api`、`.env.agent`）或注入进程环境。
 - 启动脚本已自动检测 Unix（`apps/agent/.venv/bin/python`）与 Windows（`apps/agent/.venv/Scripts/python.exe`）虚拟环境，也可通过 `PYTHON` 环境变量显式指定。
-- 简历双路提取与裁判在 Agent 内使用硅基流动 `deepseek-ai/DeepSeek-V4.1-Flash`，沿用 `SILICONFLOW_API_KEY`。独立文案优化模型由 `.env.agent` 声明：设置 `RESUME_TEXT_FALLBACKS`（`provider:model` 逗号分隔、按序）时构成 fallback 链，任一候选失败即时切换，缺 key 候选跳过；未设置时沿用 `RESUME_TEXT_PROVIDER`/`RESUME_TEXT_MODEL` 单候选。provider 支持 `openai`、`zai`、`siliconflow`；链变更须整体重启 Agent 生效。
+- 简历解析与文案优化统一使用硅基流动和 Agent 的 `SILICONFLOW_API_KEY`。坐标文本提取、整页视觉提取和冲突裁判分别由 `RESUME_PDF_TEXT_MODEL`、`RESUME_PDF_VISION_MODEL`、`RESUME_PDF_JUDGE_MODEL` 配置，默认均为 `deepseek-ai/DeepSeek-V4.1-Flash`。文案优化优先使用 `RESUME_TEXT_FALLBACKS`（按逗号分隔的 `siliconflow:model` 顺序尝试），空链使用 `RESUME_TEXT_MODEL`。模型配置写入根 `.env.agent`，变更后重启 Agent。
 
 ## 数据与权限
 

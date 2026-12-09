@@ -15,6 +15,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from .logging_config import configure_logging, event
 from .providers import create_image_provider
 from .providers.cloudflare_pixel_vision import (
     CloudflarePixelVisionProvider, CloudflarePixelVisionProviderV2, CloudflarePixelVisionProviderV3, CloudflarePixelVisionProviderV4,
@@ -47,7 +48,7 @@ async def checkpoint_pool(dsn: str, schema: str):
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def agent_services(app: FastAPI):
     token = os.environ["AGENT_SERVICE_TOKEN"]
     if len(token) < 32 or len(token) > 512 or any(c.isspace() for c in token):
         raise ValueError("AGENT_SERVICE_TOKEN must be a private 32–512 character token")
@@ -73,6 +74,7 @@ async def lifespan(app: FastAPI):
         app.state.worker = worker
         app.state.resume_worker = resume_worker
         app.state.checkpoint_pool = pool
+        app.state.health_issue = None
         try:
             yield
         finally:
@@ -82,6 +84,21 @@ async def lifespan(app: FastAPI):
             await client.close()
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    started = False
+    try:
+        async with agent_services(app):
+            started = True
+            event(log, logging.INFO, "agent_ready")
+            yield
+    except Exception as error:
+        event(log, logging.ERROR, "agent_lifecycle_failed",
+              code="SHUTDOWN_FAILED" if started else "STARTUP_FAILED",
+              exception_type=type(error).__name__)
+        raise RuntimeError("AGENT_LIFECYCLE_FAILED") from None
+
+
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -89,23 +106,35 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 async def healthz(response: Response):
     worker = getattr(app.state, "worker", None)
     resume_worker = getattr(app.state, "resume_worker", None)
-    healthy = bool(worker and not worker.done() and resume_worker and not resume_worker.done())
-    if healthy:
+    issue = None
+    if not (worker and not worker.done() and resume_worker and not resume_worker.done()):
+        issue = "WORKER_UNAVAILABLE"
+    else:
         try:
             async with app.state.checkpoint_pool.connection(timeout=2) as connection:
                 await connection.execute("SELECT 1")
         except Exception:
-            healthy = False
-    if not healthy:
+            issue = "CHECKPOINT_UNAVAILABLE"
+    previous = getattr(app.state, "health_issue", None)
+    app.state.health_issue = issue
+    if issue is not None:
         response.status_code = 503
-    return {"ok": healthy, "component": "agent"}
+        if issue != previous:
+            event(log, logging.ERROR, "agent_health_failed", code=issue)
+    elif previous:
+        event(log, logging.INFO, "agent_health_recovered", code=previous)
+    return {"ok": issue is None, "component": "agent"}
 
 
 def main() -> None:
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    uvicorn.run(app, host=os.getenv("AGENT_HOST", "127.0.0.1"),
-                port=int(os.getenv("AGENT_PORT", "8788")), log_config=None)
+    configure_logging()
+    try:
+        uvicorn.run(app, host=os.getenv("AGENT_HOST", "127.0.0.1"),
+                    port=int(os.getenv("AGENT_PORT", "8788")), log_config=None, access_log=False)
+    except Exception as error:
+        event(log, logging.ERROR, "agent_server_failed", code="SERVER_FAILED",
+              exception_type=type(error).__name__)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

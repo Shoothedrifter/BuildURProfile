@@ -3,7 +3,6 @@
 import asyncio
 import logging
 from collections import defaultdict
-from contextlib import suppress
 from hashlib import sha256
 from time import monotonic
 from types import SimpleNamespace
@@ -14,11 +13,13 @@ from langgraph.graph import END, START, StateGraph
 from buildurprofile_agent.contracts import (
     RESUME_MODULE_MAPPING, ResumeDraftV1, ResumeSourceV4, validate_resume_draft,
 )
+from buildurprofile_agent.logging_config import event
 from buildurprofile_agent.skills.presentation_highlights import extract_presentation_highlights
 from buildurprofile_agent.transport.node_api import CancelRequested, DUAL_RESUME_WORKFLOW, LeaseLost
 from buildurprofile_agent.providers.text_model import ResumeTextModelError
 
 from .extract import Branch, FACT_LABELS, text_branch, visual_branch
+from .formatting import source_formatting
 from .fusion import fuse
 from .provider import SiliconFlowResumeModel, ModelFailure
 from .render import render_pages
@@ -32,6 +33,8 @@ class ResumeState(TypedDict):
 
 
 log = logging.getLogger(__name__)
+
+EXTRACTION_TIMEOUT_SECONDS = 135.0
 
 NODES = ("validate_source", "extract_dual", "fuse_fields", "format_items", "verify_evidence")
 
@@ -127,20 +130,34 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
         chosen = model or SiliconFlowResumeModel.connect(task.id)
         private["model"] = chosen
 
-        async def safe_branch(operation):
+        pages = range(1, task.page_count + 1)
+
+        async def safe_branch(operation, branch):
             try:
                 await operation
-            except (ModelFailure, OSError, ValueError):
-                # Keep already completed batches.
-                return
+            except ModelFailure as error:
+                branch.mark_unreadable(set(pages) - branch.states.keys(), str(error))
+            except (OSError, ValueError):
+                branch.mark_unreadable(set(pages) - branch.states.keys(), "BRANCH_UNAVAILABLE")
 
-        with suppress(TimeoutError):
-            async with asyncio.timeout(90):
+        missing_cause = "BRANCH_UNAVAILABLE"
+        try:
+            async with asyncio.timeout(EXTRACTION_TIMEOUT_SECONDS):
                 async with asyncio.TaskGroup() as tasks:
                     pdf = private["pdf"]
-                    tasks.create_task(safe_branch(text_branch(pdf, task.page_count, chosen, text)))
-                    tasks.create_task(safe_branch(visual_branch(pdf, task.page_count, chosen, vision)))
-        pages = range(1, task.page_count + 1)
+                    tasks.create_task(safe_branch(text_branch(pdf, task.page_count, chosen, text, task_id=task.id), text))
+                    tasks.create_task(safe_branch(visual_branch(pdf, task.page_count, chosen, vision, task_id=task.id), vision))
+        except TimeoutError:
+            missing_cause = "STAGE_TIMEOUT"
+        for branch, result_set in (("pdf_text", text), ("vision", vision)):
+            result_set.mark_unreadable(set(pages) - result_set.states.keys(), missing_cause)
+            unreadable = [page for page in pages if result_set.states.get(page) == "unreadable"]
+            if unreadable:
+                causes = sorted({code for page in unreadable
+                                 for code in result_set.failures.get(page, {"UNREADABLE_PAGE"})})
+                event(log, logging.ERROR, "resume_branch_degraded", task_id=task.id,
+                      workflow=task.workflow_version, stage="extract_dual", branch=branch,
+                      code="BRANCH_INCOMPLETE", pages=unreadable, causes=causes)
         ok = {"parsed", "empty"}
         run.warnings = {
             "visionUnavailablePages": [p for p in pages if vision.states.get(p) not in ok],
@@ -148,6 +165,10 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
             "uncoveredPages": [p for p in pages if "parsed" not in (vision.states.get(p), text.states.get(p))
                                and (vision.states.get(p), text.states.get(p)) != ("empty", "empty")],
         }
+        if run.warnings["uncoveredPages"]:
+            event(log, logging.ERROR, "resume_pages_uncovered", task_id=task.id,
+                  workflow=task.workflow_version, stage="extract_dual", code="UNCOVERED_PAGES",
+                  pages=run.warnings["uncoveredPages"])
         return result
 
     async def merge(_):
@@ -155,10 +176,12 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
         chosen = private["model"]
         pdf = private.pop("pdf")
         try:
-            entries = await fuse(text, vision, chosen, lambda pages: render_pages(pdf, pages))
+            entries = await fuse(text, vision, chosen, lambda pages: render_pages(pdf, pages), task_id=task.id)
         finally:
             await close()
         if not entries or not any(entry.kind != "basicInfo" or entry.fields for entry in entries):
+            event(log, logging.ERROR, "resume_fusion_failed", task_id=task.id,
+                  workflow=task.workflow_version, stage="fuse_fields", code="NO_USABLE_CONTENT")
             raise ValueError("NO_USABLE_CONTENT")
         private["entries"] = entries
         return result
@@ -167,10 +190,21 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
         result = await progress("format_items", 60)
         entries = private["entries"]
         anchors = [dict(anchorId=f"a{index}", kind=entry.kind, page=min(entry.pages),
-                        text=entry.text[:12000], confidence=.7 if entry.review else 1,
+                        title=entry.title, text=entry.text[:12000], confidence=.7 if entry.review else 1,
                         needsReview=entry.review) for index, entry in enumerate(entries)]
-        private["formatted"] = await registry.run(
-            "resume.format.v4", {"anchors": anchors}, grants={"text_model": text_model}, expected_version="4.0.0")
+        formatted = source_formatting(anchors)
+        completed = {}
+        try:
+            await registry.run(
+                "resume.format.v5", {"anchors": anchors, "completed": completed, "task_id": task.id},
+                grants={"text_model": text_model}, expected_version="5.0.0")
+        except TimeoutError:
+            event(log, logging.ERROR, "resume_format_stage_degraded", task_id=task.id,
+                  workflow=task.workflow_version, stage="format_items", code="STAGE_TIMEOUT",
+                  item_count=sum(anchor["kind"] != "basicInfo" and anchor["anchorId"] not in completed
+                                 for anchor in anchors))
+        formatted.update(completed)
+        private["formatted"] = [formatted[anchor["anchorId"]] for anchor in anchors]
         for anchor, entry in zip(anchors, entries):
             entry.review |= anchor["needsReview"]
         return result
@@ -180,13 +214,14 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
         run.source, run.draft = materialize(task, private.pop("entries"), private.pop("formatted"))
         return result
 
-    def safe(handler):
+    def safe(node, handler):
         async def invoke(state):
             started = monotonic()
             try:
                 status = await handler(state)
-                log.info("resume_parse id=%s node=%s elapsed_ms=%s", task.id,
-                         status["stage"], int((monotonic() - started) * 1000))
+                event(log, logging.INFO, "resume_stage_complete", task_id=task.id,
+                      workflow=task.workflow_version, stage=status["stage"],
+                      elapsed_ms=int((monotonic() - started) * 1000))
                 return status
             except (asyncio.CancelledError, CancelRequested):
                 raise
@@ -201,12 +236,17 @@ def build_dual_resume_graph(task, client, text_model, registry, *, checkpointer=
                     failure = ResumeTextModelError(reason="CONFIG_MISSING")
                 else:
                     failure = ValueError("PARSE_FAILED")
+                if not isinstance(error, LeaseLost) and str(error) != "NO_USABLE_CONTENT":
+                    event(log, logging.ERROR, "resume_stage_failed", task_id=task.id,
+                          workflow=task.workflow_version, stage=node,
+                          code=failure.reason if isinstance(failure, ResumeTextModelError) else str(failure),
+                          exception_type=type(error).__name__)
             raise failure from None
         return invoke
 
     graph = StateGraph(ResumeState)
     for name, handler in zip(NODES, (validate, extract, merge, format_entries, verify)):
-        graph.add_node(name, safe(handler))
+        graph.add_node(name, safe(name, handler))
     graph.add_edge(START, NODES[0])
     for name, following in zip(NODES, NODES[1:]):
         graph.add_edge(name, following)

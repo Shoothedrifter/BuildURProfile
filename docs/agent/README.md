@@ -25,9 +25,13 @@
 
 简历解析由独立 Worker 领取。checkpoint 仅记录任务元数据。原 PDF、页面图像、提取文字、模型提示与响应不进入 checkpoint 或日志。原件、草稿和来源块由 Web 私有保存。
 
-新任务使用 `resume-parse-v8`。视觉分支用 PyMuPDF 渲染整页，文本分支用 pdfplumber 提取文字和坐标，两路都调用硅基流动的 `deepseek-ai/DeepSeek-V4.1-Flash`。共用 Agent 的 `SILICONFLOW_API_KEY`，默认请求关闭思考。规则完成直接合并，冲突有界送裁判。扫描件走视觉，单路失败保留可用条目并返回页面提示。融合后的条目交给 `resume.format.v4`，沿用现有文案模型配置。
+新任务使用 `resume-parse-v8`。视觉分支用 PyMuPDF 渲染整页，文本分支用 pdfplumber 提取文字和坐标，两路提取与冲突裁判都使用 Agent 的硅基流动 `SILICONFLOW_API_KEY`，默认模型均为 `deepseek-ai/DeepSeek-V4.1-Flash`，请求关闭思考。坐标文本、整页视觉和裁判分别通过 `RESUME_PDF_TEXT_MODEL`、`RESUME_PDF_VISION_MODEL` 和 `RESUME_PDF_JUDGE_MODEL` 覆盖。视觉和裁判使用支持图像输入及 JSON 输出的模型。规则完成直接合并，冲突有界送裁判。扫描件走视觉，单路失败保留可用条目并返回页面提示。融合后的条目交给 `resume.format.v5`，用 `RESUME_TEXT_MODEL` 指定硅基流动文案模型，默认也是 `deepseek-ai/DeepSeek-V4.1-Flash`。设置非空的 `RESUME_TEXT_FALLBACKS` 时，按逗号分隔的 `siliconflow:model` 候选顺序尝试。文案优化每批至多 4 条、合计 6,000 字符，超长单条单独成批（沿用单条输入上限），每份简历最多同时优化 8 批。批次失败或 120 秒阶段预算耗尽时，保留已通过校验的优化，其他条目用带来源的融合原文填充并标记待核对。
 
 文本模型请求的 HTTP 等待与墙钟时间均有 90 秒上限，关闭 SDK 隐式重试。单次格式化操作的候选链共用 90 秒，并按剩余候选数分配等待预算（三个候选初始各约 30 秒，快速失败后未消耗的时间留给后续候选）；候选超时、接口错误或输出校验失败立即切换，不在同一候选上重复采样。压缩过长输出的修正请求仍计入同一候选预算。全部候选超时时保留 `PARSE_TIMEOUT`，由现有任务队列决定是否重试；取消与丢失租约直接取消在途调用，不启动备用候选。Agent 的代码与配置更新需重启进程后生效。
+
+v8 提取和裁判调用使用 60 秒单次请求上限。双路提取阶段共享 135 秒预算，裁判阶段使用 75 秒预算。阶段预算用完时保留已经完成的结果。独立文案优化和作品生成仍使用各自的超时设置。
+
+Agent 将结构化 JSON 日志逐行输出到标准错误。Docker Compose 环境可通过 `docker compose logs agent` 按 `task_id` 追踪任务。默认 `LOG_LEVEL=ERROR` 会记录任务失败、最终分支降级和连续基础设施故障的起点。排查时可在 `.env.agent` 设置 `LOG_LEVEL=WARNING` 查看重试，或设置 `LOG_LEVEL=INFO` 查看阶段耗时及模型用量。健康检查访问日志及成功心跳始终静默。日志只保留诊断字段，供应商原始错误及请求内容不写入日志。
 
 已排队的旧版本任务按各自合同执行。旧版条目划分规则见[历史解析流程](resume-anchored-formatting.md)。
 
@@ -44,9 +48,9 @@
 | 默认 Cloudflare | `IMAGE_PROVIDER=cloudflare`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`；Token 需 Workers AI Read/Edit 权限 |
 | 可选 OpenAI | `IMAGE_PROVIDER=openai`、`OPENAI_API_KEY`、可选 `OPENAI_IMAGE_MODEL`；模型可用性需独立验证 |
 
-Cloudflare 适配器使用 `@cf/black-forest-labs/flux-2-klein-4b`，经 `httpx` 发送 multipart REST 请求；调用前把肖像和风格参考图等比缩到 480 像素长边。已安装 Cloudflare SDK，但此 multipart 请求不经 SDK。
+Cloudflare 图像编辑由 `CLOUDFLARE_IMAGE_MODEL` 配置，默认 `@cf/black-forest-labs/flux-2-klein-4b`，经 `httpx` 发送 multipart REST 请求；调用前把肖像和风格参考图等比缩到 480 像素长边。像素头像特征识别由 `CLOUDFLARE_PIXEL_VISION_MODEL` 配置，默认 `@cf/cloudflare/clef`。覆盖 Cloudflare 模型时使用兼容对应接口输入和输出的模型。
 
-首屏融合会在原图生成后尝试调用 Cloudflare AI 的 `bria/remove-background`，将原图另存为透明人物层。成图先发送给该第三方去背景模型；只从受限 HTTPS 主机下载结果，并按透明度与主体覆盖率验收。失败时保留原图，以设计化海报展示；预览编辑页会提示当前使用完整头像，Agent 日志只记录任务 ID 与 `CUTOUT_*` 错误码，不记录图片或供应商响应正文。透明人物层和原图分别存放在会话私有资产区，导出时都嵌入单文件 HTML。
+首屏融合会在原图生成后尝试调用 `CLOUDFLARE_CUTOUT_MODEL` 配置的 Cloudflare 抠图模型（默认 `bria/remove-background`），将原图另存为透明人物层。成图先发送给该第三方去背景模型；只从受限 HTTPS 主机下载结果，并按透明度与主体覆盖率验收。失败时保留原图，以设计化海报展示；预览编辑页会提示当前使用完整头像，Agent 日志只记录任务 ID 与 `CUTOUT_*` 错误码，不记录图片或供应商响应正文。透明人物层和原图分别存放在会话私有资产区，导出时都嵌入单文件 HTML。
 
 抠图使用 `IMAGE_PROVIDER=cloudflare`，从根目录 `.env.agent` 读取 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`。请求发送到 Cloudflare 的 `/client/v4/accounts/{account_id}/ai/run`，API Token 需要该账户的 Workers AI 权限。Bria 属于第三方模型，Cloudflare 默认 AI Gateway 通过 Unified Billing 扣除预付额度，可使用同一 Cloudflare Token。收到 HTTP 402 时记为 `CUTOUT_BILLING_REQUIRED`。补充该账户的额度后重新生成。已有任务若没有 `cutout_asset_id`，原图海报仍会使用原图。 [Cloudflare REST API](https://developers.cloudflare.com/ai-gateway/usage/rest-api/) · [Bria 模型说明](https://developers.cloudflare.com/ai/models/bria/remove-background/)
 

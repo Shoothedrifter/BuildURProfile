@@ -38,3 +38,4 @@ apps/web/.export/
 output/playwright/
 
 statistics/
+examples/

@@ -11,7 +11,7 @@ import pytest
 from buildurprofile_agent.skills.pdf_layout import _page_lines, extract_pdf_source
 from buildurprofile_agent.skills.section_classifier import classify_sections
 from buildurprofile_agent.skills.item_splitter import split_items, make_draft
-from buildurprofile_agent.providers.text_model import OpenAIResumeTextModel
+from buildurprofile_agent.providers.text_model import SiliconFlowResumeTextModel
 
 
 def pdf_at(*texts: tuple[int, int, str]) -> bytes:
@@ -185,67 +185,18 @@ async def test_splitter_rejects_campus_block_grouped_as_work():
 
 @pytest.mark.asyncio
 async def test_model_without_configuration_fails_closed(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
     monkeypatch.delenv("RESUME_TEXT_MODEL", raising=False)
     with pytest.raises(ValueError, match="PARSE_FAILED"):
-        await OpenAIResumeTextModel(provider="openai").generate_json("test", {"type": "object"}, "data")
+        await SiliconFlowResumeTextModel().generate_json("test", {"type": "object"}, "data")
 
 
-@pytest.mark.asyncio
-async def test_model_requests_strict_schema_without_storing_response():
-    class Responses:
-        kwargs = None
-
-        async def create(self, **kwargs):
-            self.kwargs = kwargs
-            return type("Response", (), {"output_text": '{"ok":true}'})()
-
-    class Client:
-        responses = Responses()
-
-    client = Client()
-    result = await OpenAIResumeTextModel(model="test-model", client=client).generate_json(
-        "resume_sections_v1", {"type": "object"}, "synthetic text")
-    assert result == {"ok": True}
-    assert client.responses.kwargs["store"] is False
-    assert client.responses.kwargs["text"]["format"]["strict"] is True
-    assert "tools" not in client.responses.kwargs
-
-
-@pytest.mark.asyncio
-async def test_glm_uses_its_response_endpoint_and_supported_json_object_mode(monkeypatch):
-    created = {}
-
-    class Responses:
-        async def create(self, **kwargs):
-            created["request"] = kwargs
-            return type("Response", (), {"output_text": '{"assignments":[]}'})()
-
-    class Client:
-        responses = Responses()
-
-    def client_factory(**kwargs):
-        created["client"] = kwargs
-        return Client()
-
-    monkeypatch.setattr("buildurprofile_agent.providers.text_model.AsyncOpenAI", client_factory)
-    model = OpenAIResumeTextModel(provider="zai", model="glm-test", api_key="synthetic-key")
-    result = await model.generate_json("resume_sections_v1", {"type": "object"}, "data")
-    assert result == {"assignments": []}
-    assert created["client"]["base_url"] == "https://open.bigmodel.cn/api/v1"
-    assert created["request"]["model"] == "glm-test"
-    assert created["request"]["text"] == {"format": {"type": "json_object"}}
-    assert '"type": "object"' in created["request"]["instructions"]
-    assert created["request"]["store"] is False
-
-
-@pytest.mark.asyncio
-async def test_glm_key_is_read_from_its_own_environment_variable(monkeypatch):
-    monkeypatch.setenv("ZAI_API_KEY", "synthetic-key")
-    monkeypatch.setenv("RESUME_TEXT_MODEL", "glm-test")
-    model = OpenAIResumeTextModel(provider="zai")
+def test_model_and_key_are_read_from_the_agent_environment(monkeypatch):
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "synthetic-key")
+    monkeypatch.setenv("RESUME_TEXT_MODEL", "configured-model")
+    model = SiliconFlowResumeTextModel()
     assert model.api_key == "synthetic-key"
-    assert model.model == "glm-test"
+    assert model.model == "configured-model"
 
 
 def test_pdf_layout_rejects_invalid_or_textless_files():

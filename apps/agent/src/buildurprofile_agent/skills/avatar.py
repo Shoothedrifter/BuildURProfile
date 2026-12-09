@@ -11,6 +11,8 @@ from ..providers.base import ImageProviderError
 
 MAX_DELIVERY_BYTES = 600_000
 CYBER_STYLE_ID = "cyber-lofi-print-v1"
+from buildurprofile_agent.logging_config import event
+
 log = logging.getLogger(__name__)
 
 
@@ -93,8 +95,8 @@ async def _generate_avatar(inputs: dict, tools: dict, *, legacy_wibi: bool) -> d
                 await tools["check_cancel"]()
                 await tools["store_cutout"](compact_generated_image(cutout))
             else:
-                log.warning("avatar cutout skipped id=%s code=CUTOUT_MASK_INVALID", task_id)
+                event(log, logging.WARNING, "avatar_cutout_skipped", task_id=task_id, code="CUTOUT_MASK_INVALID")
         except (ImageProviderError, OSError, ValueError) as error:
             code = error.code if isinstance(error, ImageProviderError) else "CUTOUT_UNAVAILABLE"
-            log.warning("avatar cutout skipped id=%s code=%s", task_id, code)
+            event(log, logging.WARNING, "avatar_cutout_skipped", task_id=task_id, code=code)
     return {"outputAssetId": output_id, "recipeVersion": recipe["version"]}

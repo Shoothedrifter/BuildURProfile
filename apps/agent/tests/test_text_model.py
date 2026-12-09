@@ -11,7 +11,7 @@ from openai import APITimeoutError
 from buildurprofile_agent.providers import text_model
 
 from buildurprofile_agent.providers.text_model import (
-    FallbackTextModel, FormattedOutputError, OpenAIResumeTextModel, ResumeTextModelError,
+    FallbackTextModel, FormattedOutputError, SiliconFlowResumeTextModel, ResumeTextModelError,
     build_text_model, parse_fallback_candidates,
 )
 
@@ -26,9 +26,8 @@ def chat_client(reply: str):
 @pytest.mark.asyncio
 async def test_siliconflow_calls_chat_completions_with_json_object():
     client = chat_client('{"items": []}')
-    model = OpenAIResumeTextModel(provider="siliconflow",
-                                  model="deepseek-ai/DeepSeek-V4.1-Flash",
-                                  api_key="sk-test", client=client)
+    model = SiliconFlowResumeTextModel(
+        model="deepseek-ai/DeepSeek-V4.1-Flash", api_key="sk-test", client=client)
     result = await model.generate_json("resume_format_v1", {"type": "object"}, "prompt text")
     assert result == {"items": []}
     kwargs = client.chat.completions.create.call_args.kwargs
@@ -43,8 +42,8 @@ async def test_siliconflow_calls_chat_completions_with_json_object():
 @pytest.mark.asyncio
 async def test_qwen3_candidate_disables_thinking():
     client = chat_client("{}")
-    model = OpenAIResumeTextModel(provider="siliconflow", model="Qwen/Qwen3-8B",
-                                  api_key="sk-test", client=client)
+    model = SiliconFlowResumeTextModel(
+        model="Qwen/Qwen3-8B", api_key="sk-test", client=client)
     result = await model.generate_json("resume_format_v1", {"type": "object"}, "p")
     assert result == {}
     kwargs = client.chat.completions.create.call_args.kwargs
@@ -54,8 +53,8 @@ async def test_qwen3_candidate_disables_thinking():
 @pytest.mark.asyncio
 async def test_non_qwen3_candidate_omits_enable_thinking():
     client = chat_client("{}")
-    model = OpenAIResumeTextModel(provider="siliconflow", model="Qwen/Qwen2.5-7B-Instruct",
-                                  api_key="sk-test", client=client)
+    model = SiliconFlowResumeTextModel(
+        model="Qwen/Qwen2.5-7B-Instruct", api_key="sk-test", client=client)
     await model.generate_json("resume_format_v1", {"type": "object"}, "p")
     kwargs = client.chat.completions.create.call_args.kwargs
     assert "extra_body" not in kwargs
@@ -101,24 +100,14 @@ async def test_fallback_raises_last_error_when_all_candidates_fail():
 
 def test_parse_fallback_candidates_builds_ordered_chain(monkeypatch):
     monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-a")
-    monkeypatch.setenv("ZAI_API_KEY", "sk-b")
     models = parse_fallback_candidates(
-        "siliconflow:deepseek-ai/DeepSeek-V4.1-Flash,siliconflow:Qwen/Qwen3-8B,zai:glm-5.3-flash")
-    assert [(m.provider, m.model) for m in models] == [
-        ("siliconflow", "deepseek-ai/DeepSeek-V4.1-Flash"),
-        ("siliconflow", "Qwen/Qwen3-8B"), ("zai", "glm-5.3-flash")]
-
-
-def test_parse_fallback_candidates_skips_candidate_without_key(monkeypatch):
-    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
-    monkeypatch.setenv("ZAI_API_KEY", "sk-b")
-    models = parse_fallback_candidates("siliconflow:Qwen/Qwen3-8B,zai:glm-5.3-flash")
-    assert [m.provider for m in models] == ["zai"]
+        "siliconflow:deepseek-ai/DeepSeek-V4.1-Flash,siliconflow:Qwen/Qwen3-8B")
+    assert [m.model for m in models] == ["deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3-8B"]
 
 
 def test_parse_fallback_candidates_rejects_bad_syntax(monkeypatch):
     monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-a")
-    for raw in ("baidu:ernie", "siliconflow:"):
+    for raw in ("baidu:ernie", "zai:glm", "openai:gpt", "siliconflow:"):
         with pytest.raises(ResumeTextModelError, match="CONFIG_INVALID"):
             parse_fallback_candidates(raw)
 
@@ -126,13 +115,18 @@ def test_parse_fallback_candidates_rejects_bad_syntax(monkeypatch):
 def test_build_text_model_uses_chain_when_configured_and_ignores_single_vars(monkeypatch):
     monkeypatch.setenv("RESUME_TEXT_FALLBACKS", "siliconflow:Qwen/Qwen3-8B")
     monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-a")
-    monkeypatch.setenv("RESUME_TEXT_PROVIDER", "zai")
-    assert isinstance(build_text_model(), FallbackTextModel)
+    monkeypatch.setenv("RESUME_TEXT_MODEL", "other-model")
+    chain = build_text_model()
+    assert isinstance(chain, FallbackTextModel)
+    assert [model.model for model in chain.models] == ["Qwen/Qwen3-8B"]
 
 
 def test_build_text_model_falls_back_to_single_candidate(monkeypatch):
     monkeypatch.delenv("RESUME_TEXT_FALLBACKS", raising=False)
-    assert isinstance(build_text_model(), OpenAIResumeTextModel)
+    monkeypatch.delenv("RESUME_TEXT_MODEL", raising=False)
+    model = build_text_model()
+    assert isinstance(model, SiliconFlowResumeTextModel)
+    assert model.model == "deepseek-ai/DeepSeek-V4.1-Flash"
 
 
 def test_build_text_model_missing_all_keys(monkeypatch):
@@ -232,7 +226,7 @@ async def test_run_with_fallback_without_candidates_raises_config_missing():
 @pytest.mark.asyncio
 async def test_single_candidate_run_with_fallback_passes_errors_through():
     # 单候选适配器：attempt 抛什么冒什么，不吞不换（与无链现状一致）
-    model = OpenAIResumeTextModel(provider="siliconflow", model="m", api_key="k")
+    model = SiliconFlowResumeTextModel(model="m", api_key="k")
 
     async def bad(candidate):
         raise FormattedOutputError("PARSE_FAILED: x")
@@ -242,15 +236,14 @@ async def test_single_candidate_run_with_fallback_passes_errors_through():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('provider', ['siliconflow', 'openai', 'zai'])
-async def test_owned_sdk_client_has_no_hidden_retry_and_is_closed(monkeypatch, provider):
+async def test_owned_sdk_client_has_no_hidden_retry_and_is_closed(monkeypatch):
     client = chat_client('{}')
-    client.responses = SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(output_text='{}')))
     client.close = AsyncMock()
     factory = Mock(return_value=client)
     monkeypatch.setattr(text_model, 'AsyncOpenAI', factory)
-    model = OpenAIResumeTextModel(provider=provider, model='m', api_key='synthetic-key')
+    model = SiliconFlowResumeTextModel(model='m', api_key='synthetic-key')
     assert await model.generate_json('n', {}, 'synthetic prompt') == {}
+    assert factory.call_args.kwargs['base_url'] == 'https://api.siliconflow.cn/v1'
     assert factory.call_args.kwargs['max_retries'] == 0
     assert factory.call_args.kwargs['timeout'] == 90
     client.close.assert_awaited_once()
@@ -260,7 +253,7 @@ async def test_owned_sdk_client_has_no_hidden_retry_and_is_closed(monkeypatch, p
 async def test_injected_sdk_client_keeps_its_owners_lifetime():
     client = chat_client('{}')
     client.close = AsyncMock()
-    model = OpenAIResumeTextModel(provider='siliconflow', model='m', client=client)
+    model = SiliconFlowResumeTextModel(model='m', client=client)
     assert await model.generate_json('n', {}, 'p') == {}
     client.close.assert_not_awaited()
 
@@ -269,7 +262,7 @@ async def test_injected_sdk_client_keeps_its_owners_lifetime():
 async def test_sdk_timeout_remains_a_distinct_retryable_timeout():
     client = chat_client('{}')
     client.chat.completions.create.side_effect = APITimeoutError(request=httpx.Request('POST', 'https://model.example.test'))
-    model = OpenAIResumeTextModel(provider='siliconflow', model='m', client=client)
+    model = SiliconFlowResumeTextModel(model='m', client=client)
     with pytest.raises(ResumeTextModelError) as error:
         await model.generate_json('n', {}, 'synthetic prompt')
     assert error.value.reason == 'REQUEST_TIMEOUT'
@@ -289,7 +282,7 @@ async def test_request_wall_timeout_cancels_call_and_closes_owned_client(monkeyp
     client.close = AsyncMock()
     monkeypatch.setattr(text_model, 'AsyncOpenAI', Mock(return_value=client))
     monkeypatch.setattr(text_model, 'REQUEST_TIMEOUT_SECONDS', .02, raising=False)
-    model = OpenAIResumeTextModel(provider='siliconflow', model='m', api_key='synthetic-key')
+    model = SiliconFlowResumeTextModel(model='m', api_key='synthetic-key')
     with pytest.raises(ResumeTextModelError) as error:
         await asyncio.wait_for(model.generate_json('n', {}, 'p'), .5)
     assert error.value.reason == 'REQUEST_TIMEOUT'

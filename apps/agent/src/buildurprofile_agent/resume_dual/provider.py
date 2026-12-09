@@ -6,11 +6,19 @@ import logging
 import os
 import re
 
-from openai import APIConnectionError, APIStatusError, AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
-from buildurprofile_agent.providers.text_model import BASE_URL_BY_PROVIDER, KEY_ENV_BY_PROVIDER
+from buildurprofile_agent.logging_config import event
+from buildurprofile_agent.providers.text_model import (
+    DEFAULT_RESUME_MODEL, SILICONFLOW_BASE_URL, SILICONFLOW_KEY_ENV,
+)
 
-MODEL = "deepseek-ai/DeepSeek-V4.1-Flash"
+REQUEST_TIMEOUT_SECONDS = 60.0
+MODEL_ENV_BY_STAGE = {
+    "pdf_text": "RESUME_PDF_TEXT_MODEL",
+    "vision": "RESUME_PDF_VISION_MODEL",
+    "judge": "RESUME_PDF_JUDGE_MODEL",
+}
 log = logging.getLogger(__name__)
 
 
@@ -40,14 +48,18 @@ class SiliconFlowResumeModel:
     def __init__(self, client, task_id):
         self.client = client
         self.task_id = task_id
+        self.models = {
+            stage: os.getenv(env_name, "").strip() or DEFAULT_RESUME_MODEL
+            for stage, env_name in MODEL_ENV_BY_STAGE.items()
+        }
 
     @classmethod
     def connect(cls, task_id):
-        key = os.getenv(KEY_ENV_BY_PROVIDER["siliconflow"])
+        key = os.getenv(SILICONFLOW_KEY_ENV)
         if not key:
             raise ModelFailure("CONFIG_MISSING")
-        client = AsyncOpenAI(api_key=key, base_url=BASE_URL_BY_PROVIDER["siliconflow"],
-                             max_retries=0, timeout=35.0)
+        client = AsyncOpenAI(api_key=key, base_url=SILICONFLOW_BASE_URL,
+                             max_retries=0, timeout=REQUEST_TIMEOUT_SECONDS)
         return cls(client, task_id)
 
     async def request(self, stage, instructions, evidence, images=None, max_tokens=8192):
@@ -59,24 +71,30 @@ class SiliconFlowResumeModel:
                               {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}])
             content = [{"type": "text", "text": content}, *parts]
         try:
-            response = await self.client.chat.completions.create(
-                model=MODEL, response_format={"type": "json_object"}, max_tokens=max_tokens,
-                extra_body={"enable_thinking": False},
-                messages=[{"role": "system", "content": instructions}, {"role": "user", "content": content}],
-            )
+            async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+                response = await self.client.chat.completions.create(
+                    model=self.models[stage], response_format={"type": "json_object"}, max_tokens=max_tokens,
+                    extra_body={"enable_thinking": False},
+                    messages=[{"role": "system", "content": instructions}, {"role": "user", "content": content}],
+                )
         except APIStatusError as error:
             raise ModelFailure(f"HTTP_{error.status_code}",
                                retryable=error.status_code == 429 or error.status_code >= 500) from None
-        except (APIConnectionError, asyncio.TimeoutError):
+        except (APITimeoutError, TimeoutError):
+            raise ModelFailure("REQUEST_TIMEOUT", retryable=True) from None
+        except APIConnectionError:
             raise ModelFailure("NETWORK_ERROR", retryable=True) from None
         usage = response.usage
         if usage:
-            log.info("resume_parse id=%s node=%s input_tokens=%s output_tokens=%s reasoning_tokens=%s",
-                     self.task_id, stage, usage.prompt_tokens, usage.completion_tokens,
-                     getattr(usage.completion_tokens_details, "reasoning_tokens", None))
+            event(log, logging.INFO, "resume_model_usage", task_id=self.task_id, stage=stage,
+                  provider="siliconflow", input_tokens=usage.prompt_tokens,
+                  output_tokens=usage.completion_tokens,
+                  reasoning_tokens=getattr(usage.completion_tokens_details, "reasoning_tokens", None))
         if not response.choices:
             raise ModelFailure("INVALID_OUTPUT", retryable=True)
         choice = response.choices[0]
         if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
-            raise ModelFailure(choice.finish_reason or "INVALID_OUTPUT", choice.finish_reason == "length")
+            code = {"length": "OUTPUT_TRUNCATED", "content_filter": "CONTENT_FILTER"}.get(
+                choice.finish_reason, "INVALID_OUTPUT")
+            raise ModelFailure(code, retryable=code == "OUTPUT_TRUNCATED")
         return parse_json(choice.message.content)

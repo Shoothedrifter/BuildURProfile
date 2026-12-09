@@ -10,6 +10,7 @@ import uuid
 from contextlib import suppress
 from typing import Any
 
+from .logging_config import event
 from .graph import SUPPORTED_WORKFLOWS, build_generation_graph, task_input
 from .graphs.resume_parse import ResumeParseFailure, build_resume_parse_graph, resume_parse_failure
 from .resume_dual.workflow import build_dual_resume_graph
@@ -52,6 +53,8 @@ async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
                     processing.cancel()
                 return
             except Exception:
+                event(log, logging.ERROR, "task_heartbeat_failed", task_id=task.id,
+                      workflow=task.workflow_version, code="WEB_UNAVAILABLE")
                 # An unavailable Node API must not leave a long-running provider
                 # request without a valid lease. The queue will retry after expiry.
                 reason.append(LeaseLost("Task heartbeat failed"))
@@ -77,25 +80,26 @@ async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
         await client.check_cancel(task)
         if not await client.complete(task, result["config"]):
             raise LeaseLost("Task completed after lease expiry")
-        log.info("agent task completed id=%s", task.id)
+        event(log, logging.INFO, "generation_completed", task_id=task.id, workflow=task.workflow_version)
     except asyncio.CancelledError:
         if reason and isinstance(reason[0], CancelRequested):
             with suppress(LeaseLost):
                 await client.ack_cancel(task)
-            log.info("agent task cancelled id=%s", task.id)
+            event(log, logging.INFO, "generation_cancelled", task_id=task.id, workflow=task.workflow_version)
         elif reason:
-            log.warning("agent task lease lost id=%s", task.id)
+            event(log, logging.WARNING, "generation_lease_lost", task_id=task.id, workflow=task.workflow_version)
         else:
             raise
     except CancelRequested:
         with suppress(LeaseLost):
             await client.ack_cancel(task)
-        log.info("agent task cancelled id=%s", task.id)
+        event(log, logging.INFO, "generation_cancelled", task_id=task.id, workflow=task.workflow_version)
     except LeaseLost:
-        log.warning("agent task lease lost id=%s", task.id)
+        event(log, logging.WARNING, "generation_lease_lost", task_id=task.id, workflow=task.workflow_version)
     except Exception as error:
         code, retryable = failure_code(error)
-        log.warning("agent task failed id=%s code=%s", task.id, code)
+        event(log, logging.ERROR, "generation_failed", task_id=task.id, workflow=task.workflow_version,
+              code=code, retryable=retryable, exception_type=type(error).__name__)
         with suppress(LeaseLost):
             await client.fail(task, code, retryable=retryable)
     finally:
@@ -123,6 +127,9 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
                 if status.get("cancelRequested"):
                     raise CancelRequested("Resume parsing was cancelled")
             except Exception as error:
+                if not isinstance(error, (CancelRequested, LeaseLost)):
+                    event(log, logging.ERROR, "task_heartbeat_failed", task_id=task.id,
+                          workflow=task.workflow_version, code="WEB_UNAVAILABLE")
                 reason.append(error if isinstance(error, (CancelRequested, LeaseLost))
                               else LeaseLost("Resume heartbeat failed"))
                 if processing:
@@ -147,25 +154,26 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
         if not await client.complete_resume(task, run.source.model_dump(exclude_none=dual),
                                             run.draft.model_dump(exclude_none=True), **metadata):
             raise LeaseLost("Resume completion lost its lease")
-        log.info("resume parse completed id=%s", task.id)
+        event(log, logging.INFO, "resume_completed", task_id=task.id, workflow=task.workflow_version)
     except asyncio.CancelledError:
         if reason and isinstance(reason[0], CancelRequested):
             with suppress(LeaseLost):
                 await client.ack_cancel_resume(task)
-            log.info("resume parse cancelled id=%s", task.id)
+            event(log, logging.INFO, "resume_cancelled", task_id=task.id, workflow=task.workflow_version)
         elif reason:
-            log.warning("resume parse lease lost id=%s", task.id)
+            event(log, logging.WARNING, "resume_lease_lost", task_id=task.id, workflow=task.workflow_version)
         else:
             raise
     except CancelRequested:
         with suppress(LeaseLost):
             await client.ack_cancel_resume(task)
-        log.info("resume parse cancelled id=%s", task.id)
+        event(log, logging.INFO, "resume_cancelled", task_id=task.id, workflow=task.workflow_version)
     except LeaseLost:
-        log.warning("resume parse lease lost id=%s", task.id)
+        event(log, logging.WARNING, "resume_lease_lost", task_id=task.id, workflow=task.workflow_version)
     except Exception as error:
         failure = error if isinstance(error, ResumeParseFailure) else resume_parse_failure(error)
-        log.warning("resume parse failed id=%s code=%s reason=%s", task.id, failure.code, failure.reason)
+        event(log, logging.ERROR, "resume_failed", task_id=task.id, workflow=task.workflow_version,
+              code=failure.code, reason=failure.reason, retryable=failure.retryable)
         with suppress(LeaseLost):
             await client.fail_resume(task, failure.code, retryable=failure.retryable)
     finally:
@@ -180,11 +188,19 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
 
 
 async def worker_heartbeat(client: NodeAgentClient, worker_id: str) -> None:
+    unavailable = False
     while True:
         try:
             await client.touch_worker(worker_id)
         except Exception:
-            log.warning("agent heartbeat failed code=WEB_UNAVAILABLE")
+            if not unavailable:
+                event(log, logging.ERROR, "worker_heartbeat_unavailable", worker_id=worker_id,
+                      code="WEB_UNAVAILABLE")
+            unavailable = True
+        else:
+            if unavailable:
+                event(log, logging.INFO, "worker_heartbeat_recovered", worker_id=worker_id)
+            unavailable = False
         await asyncio.sleep(15)
 
 
@@ -192,19 +208,31 @@ async def consume_tasks(client, worker_id, lease, process, poll_seconds):
     heartbeat = asyncio.create_task(worker_heartbeat(client, worker_id))
     loop = asyncio.get_running_loop()
     retry_seconds = 1.0
+    unavailable = False
     try:
         while True:
             started = loop.time()
+            task = None
             try:
                 task = await lease()
+                if unavailable:
+                    event(log, logging.INFO, "worker_queue_recovered", worker_id=worker_id)
+                    unavailable = False
                 if task:
                     await process(task)
                 retry_seconds = 1.0
                 if not task:
                     # Legacy Web replies immediately to an empty lease request.
                     await asyncio.sleep(max(0, poll_seconds - (loop.time() - started)))
-            except Exception:
-                log.warning("agent queue request failed code=WEB_UNAVAILABLE")
+            except Exception as error:
+                if task is not None:
+                    event(log, logging.ERROR, "worker_task_dispatch_failed", worker_id=worker_id,
+                          task_id=task.id, workflow=task.workflow_version, code="TASK_DISPATCH_FAILED",
+                          exception_type=type(error).__name__)
+                elif not unavailable:
+                    event(log, logging.ERROR, "worker_queue_unavailable", worker_id=worker_id,
+                          code="WEB_UNAVAILABLE")
+                    unavailable = True
                 await asyncio.sleep(retry_seconds * random.uniform(0.8, 1.2))
                 retry_seconds = min(retry_seconds * 2, 15.0)
     finally:

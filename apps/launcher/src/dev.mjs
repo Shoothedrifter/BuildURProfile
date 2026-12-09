@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { applyAgentEnvFile, readAgentEnvFile } from "./agent-env.mjs";
-import { sanitizeWebEnv, shareAgentConfigWithWeb } from "./web-env.mjs";
+import { sanitizeWebEnv } from "./web-env.mjs";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const token = process.env.AGENT_SERVICE_TOKEN || randomBytes(32).toString("hex");
@@ -25,10 +25,7 @@ const agentEnv = {
 };
 // .env.agent 透传给 Agent 进程（剔除 Web 专用配置），与 scripts/run-python-agent.mjs 共用同一逻辑；
 // 新增供应商变量无需再改启动脚本。
-const agentFile = readAgentEnvFile();
-applyAgentEnvFile(agentEnv, agentFile);
-// 供应商名单（RESUME_TEXT_PROVIDER / RESUME_TEXT_FALLBACKS）同时给 web 子进程，供上传前披露回显
-shareAgentConfigWithWeb(webEnv, agentFile);
+applyAgentEnvFile(agentEnv, readAgentEnvFile());
 
 const defaultVenv = existsSync("apps/agent/.venv/bin/python")
   ? "apps/agent/.venv/bin/python"

@@ -1,6 +1,7 @@
 """Fuse grounded entries first, with one bounded request for remaining conflicts."""
 
 import asyncio
+import logging
 from dataclasses import replace
 import re
 
@@ -8,10 +9,14 @@ from pydantic import Field, ValidationError
 from typing import Literal
 
 from buildurprofile_agent.contracts import StrictModel
+from buildurprofile_agent.logging_config import event
 
 from .extract import Entry, IDENTITY, normalize
 from .provider import ModelFailure
 from .render import IMAGE_BUDGET
+
+log = logging.getLogger(__name__)
+JUDGE_TIMEOUT_SECONDS = 75.0
 
 MAX_CASES = 12
 MAX_JUDGE_PAGES = 4
@@ -165,7 +170,7 @@ def describe(entries, key):
                            "text": block["text"][:640]} for block in entry.evidence[:4]]} for entry in entries[:4]]
 
 
-async def judge(cases, model, render):
+async def judge(cases, model, render, *, task_id=None):
     selected = {}
     pages = set()
     for index, case in enumerate(cases):
@@ -178,7 +183,7 @@ async def judge(cases, model, render):
     try:
         images = await render(sorted(pages))
         if sum(map(len, images.values())) > IMAGE_BUDGET - 256 * 1024:
-            return {}
+            raise ModelFailure("JUDGE_INPUT_TOO_LARGE")
         raw = await model.request("judge", JUDGE,
                                   {"conflicts": [{"id": i, "field": key,
                                                   "pdf": describe(left, key), "vision": describe(right, key)}
@@ -186,12 +191,23 @@ async def judge(cases, model, render):
                                   images=images, max_tokens=1024)
         decisions = Judgment.model_validate(raw).decisions
         choices = {item.id: item for item in decisions}
-        return choices if len(choices) == len(decisions) and choices.keys() <= selected.keys() else {}
-    except (ModelFailure, TimeoutError, ValidationError):
-        return {}
+        if len(choices) != len(decisions) or not choices.keys() <= selected.keys():
+            raise ModelFailure("INVALID_JUDGE_DECISIONS")
+        return choices
+    except ModelFailure as error:
+        code = str(error)
+    except ValidationError:
+        code = "INVALID_JUDGE_DECISIONS"
+    except TimeoutError:
+        code = "REQUEST_TIMEOUT"
+    except (OSError, ValueError):
+        code = "JUDGE_EVIDENCE_FAILED"
+    event(log, logging.ERROR, "resume_judge_degraded", task_id=task_id, stage="fuse_fields",
+          branch="judge", code=code, pages=sorted(pages))
+    return {}
 
 
-async def fuse(text, vision, model, render):
+async def fuse(text, vision, model, render, *, task_id=None):
     native = coalesce(text.entries)
     visual = coalesce(vision.entries)
     native_identity = [entry for entry in native if entry.kind == "basicInfo"]
@@ -228,9 +244,11 @@ async def fuse(text, vision, model, render):
                       for index, entry in enumerate(entries) if index not in used)
 
     try:
-        async with asyncio.timeout(30):
-            choices = await judge(cases, model, render)
+        async with asyncio.timeout(JUDGE_TIMEOUT_SECONDS):
+            choices = await judge(cases, model, render, task_id=task_id)
     except TimeoutError:
+        event(log, logging.ERROR, "resume_judge_degraded", task_id=task_id,
+              stage="fuse_fields", branch="judge", code="STAGE_TIMEOUT")
         choices = {}
     corrected = {}
     for index, (key, left, right) in enumerate(cases):

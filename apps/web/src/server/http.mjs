@@ -14,7 +14,6 @@ import { pixelFontHeadingText } from "../lib/pixelFontLabels.mjs";
 import { handleGenerationRoutes } from "./routes/generations.mjs";
 import { handleInternalAgentRoutes, validateAgentToken } from "./routes/internal-agent.mjs";
 import { createGitHubPagesService } from "./github-pages.mjs";
-import { textProviderLabels } from "./text-providers.mjs";
 import { createProjectRecovery } from "./project-recovery.mjs";
 
 function resolveRepoRoot() {
@@ -86,7 +85,7 @@ function parseRoute(path) {
 }
 
 export function createRequestHandler({ db, service, generationService = null, resumeRepository = null, agentToken = null,
-  agentStyleLoader, paymentConfig, priceFen, configurationError = null, textProviders = textProviderLabels(),
+  agentStyleLoader, paymentConfig, priceFen, configurationError = null,
   secret = loadSessionSecret(), htmlBuilder = buildStaticHtml, pixelFont = createPixelFontService(),
   githubConfig = null, githubFetch, githubNow, registerCleanup, queueNotifications }) {
   const configuredAgentToken = validateAgentToken(agentToken);
@@ -147,7 +146,7 @@ export function createRequestHandler({ db, service, generationService = null, re
       }
       // 上传前披露用的文本模型供应商名单：公开 GET，无会话要求，与 /api/offer 同为配置回显
       if (req.method === "GET" && url.pathname === "/api/config") {
-        sendJson(res, 200, { textProviders }); return;
+        sendJson(res, 200, { textProviders: ["硅基流动"] }); return;
       }
       if (req.method === "GET" && url.pathname === "/api/offer") {
         sendJson(res, 200, { configured: Boolean(paymentConfig), mode: paymentConfig?.mode ?? null,

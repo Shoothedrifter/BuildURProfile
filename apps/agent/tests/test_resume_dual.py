@@ -64,6 +64,11 @@ class Formatter:
                           for anchor in evidence]}
 
 
+class InvalidFormatter:
+    async def generate_json(self, name, schema, prompt):
+        return {"items": []}
+
+
 class Client:
     def __init__(self, pdf):
         self.pdf = pdf
@@ -78,13 +83,16 @@ class Client:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scan,vision_fails", [(False, False), (True, False), (False, True)])
-async def test_graph_completes_with_agreement_or_a_single_source(scan, vision_fails):
+@pytest.mark.parametrize("scan,vision_fails,format_fails", [
+    (False, False, False), (True, False, False), (False, True, False), (False, False, True),
+])
+async def test_graph_completes_with_agreement_or_a_single_source(scan, vision_fails, format_fails, caplog):
     task = ResumeParseTask("task", "lease", "resume-parse-v8", "r1", "f1", 1,
                            "2026-01-01T00:00:00Z", "2026-01-31T00:00:00Z")
     client = Client(make_pdf(scan))
     model = FakeModel(vision_fails)
-    run = build_dual_resume_graph(task, client, Formatter(), default_registry(), model=model)
+    formatter = InvalidFormatter() if format_fails else Formatter()
+    run = build_dual_resume_graph(task, client, formatter, default_registry(), model=model)
     await run.graph.ainvoke({"task_id": "task", "file_id": "f1", "resume_id": "r1",
                              "workflow_version": "resume-parse-v8", "stage": "queued"})
     assert client.stages == ["validate_source", "extract_dual", "fuse_fields", "format_items", "verify_evidence"]
@@ -92,12 +100,23 @@ async def test_graph_completes_with_agreement_or_a_single_source(scan, vision_fa
     assert [value.value for value in run.draft.sections[0].items[0].facts] == ["Ada Example", "ada@example.test"]
     project = run.draft.sections[5].items[0]
     assert project.sourceText == "Toolbox\nBuilt a calendar."
-    assert project.needsReview == vision_fails
+    assert project.needsReview == (vision_fails or format_fails)
+    if format_fails:
+        assert project.details == project.sourceText
+        assert project.confidence < .7
+        assert project.sourceBlockIds
+        assert any(record.message == "resume_format_batch_degraded" for record in caplog.records)
     assert all(block.sourceType == ("vision" if scan else "pdf") for block in run.source.blocks)
     assert model.calls.count("vision") == (2 if vision_fails else 1)
     assert model.calls.count("pdf_text") == (0 if scan else 1)
     assert run.warnings["visionUnavailablePages"] == ([1] if vision_fails else [])
     assert run.warnings["uncoveredPages"] == []
+    degraded = [record for record in caplog.records if record.message == "resume_branch_degraded"]
+    assert len(degraded) == int(vision_fails)
+    if vision_fails:
+        assert degraded[0].levelname == "ERROR"
+        assert degraded[0].agent_fields["causes"] == ["NETWORK_ERROR"]
+
 
 
 @pytest.mark.asyncio

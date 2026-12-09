@@ -19,6 +19,7 @@ from .artifact import verify_artifact, verify_artifact_v2, verify_artifact_v3, v
 from .section_classifier import classify_sections
 from .item_splitter import split_items
 from .anchored_formatter import format_anchors, format_canonical, format_source_batches
+from ..resume_dual.formatting import optimize_resume_entries
 
 
 KNOWN_CAPABILITIES = frozenset({
@@ -123,4 +124,8 @@ def default_registry() -> SkillRegistry:
     registry.register(Skill("resume.format.v4", "4.0.0", frozenset({"text_model"}), True, 120.0,
                             lambda inputs, grants: format_source_batches(inputs["anchors"], grants["text_model"],
                                                                          fused=True)))
+    registry.register(Skill("resume.format.v5", "5.0.0", frozenset({"text_model"}), True, 120.0,
+                            lambda inputs, grants: optimize_resume_entries(
+                                inputs["anchors"], grants["text_model"], completed=inputs["completed"],
+                                task_id=inputs["task_id"])))
     return registry

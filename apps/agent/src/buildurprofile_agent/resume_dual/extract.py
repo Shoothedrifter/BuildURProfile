@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import dataclass, field
 import json
+import logging
 import re
 import unicodedata
 from typing import Literal
@@ -10,10 +11,13 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING, StrictModel
+from buildurprofile_agent.logging_config import event
 
 from .pdf_text import extract_text
 from .provider import ModelFailure
 from .render import IMAGE_BUDGET, render_pages
+
+log = logging.getLogger(__name__)
 
 FACT_LABELS = {
     "name": "姓名", "email": "邮箱", "phone": "电话",
@@ -115,12 +119,20 @@ class Entry:
 class Branch:
     entries: list = field(default_factory=list)
     states: dict = field(default_factory=dict)
+    failures: dict[int, set[str]] = field(default_factory=dict)
+
+    def mark_unreadable(self, pages, *causes):
+        for page in pages:
+            self.states[page] = "unreadable"
+            self.failures.setdefault(page, set()).update(causes)
 
     def extend(self, other):
         self.entries.extend(other.entries)
         for page, status in other.states.items():
             self.states[page] = ("unreadable" if "unreadable" in (self.states.get(page), status)
                                  else status)
+        for page, causes in other.failures.items():
+            self.failures.setdefault(page, set()).update(causes)
 
 
 def verified_output(raw, pages, blocks):
@@ -171,33 +183,41 @@ def verified_output(raw, pages, blocks):
     return Branch(entries, statuses)
 
 
-async def extract_batch(model, pages, *, images=None, retry=True):
+async def extract_batch(model, pages, *, images=None, retry=True, task_id=None):
     numbers = list(pages)
     blocks = None if images is not None else {b["blockId"]: b for segment in pages.values() for b in segment}
+    branch = "vision" if images is not None else "pdf_text"
     evidence = {"pages": [{"page": page, **({"blocks": pages[page]} if blocks is not None else {})}
                           for page in numbers]}
 
     async def request(max_tokens=8192):
-        raw = await model.request("vision" if blocks is None else "pdf_text", INSTRUCTIONS, evidence,
+        raw = await model.request(branch, INSTRUCTIONS, evidence,
                                   images=images, max_tokens=max_tokens)
         return verified_output(raw, numbers, blocks)
 
     try:
         return await request()
     except ModelFailure as error:
+        causes = {str(error)}
         if retry and error.retryable:
-            if str(error) == "length" and len(numbers) > 1:
+            event(log, logging.WARNING, "resume_batch_retry", task_id=task_id, stage="extract_dual",
+                  branch=branch, attempt=2, code=str(error), pages=numbers)
+            if str(error) == "OUTPUT_TRUNCATED" and len(numbers) > 1:
                 mid = len(numbers) // 2
                 result = Branch()
                 for half in (numbers[:mid], numbers[mid:]):
-                    result.extend(await extract_batch(model, {p: pages[p] for p in half}, retry=False,
+                    result.extend(await extract_batch(model, {p: pages[p] for p in half}, retry=False, task_id=task_id,
                                                       images=None if images is None else {p: images[p] for p in half}))
+                for failed in result.failures.values():
+                    failed.update(causes)
                 return result
             try:
-                return await request(max_tokens=16384 if str(error) == "length" else 8192)
-            except ModelFailure:
-                pass
-        return Branch(states=dict.fromkeys(numbers, "unreadable"))
+                return await request(max_tokens=16384 if str(error) == "OUTPUT_TRUNCATED" else 8192)
+            except ModelFailure as retry_error:
+                causes.add(str(retry_error))
+        result = Branch()
+        result.mark_unreadable(numbers, *causes)
+        return result
 
 
 def text_batches(pages):
@@ -219,27 +239,31 @@ def text_batches(pages):
         yield batch
 
 
-async def text_branch(pdf, page_count, model, result):
+async def text_branch(pdf, page_count, model, result, *, task_id=None):
     try:
         raw_pages = await asyncio.to_thread(extract_text, pdf, page_count)
     except Exception:
-        return
+        raw_pages = {}
+    result.mark_unreadable(set(range(1, page_count + 1)) - raw_pages.keys(), "PDF_TEXT_EXTRACTION_FAILED")
     result.states.update({page: "empty" for page, blocks in raw_pages.items() if not blocks})
     for batch in text_batches(raw_pages):
-        result.extend(await extract_batch(model, batch))
+        result.extend(await extract_batch(model, batch, task_id=task_id))
 
 
-async def visual_branch(pdf, page_count, model, result):
+async def visual_branch(pdf, page_count, model, result, *, task_id=None):
     for start in range(1, page_count + 1, 4):
         pages = list(range(start, min(start + 4, page_count + 1)))
-        images = await render_pages(pdf, pages)
-        result.states.update(dict.fromkeys(set(pages) - images.keys(), "unreadable"))
+        try:
+            images = await render_pages(pdf, pages)
+        except (OSError, ValueError):
+            images = {}
+        result.mark_unreadable(set(pages) - images.keys(), "PDF_RENDER_FAILED")
         batch, size = {}, 0
         for page, encoded in images.items():
             if size + len(encoded) > IMAGE_BUDGET - 256 * 1024:
-                result.extend(await extract_batch(model, batch, images=batch))
+                result.extend(await extract_batch(model, batch, images=batch, task_id=task_id))
                 batch, size = {}, 0
             batch[page] = encoded
             size += len(encoded)
         if batch:
-            result.extend(await extract_batch(model, batch, images=batch))
+            result.extend(await extract_batch(model, batch, images=batch, task_id=task_id))

@@ -356,6 +356,7 @@ class _CloudflarePixelVisionProvider:
     ) -> None:
         self.account_id = account_id if account_id is not None else os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
         self.api_token = api_token if api_token is not None else os.getenv("CLOUDFLARE_API_TOKEN", "")
+        self.model = os.getenv("CLOUDFLARE_PIXEL_VISION_MODEL", "").strip() or "@cf/cloudflare/clef"
         self.http = http
 
     async def _classify(self, portrait: Portrait, questions: dict, traits_model: type[_Traits]) -> _Traits:
@@ -363,7 +364,7 @@ class _CloudflarePixelVisionProvider:
             raise ImageProviderError("PROVIDER_AUTH")
         jpeg = await asyncio.to_thread(_prepare_jpeg, portrait)
         payload = {
-            "model": "clef",
+            "model": self.model.rsplit("/", 1)[-1],
             "state": STATE,
             "questions": questions,
             "images": [{"content_type": "image/jpeg", "base64": base64.b64encode(jpeg).decode("ascii")}],
@@ -372,7 +373,7 @@ class _CloudflarePixelVisionProvider:
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
                 response = await client.post(
-                    f"{API_ROOT}/{self.account_id}/ai/run/@cf/cloudflare/clef",
+                    f"{API_ROOT}/{self.account_id}/ai/run/{self.model}",
                     headers={"Authorization": f"Bearer {self.api_token}"},
                     json=payload,
                     timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
