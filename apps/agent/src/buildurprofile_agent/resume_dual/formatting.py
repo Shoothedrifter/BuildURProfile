@@ -5,7 +5,7 @@ import logging
 
 from buildurprofile_agent.logging_config import event
 from buildurprofile_agent.providers.text_model import FormattedOutputError, ResumeTextModelError
-from buildurprofile_agent.skills.anchored_formatter import format_source_entries
+from .format_entries import format_source_entries
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ async def optimize_resume_entries(anchors, model, *, completed, task_id):
     async def work():
         for batch_number, batch in pending:
             try:
-                formatted = await format_source_entries(batch, model, canonical=True, fused=True)
+                formatted = await format_source_entries(batch, model)
             except ResumeTextModelError as error:
                 code = error.reason
             except FormattedOutputError:

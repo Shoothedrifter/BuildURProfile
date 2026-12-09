@@ -6,7 +6,7 @@
 
 **方案：** 保留 PDF.js 行坐标及宽度，通过有正文支持的栏间留白确定阅读顺序；规则解析兼容中英混排标题和简写项目日期；Python 来源匹配同分时优先更具体的条目，保留空锚点与来源全覆盖校验。只调整索引顺序不能修复模块错分，因此不采用。
 
-**技术与合同：** 复用 TypeScript、PDF.js、pdfplumber 和现有 `resume-parse-plan-v1` / `resume-source-v1`。不新增依赖、不变更接口字段或 Skill 输出合同。约束与流程见 [条目锚点与 Agent 排版](../agent/resume-anchored-formatting.md)。真实简历只用于本机内存核验，不加入回归样例或日志。
+**技术与合同：** 复用 TypeScript、PDF.js、pdfplumber 和现有 `resume-parse-plan-v1` / `resume-source-v1`。不新增依赖、不变更接口字段或 Skill 输出合同。约束与流程见 [条目锚点与 Agent 排版](2026-11-09-resume-anchored-formatting.md)。真实简历只用于本机内存核验，不加入回归样例或日志。
 
 ## 实施与验证
 

@@ -10,10 +10,9 @@
 | `src/buildurprofile_agent/worker.py` | 消费任务、心跳、取消与错误分类 |
 | `src/buildurprofile_agent/graph.py` | LangGraph 节点、条件分支与 Skill 计划 |
 | `src/buildurprofile_agent/resume_dual/` | `resume-parse-v8` 渲染、双路提取、融合和私有解析图 |
-| `src/buildurprofile_agent/graphs/resume_parse.py` | 已入队的旧版解析任务 |
 | `src/buildurprofile_agent/contracts.py` | Python 边界数据模型 |
 | `src/buildurprofile_agent/transport/node_api.py` | 带令牌和租约的 Node 客户端 |
-| `src/buildurprofile_agent/skills/` | 注册表、评分、设计、内容组装、肖像和 QA |
+| `src/buildurprofile_agent/skills/` | 注册表、模板映射、内容组装、肖像和 QA |
 | `src/buildurprofile_agent/providers/` | 外部图像 API 适配器 |
 | `tests/` | 单测、黄金样例、模拟供应商和 Node HTTP 集成 |
 
@@ -21,7 +20,7 @@
 
 ## Skill 扩展
 
-生成图使用版本化的 `assessment.score`、`design.map`、`design.template`、`resume.compose`、`avatar.cyber`、`avatar.wibi`、`avatar.pixel` 和 `artifact.qa` Skills。`python-agent-v6` 按风格 ID 路由到 `avatar.cyber.v1` 或旧版 `avatar.wibi.v2`。简历格式化 Skill 仅获得文本模型能力，条目边界由提取和融合阶段固定，输出须经来源校验。
+基础作品统一由 `python-agent-v12` 调用 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。赛博和像素头像任务分别使用 `python-agent-v6` 的 `avatar.cyber.v1` 和 `python-agent-v11` 的 `avatar.pixel.v5`。简历格式化 Skill 仅获得文本模型能力，提取和融合阶段固定条目边界，输出须经来源校验。
 
 简历解析由独立 Worker 领取。checkpoint 仅记录任务元数据。原 PDF、页面图像、提取文字、模型提示与响应不进入 checkpoint 或日志。原件、草稿和来源块由 Web 私有保存。
 
@@ -33,7 +32,6 @@ v8 提取和裁判调用使用 60 秒单次请求上限。双路提取阶段共�
 
 Agent 将结构化 JSON 日志逐行输出到标准错误。Docker Compose 环境可通过 `docker compose logs agent` 按 `task_id` 追踪任务。默认 `LOG_LEVEL=ERROR` 会记录任务失败、最终分支降级和连续基础设施故障的起点。排查时可在 `.env.agent` 设置 `LOG_LEVEL=WARNING` 查看重试，或设置 `LOG_LEVEL=INFO` 查看阶段耗时及模型用量。健康检查访问日志及成功心跳始终静默。日志只保留诊断字段，供应商原始错误及请求内容不写入日志。
 
-已排队的旧版本任务按各自合同执行。旧版条目划分规则见[历史解析流程](resume-anchored-formatting.md)。
 
 新增 Skill 时，在 `skills/` 实现并注册稳定 ID、版本、输入输出校验、能力、许可和超时，再由图节点显式授予所需能力。新增能力需加入 `KNOWN_CAPABILITIES` 并审查数据边界；不注入支付、数据库、任意 shell 或文件系统对象。外部下载的 `SKILL.md` 不作为可执行指令运行。
 
@@ -56,9 +54,8 @@ Cloudflare 图像编辑由 `CLOUDFLARE_IMAGE_MODEL` 配置，默认 `@cf/black-f
 
 新赛博头像使用仓库内置的 `cyber-lofi-print-v1` 配方，通过私有租约接口交给 `python-agent-v6` 执行。保存后随作品用于单文件 HTML 导出和正式分享。
 
-仅在需要处理旧版已入队肖像任务时，运行 `npm run setup:avatar` 安装固定提交 `17880b82ea35c1fe1ec4b8f907a053d314df464f` 的 Wibi 资源到私有 `data/wibi-style-pinned/`。旧赛博任务使用「低清晰印刷感动漫」，采用极近景构图。旧版「复古扁平动画头」配方仅供已入队任务兼容读取。Node 校验资源哈希后，通过有效租约把配方交给 Python。
 
-像素世界风的基础作品使用 `python-agent-v7`，由 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。新的像素头像任务使用 `python-agent-v11` 和 `avatar.pixel.v5`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。同一次识别还判断上半身外层衣服主色，覆盖肩部和胸前；外套优先于内搭，多色或花纹衣服只在有明确主色时选色，裁切、遮挡、暗光或不确定时保留默认白衣。支持黑、灰、白、米、棕、红、橙、黄、绿、青、蓝、藏蓝、紫、粉。Agent 只在固定服装蒙版内按原衣料明暗换色，皮肤、五官、透明轮廓和覆盖衣服的头发保持不变。蒙版位于 `resources/pixel-avatar-v4/allow-clothing.png`，由 v1 固定底稿 y≥823 的衣料色块生成，SHA-256 固定在合成模块中；旧保护蒙版不变。已入队的 v7、v8、v9、v10 任务分别使用 `avatar.pixel.v1`、`avatar.pixel.v2`、`avatar.pixel.v3`、`avatar.pixel.v4`。
+像素世界风基础作品由 `python-agent-v12` 生成。新的像素头像任务使用 `python-agent-v11` 和 `avatar.pixel.v5`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。同一次识别还判断上半身外层衣服主色，覆盖肩部和胸前；外套优先于内搭，多色或花纹衣服只在有明确主色时选色，裁切、遮挡、暗光或不确定时保留默认白衣。支持黑、灰、白、米、棕、红、橙、黄、绿、青、蓝、藏蓝、紫、粉。Agent 只在固定服装蒙版内按原衣料明暗换色，皮肤、五官、透明轮廓和覆盖衣服的头发保持不变。蒙版位于 `resources/pixel-avatar-v4/allow-clothing.png`，由 v1 固定底稿 y≥823 的衣料色块生成，SHA-256 固定在合成模块中；旧保护蒙版不变。
 
 照片字节、识别分布、响应正文和供应商密钥只用于当前操作。分层任务复用有效候选时省去识别调用。已绑定候选到期或照片到期时提示重新选照片。超时、取消与有限重试规则见[架构与协议](../shared/architecture.md)。
 
@@ -82,8 +79,7 @@ npm run test:agent
 
 ## 确认内容 v4
 
-新 Agent 简历生成使用 `python-agent-v4`、`GenerationBriefV3` 和 `DesignConfigV3`。`resume.compose.v4` 只验证并透传按用户确认顺序排列的 `resume-v3` 条目、事实和补充内容；不再调用模型重写，图片只有稳定 ID。`artifact.qa.v3` 验证新合同，图同时检查最终 content 与确认 brief 完全一致。旧版肖像任务仅保留已入队任务的兼容。
+基础作品使用 `GenerationBriefV4` 和 `DesignConfigV4`。`resume.compose.v5` 透传用户确认的 `resume-v3` 条目、事实和补充内容，图片使用稳定 ID。`artifact.qa.v4` 校验产物；图和 Web 都核对发布内容与确认内容一致。
 
-Worker 同时消费旧 `python-agent-v2/v3`，其合同及黄金样例保持原语义。新旧版本混用明确失败。Schema 导出、`agent-golden.v3.json` 和 Node HTTP ↔ Python 图的合成测试覆盖新版合同与免费项目创建，不需要真实模型或支付凭据。
 
 透明人物层验收兼容近景肖像：主体覆盖率为 14%–97%，至少 5% 周界采样为透明背景，并检查画面中心保留主体。不再要求两个顶角都透明，帽子或头发可触及顶角；仍拒绝完全不透明、完全透明和只有零星透明像素的结果。已有 HTML 缺失透明层时不会自动补齐，需要重新生成或用有效透明资产重新导出。

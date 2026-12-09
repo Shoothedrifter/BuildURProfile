@@ -553,7 +553,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         <h2>重解析候选</h2>
         <ParseNotice warnings={candidate.parseWarnings} />
         <p role="status">{candidate.mode==='fillEmpty'?'仅补充空白字段':'覆盖当前内容'} · {candidate.status} {candidate.progress??0}%</p>
-        {candidate.errorCode&&<p role="alert">{candidate.errorCode}。当前草稿未更改。</p>}
+        {candidate.errorCode&&<p role="alert">{candidate.errorCode === "PARSE_WORKFLOW_RETIRED" ? "解析流程已更新，请重新解析" : candidate.errorCode}。当前草稿未更改。</p>}
         {candidate.status==='SUCCEEDED'&&candidate.preview&&<>
           <p>请与当前草稿及右侧原 PDF 对照。应用前若草稿版本变化，服务端会拒绝覆盖。</p>
           {candidate.preview.filter(section=>section.items.length).map(section=><div key={section.kind}>

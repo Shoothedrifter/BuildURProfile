@@ -19,7 +19,7 @@
 | Next.js 服务端接口、任务、资产与 Launcher 入口 | [API 与 Launcher](api/README.md) |
 | 支付配置、沙箱与上线验收 | [支付与交付](api/payment.md) |
 | Python 图、Skills 与图像服务 | [Agent](agent/README.md) |
-| 简历解析版本、统一来源与 Agent 排版 | [当前解析流程](agent/README.md) · [旧版条目锚点](agent/resume-anchored-formatting.md) |
+| 简历解析版本、统一来源与 Agent 排版 | [当前解析流程](agent/README.md) |
 | 已完成的 Figma 简历核对闭环 P0 记录 | [阶段归档](archive/2026-11-11-figma-resume-p0.md) |
 | 已实施的 P1 简历编辑与重解析记录 | [阶段归档](archive/2026-11-13-figma-resume-p1.md) |
 | 2026-11-16 集成合并与解析页展示决定 | [阶段归档](archive/2026-11-16-integration-and-module-display.md) |

@@ -3,7 +3,7 @@ import type { ResumeDraftItemV2, ResumeDraftV2 } from "../../../../packages/cont
 import { editBasicInfo } from "../lib/resumeFacts";
 import { resumeApi } from "../lib/resumeApi";
 import { BasicInfoEntry } from "./AgentEditor";
-import { skillShortLabels } from "../lib/resume";
+import { skillShortLabels } from "../../../../packages/contracts/src/resume-draft";
 import { resumeDisplayContent, RESUME_KINDS, RESUME_LABELS } from '../../../../packages/contracts/src/resume-v2.mjs';
 import { useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";

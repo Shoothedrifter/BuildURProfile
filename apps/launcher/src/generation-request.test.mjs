@@ -20,7 +20,9 @@ test('public generation rejects retired requests while existing tasks remain rea
   const session = await db.prepare('SELECT id FROM sessions').get();
   const golden = JSON.parse(readFileSync('packages/contracts/fixtures/agent-golden.v1.json', 'utf8'));
   const brief = golden.input?.brief ?? { role: golden.input.role, answers: golden.input.answers, content: golden.input.content };
-  const task = await generationService.enqueue(session.id, { brief, idempotencyKey: 'existing-old-task' });
+  const task = { id: 'existing-old-task' };
+  await db.prepare("INSERT INTO generations(id,owner_session_id,idempotency_key,workflow_version,status,brief_json,created_at,updated_at) VALUES(?,?,?,'python-agent-v2','QUEUED',?,?,?)")
+    .run(task.id, session.id, task.id, JSON.stringify(brief), Date.now(), Date.now());
   const request = (path, method = 'GET', body, token = csrf) => dispatchWebRequest(new Request('http://test/api/' + path, {
     method, headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': token },
     ...(body ? { body: JSON.stringify(body) } : {})

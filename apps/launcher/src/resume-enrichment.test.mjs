@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import { emptyParseWarnings, nativeResumeSource } from './test-fixtures/resume-v8.mjs';
 import {join} from 'node:path';
 import { openTestDatabase as openDatabase } from './postgres-test-db.mjs';
 import {createGenerationService} from '../../../packages/storage/src/generations.mjs';
@@ -41,7 +42,7 @@ test('new confirmed generation carries user module order in template brief',asyn
  await s.db.prepare('UPDATE resumes SET draft_json=? WHERE id=?').run(JSON.stringify(draft),draft.resumeId);
  const task=await s.service.enqueueResume('owner',s.input);
  const row=await s.db.prepare('SELECT brief_json,workflow_version FROM generations WHERE id=?').get(task.id);
- assert.equal(row.workflow_version,'python-agent-v6');
+ assert.equal(row.workflow_version,'python-agent-v12');
  const resume=JSON.parse(row.brief_json).content.resume;
  assert.equal(resume.version,'resume-v3');
  assert.deepEqual(resume.sections.slice(0,2).map(section=>section.kind),['projects','basicInfo']);
@@ -52,7 +53,7 @@ test('template generation binds the selected template without hidden assessment 
  const input={resumeId:s.input.resumeId,revision:1,role:s.input.role,templateId:'cyber-creator-v1',idempotencyKey:'template-request'};
  const task=await s.service.enqueueResume('owner',input);
  const row=await s.db.prepare('SELECT brief_json,workflow_version FROM generations WHERE id=?').get(task.id);
- assert.equal(row.workflow_version,'python-agent-v6');
+ assert.equal(row.workflow_version,'python-agent-v12');
  const brief=JSON.parse(row.brief_json);
  assert.equal(brief.templateId,'cyber-creator-v1');
  assert.equal(brief.answers,undefined);
@@ -72,7 +73,7 @@ test('Pixel World queues a confirmed revision exactly once', async (t) => {
  await assert.rejects(async () => await s.service.enqueueResume('owner', {...input, templateId:'warm-macaron-v1'}), {status:409});
  await assert.rejects(async () => await s.service.enqueueResume('other', input), {status:404});
  const lease = await s.service.leaseNext({ supportsPixelWorld:true });
- assert.equal(lease.workflow_version, 'python-agent-v7');
+ assert.equal(lease.workflow_version, 'python-agent-v12');
  const content = JSON.parse(lease.brief_json).content;
  const project = content.resume.sections.find(section => section.kind === 'projects').items[0];
  assert.equal(project.details, '合成项目正文');
@@ -95,7 +96,7 @@ test('server projects exact revision, materializes only selected media atomicall
  await assert.rejects(async ()=>await s.service.enqueueResume('owner',{...s.input,revision:1}));
  const task=await s.service.enqueueResume('owner',s.input);assert.equal((await s.service.enqueueResume('owner',s.input)).id,task.id);
  const row=await s.db.prepare('SELECT * FROM generations WHERE id=?').get(task.id);
- assert.equal(row.workflow_version,'python-agent-v6');assert.doesNotMatch(row.brief_json,/sourceBlockIds|confidence|秘密电话/);
+ assert.equal(row.workflow_version,'python-agent-v12');assert.doesNotMatch(row.brief_json,/sourceBlockIds|confidence|秘密电话/);
  assert.equal((await s.db.prepare('SELECT count(*) n FROM showcase_media').get()).n,1);
  assert.deepEqual((await s.service.readShowcaseMedia('owner',id)).bytes,png);
  await assert.rejects(async ()=>await s.service.readShowcaseMedia('other',id));
@@ -291,7 +292,7 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
  const gateway=createAlipayGateway(merchant);gateway.pagePay=async()=>'<form>synthetic checkout</form>';
  const payments=createPaymentService(db,{gateway,paymentConfig:merchant,now:()=>time});
  const generations=createGenerationService({db,assetRoot:join(root,'avatars'),now:()=>time});
- const repository=createResumeRepository({db,root:join(root,'pdf'),now:()=>time,chooseWorkflow:()=> 'resume-parse-v4'});
+ const repository=createResumeRepository({db,root:join(root,'pdf'),now:()=>time});
  const token='synthetic-agent-token-for-test-only-32';
  const handler=createRequestHandler({db,service:payments,generationService:generations,resumeRepository:repository,agentToken:token,secret:Buffer.alloc(32,9)});
  const session=await dispatchWebRequest(new Request('http://test/api/session'),handler);
@@ -324,7 +325,7 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
    .filter(section=>['awards','campusExperience'].includes(section.kind))
    .map(section=>section.items[0].presentationHighlights);
  for(const s of parsedDraft.sections) for(const i of s.items)i.included=false;
- await repository.queue.complete(lease.id,lease.leaseToken,parsedSource,parsedDraft);
+ await repository.queue.complete(lease.id,lease.leaseToken,nativeResumeSource(parsedSource),parsedDraft,emptyParseWarnings);
  const original=await request(`/api/resumes/${parsed.resumeId}/source`);assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),pdf());
  const imageResponse=await request(`/api/resumes/${parsed.resumeId}/images`,'POST',png,{'content-type':'image/png','x-resume-item':projectItem.itemId});assert.equal(imageResponse.status,201);const {imageId}=await imageResponse.json();
  const i=projectItem;i.included=true;i.needsReview=false;i.supplements={text:'合成补充正文',links:[{label:'合成主页',url:'https://example.test/work'}],images:[{imageId,caption:'合成图片说明'}]};
@@ -333,7 +334,7 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
  assert.equal((await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:1,role:'frontend-creative-developer',templateId:'cyber-creator-v1',idempotencyKey:'stale'})).status,409);
  const queued=await(await request('/api/generations','POST',{resumeId:parsed.resumeId,revision:2,role:'frontend-creative-developer',templateId:'cyber-creator-v1',idempotencyKey:'generation'})).json();assert.ok(queued.id);
  const agentHeaders={authorization:`Bearer ${token}`};
- const worker=await(await request('/api/_internal/agent/lease','POST',{workerId:'fake_generator',supportsPresentationHighlights:true},agentHeaders,true)).json();assert.equal(worker.workflowVersion,'python-agent-v6');
+ const worker=await(await request('/api/_internal/agent/lease','POST',{workerId:'fake_generator',supportsPresentationHighlights:true},agentHeaders,true)).json();assert.equal(worker.workflowVersion,'python-agent-v12');
  const base=JSON.parse(readFileSync(new URL('../../../packages/contracts/fixtures/agent-golden.v1.json',import.meta.url))).expected.config;
  const completion=await request(`/api/_internal/agent/tasks/${worker.id}/complete`,'POST',{leaseToken:worker.leaseToken,config:{...base,templateId:worker.brief.templateId,content:worker.brief.content}},agentHeaders,true);assert.equal(completion.status,200);
  const result=await(await request(`/api/generations/${queued.id}`)).json();assert.ok(result.projectId);

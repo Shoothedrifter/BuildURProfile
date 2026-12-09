@@ -25,15 +25,17 @@
 
 公开的 `GET /api/config` 在 `textProviders` 字段中返回硅基流动。Web 无需注入 Agent 的模型配置。
 
-新建 PDF 解析任务与重解析候选默认使用 `resume-parse-v8`。Web 与 Agent 一起更新，使用 Agent 环境已有的 `SILICONFLOW_API_KEY` 访问硅基流动。旧任务仍由声明支持其版本的 Worker 领取。
+PDF 首次解析和重解析使用 `resume-parse-v8`，由 Agent 的 `SILICONFLOW_API_KEY` 访问硅基流动。
 
 ## 本机开发
 
 1. 安装 Node.js 22.12+（推荐 24+）、Python 3.11+ 和 uv 0.11.x。
 2. 运行 `npm ci` 和 `uv sync --project apps/agent --frozen --extra test`。
-   扫描件由新版视觉分支读取整页图像。仅在验证已入队的旧 OCR 任务时才需要 Tesseract 和相应语言包。
+   扫描件由视觉分支处理整页图像。
 3. 配置 PostgreSQL 业务库与 Agent checkpoint，见[迁移指南](postgresql-migration.md#本机开发与迁移演练)。浏览器解析入口已退役；新建作品统一通过服务端 Agent 解析并生成，无照片作品也经过图执行。启动使用 `npm run dev`，简历解析需从 `apps/agent/.env.example` 准备根 `.env.agent`，填入硅基流动 Key 和所需的模型配置；需要支付时参考 `apps/launcher/.env.local.example`。头像配置见下文。修改环境文件后重启 `npm run dev`。
 4. 打开 `http://127.0.0.1:5173`；Next.js 开发服务默认监听 5173（前后端同源），Agent 默认 8788。图像服务配置见[Agent](../agent/README.md)，支付字段见[支付文档](../api/payment.md)。
+
+已有开发库升级时，先停 Web 和 Agent，再启动新版。Web 启动时自动执行工作流退役迁移，也可先运行 `npm run db:migrate`。迁移终止旧在途任务并清除租约，当前版本的任务可继续领取，已保存草稿、作品和付款记录继续可用。
 
 启动脚本会自动检测 `apps/agent/.venv/bin/python`（Unix）与 `apps/agent/.venv/Scripts/python.exe`（Windows），也可通过环境变量 `PYTHON` 显式指定 Python 路径。
 
@@ -72,20 +74,9 @@ docker compose -p buildurprofile-production -f compose.agent.yml ps
 
 Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上的 Nginx 负责 HTTPS 和反向代理至 `http://127.0.0.1:8787`，并在转发前拒绝 `/_internal/agent/` 和 `/api/_internal/agent/` 及其子路径；支付宝通知路径 `/api/payment/notify` 必须允许 POST 且不重定向。两个 PostgreSQL 数据库和应用文件卷均需备份；不要使用 `down -v` 删除生产卷。确认 `/healthz` 和 `/readyz` 正常，以及公网内部接口不可访问。支付宝回调和真实付款仍须在域名及生产凭据就绪后按[支付上线验收](../api/payment.md)逐项验证。
 
-**删除模板后的部署前检查：** 自本次改动起，新流程模板白名单收窄到 `cyber-creator-v1` / `pixel-world-v1` / `warm-macaron-v1`（`warm-v1` 仅存量）。部署前先确认队列里没有旧模板的未完成任务：
-
-```sql
-SELECT id, status, brief_json::jsonb->>'templateId' AS template_id
-FROM generations
-WHERE status IN ('QUEUED', 'RUNNING')
-  AND brief_json::jsonb->>'templateId' IN ('minimal-v1', 'bold-v1');
-```
-
-有结果则等待其完成或取消后再部署；部署后这类任务在 Agent 回传 `complete` 时以 400 FAILED，不扣费（生成免费，收费在正式分享）。存量 `minimal-v1` / `bold-v1` 作品的渲染、分享与导出不受影响，但重新打开后不能再保存轻量编辑（保存走 `cleanConfig` 白名单，会以 400「作品模板无效」拒绝）；需要改动请回到风格页换成保留模板。
-
 ### 头像生成配置与验收
 
-赛博科技默认提供个人头像生成。本地和生产均使用仓库内置的 `cyber-lofi-print-v1` 配方和 Agent 配置的图像供应商。分开更新服务时，先更新 Agent，再更新开放新任务的 Web。使用合成单人照检查生成、预览、保存、单文件 HTML 和正式分享。正式分享继续使用既有支付资格。供应商参数见 [Agent 文档](../agent/README.md)。
+赛博科技默认提供个人头像生成。本地和生产均使用仓库内置的 `cyber-lofi-print-v1` 配方和 Agent 配置的图像供应商。工作流升级时同时更新 Web 和 Agent。使用合成单人照检查生成、预览、保存、单文件 HTML 和正式分享。正式分享继续使用既有支付资格。供应商参数见 [Agent 文档](../agent/README.md)。
 
 像素头像按以下步骤配置。
 
@@ -106,7 +97,7 @@ WHERE status IN ('QUEUED', 'RUNNING')
 
 Python 环境包括 `AGENT_SERVICE_TOKEN`、`AGENT_API_URL`、`AGENT_CHECKPOINT_DATABASE_URL`、可选 `AGENT_CHECKPOINT_SCHEMA`，以及所选供应商配置；可设置 `AGENT_HOST`、`AGENT_PORT`。Next.js 服务端独立配置服务绑定、数据库、资产目录和支付。部署平台负责环境注入，不依赖模块目录中隐式加载的环境文件。
 
-从旧版升级成果展示合同，先更新 Agent Worker 再更新 Web。新建 PDF 或 OCR 解析任务及包含成果字段的生成任务会等待新版 Worker。两端启动完成后再验收完整生成链路。
+升级工作流时先停旧 Web 和 Agent，再用新版启动两端服务。就绪后验证 PDF 解析和基础作品生成。
 
 对外 HTTPS 入口只到 Next.js；拒绝公网转发 `/_internal/agent/` 与 `/api/_internal/agent/`，保持浏览器 `/api` 同源。Next.js 设置合适的 `SERVER_HOST`；Python 不直接对公网开放。多副本部署先调整[共享存储架构](architecture.md)。
 

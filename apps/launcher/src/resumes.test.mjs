@@ -7,18 +7,17 @@ import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createRequestHandler, dispatchWebRequest } from '../../web/src/server/http.mjs';
 import { createPaymentService } from '../../web/src/server/service.mjs';
 
+import { emptyParseWarnings, nativeResumeSource } from './test-fixtures/resume-v8.mjs';
 import { pdf } from './test-fixtures/resume-pdf.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource } from '../../../packages/storage/src/resumes/candidates.mjs';
 import {
  normalizeResumeDraft, projectConfirmedResumeV3, selectSiteIdentityFacts, validateResumeDraftV2
 } from '../../../packages/contracts/src/resume-draft.ts';
-const legacyWorkflow = ocr => process.env.RESUME_CANONICAL_ENABLED === '1'
- ? (ocr ? 'resume-parse-v7' : 'resume-parse-v6') : (ocr ? 'resume-parse-v5' : 'resume-parse-v4');
-async function setup(t, chooseWorkflow = legacyWorkflow) {
+async function setup(t) {
  const root=mkdtempSync(join(tmpdir(),'resume-test-')),db=await openDatabase();let time=Date.now();
  t.after(async ()=>{await db.close();rmSync(root,{recursive:true,force:true});});
  const {createResumeRepository}=await import('../../../packages/storage/src/resumes/repository.mjs');
- const repo=createResumeRepository({db,root,now:()=>time,chooseWorkflow:chooseWorkflow ?? undefined});
+ const repo=createResumeRepository({db,root,now:()=>time});
  const service=createPaymentService(db,{paymentConfig:null,resumeQueue:repo.queue,now:()=>time});
  const handler=createRequestHandler({db,service,resumeRepository:repo,secret:Buffer.alloc(32,7)});
  const session=await dispatchWebRequest(new Request('http://test/api/session'),handler);
@@ -41,7 +40,7 @@ async function readyResume(t, configureDraft = () => {}) {
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items)item.included=false;
  configureDraft(draft);
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  return {...s,resumeId:parsed.resumeId};
 }
 
@@ -203,7 +202,7 @@ test('reparse candidate keeps current draft live and applies only after revision
   {...draft.sections[0].items[0], itemId:'candidate_order_project', facts:[]}
  ];
  draft.sections.find(section => section.kind === 'projects').visible = false;
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,before.draft.sections[0].items[0].title);
  const status=await(await s.request(s.resumeId+'/reparse-candidates/'+candidate.taskId)).json();
  assert.equal(status.status,'SUCCEEDED');assert.equal(status.mode,'overwrite');
@@ -228,7 +227,7 @@ test('reparse candidates select the identity facts too, so an overwrite keeps th
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:before.draft.fileId,resumeId:s.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=false;}
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  const applied=await s.request(s.resumeId+'/reparse-candidates/'+created.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}),{'content-type':'application/json'});
  assert.equal(applied.status,200);
  assert.deepEqual((await applied.json()).draft.sections[0].items[0].facts.map(fact=>[fact.key,fact.included]),[['name',true],['email',true],['phone',true]]);
@@ -408,7 +407,7 @@ test('fill-empty candidate matches stable source, adds reviewed item and never c
  draft.sections[0].items[0].title='模型标题';draft.sections[0].items[0].details='模型正文';
  draft.sections[5].items=[{...structuredClone(draft.sections[0].items[0]),itemId:'candidate_project',order:0,
    sourceBlockIds:['block_2'],title:'新项目',details:'新内容',facts:[],needsReview:false}];
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  const applied=await s.request(s.resumeId+'/reparse-candidates/'+created.taskId+'/apply','POST',JSON.stringify({expectedRevision:2}),{'content-type':'application/json'});
  assert.equal(applied.status,200);
  const merged=(await applied.json()).draft;
@@ -434,7 +433,7 @@ test('candidate completion after an edit is discarded without touching the curre
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:base.fileId,resumeId:s.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items)item.included=false;
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  const candidate=await(await s.request(s.resumeId+'/reparse-candidates/'+created.taskId)).json();
  assert.equal(candidate.status,'FAILED');assert.equal(candidate.errorCode,'REVISION_CONFLICT');
  assert.equal((await(await s.request(s.resumeId)).json()).draft.sections[0].items[0].title,'新的人工作业');
@@ -457,82 +456,6 @@ test('upload rejects invalid type, malformed, oversized, empty text and page lim
   const r=await s.request('upload','POST',data,headers);assert.equal((await r.json()).errorCode,code);assert.equal(readdirSync(s.root).length,0);
  }
  for(const pages of [1,20])assert.equal((await s.request('upload','POST',pdf(pages))).status,201);
-});
-test('scanned PDF remains private for explicit OCR retry and a mixed PDF marks only blank pages',async t=>{
- const s=await setup(t);
- const scanned=await s.request('upload','POST',pdf(1,false));assert.equal(scanned.status,201);
- const scan=await scanned.json();assert.deepEqual(scan.emptyPages,[1]);
- const first=await(await s.request('parse','POST',JSON.stringify({fileId:scan.fileId,idempotencyKey:'scan-normal'}),{'content-type':'application/json'})).json();
- const normal=await s.repo.queue.lease('worker');assert.equal(normal.workflowVersion,'resume-parse-v4');
- const overlapping=await s.request('parse','POST',JSON.stringify({fileId:scan.fileId,idempotencyKey:'scan-ocr',ocrRequested:true}),{'content-type':'application/json'});
- assert.equal(overlapping.status,409);
- await s.repo.queue.fail(normal.id,normal.leaseToken,'PDF_NO_TEXT',false);
- assert.equal((await(await s.request(first.resumeId+'/status')).json()).errorCode,'PDF_NO_TEXT');
- const retried=await s.request('parse','POST',JSON.stringify({fileId:scan.fileId,idempotencyKey:'scan-ocr',ocrRequested:true}),{'content-type':'application/json'});
- assert.equal(retried.status,202);
- const ocr=await s.repo.queue.lease('worker');assert.equal(ocr.workflowVersion,'resume-parse-v5');
- assert.deepEqual(ocr.ocrPages,[1]);
- assert.deepEqual(Buffer.from(await s.repo.readFile((await s.db.prepare('SELECT owner_session_id FROM resume_files WHERE id=?').get(scan.fileId)).owner_session_id,scan.fileId)),pdf(1,false));
- const mixed=await(await s.request('upload','POST',pdf(2,[true,false]))).json();
- assert.deepEqual(mixed.emptyPages,[2]);
-});
-test('OCR lease accepts only versioned source and plan POST stays private',async t=>{
- const s=await setup(t),scan=await(await s.request('upload','POST',pdf(1,false))).json();
- const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:scan.fileId,idempotencyKey:'ocr-v3',ocrRequested:true}),{'content-type':'application/json'})).json();
- const task=await s.repo.queue.lease('ocr_worker');
- const token='t'.repeat(40);
- const handler=createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
- const plan=async(lease=task.leaseToken,auth=token,pages=['Jane Doe jane@example.com'])=>dispatchWebRequest(
-  new Request(`http://test/_internal/agent/resume-tasks/${task.id}/plan`,{method:'POST',
-   headers:{authorization:`Bearer ${auth}`,'x-agent-lease':lease,'content-type':'application/json'},
-   body:JSON.stringify({pages})}),handler);
- assert.equal((await plan(task.leaseToken,'bad')).status,403);
- assert.equal((await plan('bad')).status,409);
- assert.equal((await plan(task.leaseToken,token,['x'.repeat(200001)])).status,400);
- const response=await plan();assert.equal(response.status,200);
- assert.equal((await response.json()).anchors[0].kind,'basicInfo');
- const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(scan.fileId);
- const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
- Object.assign(source,{version:'resume-source-v2',extractionVersion:'pdf-layout-v2',fileId:scan.fileId,
-  uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),
-  expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
- source.blocks=source.blocks.map((block,index)=>({...block,sourceType:'ocr',ocrConfidence:index===0?.58:.92}));
- const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
- Object.assign(draft,{fileId:scan.fileId,resumeId:parsed.resumeId,revision:1});
- for(const section of draft.sections)for(const item of section.items){item.included=false;item.needsReview=true;}
- draft.sections.find(section => section.kind === 'projects').items = [
-  {...draft.sections[0].items[0], itemId:'ocr_order_project', facts:[]}
- ];
- assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,source,draft)).ok,true);
- assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'SUCCEEDED');
- const saved = (await(await s.request(parsed.resumeId)).json()).draft;
- assert.equal(saved.sections[0].items[0].needsReview,true);
- assert.equal(saved.sections[1].kind,'projects');
- assert.equal(saved.sections[1].order,1);
- assert.equal(saved.sections[1].visible,true);
- assert.equal(saved.sections[2].visible,false);
-});
-test('mixed PDF OCR uses an independent candidate while current draft remains available',async t=>{
- const s=await setup(t),file=await(await s.request('upload','POST',pdf(2,[true,false]))).json();
- const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'mixed-normal'}),{'content-type':'application/json'})).json();
- const task=await s.repo.queue.lease('normal_worker');
- const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
- const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
- Object.assign(source,{fileId:file.fileId,pageCount:2,
-  uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),
-  expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
- const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
- Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
- for(const section of draft.sections)for(const item of section.items)item.included=false;
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
- const candidate=await s.request(`${parsed.resumeId}/reparse-candidates`,'POST',JSON.stringify({
-  expectedRevision:1,mode:'fillEmpty',idempotencyKey:'mixed-ocr',ocrRequested:true}),{'content-type':'application/json'});
- assert.equal(candidate.status,202);
- const lease=await s.repo.queue.lease('ocr_worker');
- assert.equal(lease.workflowVersion,'resume-parse-v5');
- assert.deepEqual(lease.ocrPages,[2]);
- assert.equal((await(await s.request(parsed.resumeId)).json()).revision,1);
- assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'SUCCEEDED');
 });
 test('retention expires from upload and removes source and private drafts',async t=>{
  const s=await setup(t);const file=await(await s.request('upload','POST',pdf())).json();const row=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);assert.equal(row.expires_at-row.uploaded_at,30*86400000);
@@ -605,13 +528,13 @@ test('private resume lease authenticates, reclaims, fences cancelled workers and
  const s=await setup(t),token='r'.repeat(64);
  const handler=createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
  const internal=async(path,method='POST',body={},lease,auth=token)=>dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{method,headers:{authorization:'Bearer '+auth,'content-type':'application/json',...(lease?{'x-agent-lease':lease}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}),handler);
- const worker={workerId:'worker',supportsPresentationHighlights:true};
+ const worker={workerId:'worker',supportedResumeWorkflows:['resume-parse-v8']};
  const file=await(await s.request('upload','POST',pdf())).json(),r=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'lease'}))).json();
  assert.equal((await internal('lease','POST',{workerId:'worker'},null,'bad')).status,403);
- assert.equal((await internal('lease','POST',{workerId:'legacy_worker'})).status,204);
- const response=await internal('lease','POST',worker);assert.equal(response.status,200);const task=await response.json();assert.equal(task.workflowVersion,'resume-parse-v4');assert.equal(task.fileId,file.fileId);assert.equal(task.resumeId,r.resumeId);assert.equal('blocks' in task,false);
+ assert.equal((await internal('lease','POST',{workerId:'legacy_worker',supportedResumeWorkflows:['resume-parse-v4']})).status,204);
+ const response=await internal('lease','POST',worker);assert.equal(response.status,200);const task=await response.json();assert.equal(task.workflowVersion,'resume-parse-v8');assert.equal(task.fileId,file.fileId);assert.equal(task.resumeId,r.resumeId);assert.equal('blocks' in task,false);
  assert.deepEqual(Buffer.from(await(await internal(task.id+'/source','GET',{},task.leaseToken)).arrayBuffer()),pdf());
- s.advance(20_000);assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'extract_layout',progress:20})).status,200);
+ s.advance(20_000);assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'extract_dual',progress:20})).status,200);
  s.advance(20_000);assert.equal((await internal(task.id+'/source','GET',{},task.leaseToken)).status,200);
  assert.equal((await(await s.request(r.resumeId+'/status')).json()).progress,20);
  assert.equal((await internal(task.id+'/heartbeat','POST',{leaseToken:task.leaseToken,stage:'format_items',progress:75})).status,200);
@@ -642,22 +565,22 @@ test('complete persists validated source and draft atomically; edits use revisio
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});for(const section of draft.sections)for(const item of section.items)item.included=false;
  const bad=structuredClone(draft);bad.sections[0].items[0].sourceBlockIds=['invented'];
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,bad),e=>e.status===400);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),bad,emptyParseWarnings),e=>e.status===400);
  assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_blocks').get()).n,0);
  const omitted=structuredClone(draft);for(const section of omitted.sections)section.items=[];
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,omitted),e=>e.status===400);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),omitted,emptyParseWarnings),e=>e.status===400);
  const wrongSource=structuredClone(source);wrongSource.uploadedAt='2020-01-01T00:00:00Z';
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,wrongSource,draft),e=>e.status===400);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(wrongSource),draft,emptyParseWarnings),e=>e.status===400);
  await s.db.exec("CREATE FUNCTION reject_resume_complete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END; $$; CREATE TRIGGER reject_resume_complete BEFORE UPDATE OF draft_json ON resumes FOR EACH ROW EXECUTE FUNCTION reject_resume_complete()");
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,draft));assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_blocks').get()).n,0);
- await s.db.exec('DROP TRIGGER reject_resume_complete ON resumes');await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings));assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_blocks').get()).n,0);
+ await s.db.exec('DROP TRIGGER reject_resume_complete ON resumes');await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'SUCCEEDED');
  const saved=await(await s.request(parsed.resumeId)).json();assert.equal(saved.draft.version,'resume-draft-v2');assert.deepEqual(saved.draft.sections[0].items[0].editedFields,[]);assert.equal(saved.draft.sections[0].items[0].title,draft.sections[0].items[0].title);assert.equal(saved.expiresAt,source.expiresAt);
  assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).expiresAt,source.expiresAt);
  draft.sections[0].items[0].title='User edit';
  const update=await s.request(parsed.resumeId,'PATCH',JSON.stringify({revision:1,draft}));assert.equal(update.status,200);assert.equal((await update.json()).revision,2);
  assert.equal((await s.request(parsed.resumeId,'PATCH',JSON.stringify({revision:1,draft}))).status,409);
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,draft),e=>e.status===409);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings),e=>e.status===409);
  await s.request(parsed.resumeId,'DELETE');assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_parse_tasks').get()).n,0);assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_parse_requests').get()).n,0);
 });
 
@@ -665,7 +588,7 @@ test('new parse completions preserve private unchecked candidates and reject use
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
  const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'highlights'}))).json();
  const task=await s.repo.queue.lease('worker');
- assert.equal(task.workflowVersion,'resume-parse-v4');
+ assert.equal(task.workflowVersion,'resume-parse-v8');
  const metadata=await s.db.prepare('SELECT * FROM resume_files WHERE id=?').get(file.fileId);
  const source=JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json','utf8'));
  Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),
@@ -685,10 +608,10 @@ test('new parse completions preserve private unchecked candidates and reject use
  for (const row of [{...candidate,selected:true},{...manual,origin:'user'},
   {...candidate,sourceBlockId:source.blocks[0].blockId}]) {
   item.presentationHighlights=[row];
-  await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,draft),error=>error.status===400);
+  await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings),error=>error.status===400);
  }
  item.presentationHighlights=[candidate];
- assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,source,draft)).ok,true);
+ assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings)).ok,true);
  const saved=(await(await s.request(parsed.resumeId)).json()).draft;
  assert.deepEqual(saved.sections.find(section=>section.kind==='awards').items[0].presentationHighlights,[candidate]);
  assert.equal('presentationHighlights' in saved.sections[0].items[0],false);
@@ -706,7 +629,7 @@ test('parse completion selects name, email and phone for the site by default',as
  // Agent 提交的事实一律未勾选；年龄不是网站身份，必须保持私有
  for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=false;}
  draft.sections[0].items[0].facts.push({key:'age',label:'年龄',value:'30',included:false});
- assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,source,draft)).ok,true);
+ assert.equal((await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings)).ok,true);
  const saved=(await(await s.request(parsed.resumeId)).json()).draft;
  const identity=draft=>draft.sections[0].items[0].facts.map(fact=>[fact.key,fact.included]);
  assert.deepEqual(identity(saved),[['name',true],['email',true],['phone',true],['age',false]]);
@@ -728,7 +651,7 @@ test('parse completion still rejects a worker draft that publishes private facts
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});
  for(const section of draft.sections)for(const item of section.items){item.included=false;for(const fact of item.facts)fact.included=true;}
  // 被拒后任务仍留在租约中等 Agent 改稿重提，不会被结算成完成
- await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,source,draft),error=>error.status===400);
+ await assert.rejects(async ()=>await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings),error=>error.status===400);
  assert.equal((await(await s.request(parsed.resumeId+'/status')).json()).status,'RUNNING');
 });
 
@@ -742,7 +665,7 @@ test('owner can read trimmed source blocks for original-text cross-check after c
  Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});for(const section of draft.sections)for(const item of section.items)item.included=false;
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  const response=await s.request(parsed.resumeId+'/blocks');assert.equal(response.status,200);
  const body=await response.json();
  // 只暴露对照所需的四个字段，bbox/字号等私有布局细节不下发
@@ -762,7 +685,7 @@ test('owner can attach supplement images to a completed resume draft',async t=>{
  Object.assign(source,{fileId:file.fileId,uploadedAt:new Date(metadata.uploaded_at).toISOString().replace('.000Z','Z'),expiresAt:new Date(metadata.expires_at).toISOString().replace('.000Z','Z')});
  const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json','utf8'));
  Object.assign(draft,{fileId:file.fileId,resumeId:parsed.resumeId,revision:1});for(const section of draft.sections)for(const item of section.items)item.included=false;
- await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ await s.repo.queue.complete(task.id,task.leaseToken,nativeResumeSource(source),draft,emptyParseWarnings);
  // 上传补充图片：属主 + 受限类型 + 5MB 上限
  const up=await s.request(parsed.resumeId+'/images','POST',png1x1,{'content-type':'image/png'});
  assert.equal(up.status,201);const {imageId}=await up.json();assert.match(imageId,/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
@@ -792,15 +715,6 @@ test('parse session rate limit and bounded retries do not affect other queues',a
  const limited=await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'limited'}));assert.equal(limited.status,429);assert.equal((await limited.json()).errorCode,'RATE_LIMITED');
  for(let i=0;i<3;i++){const task=await s.repo.queue.lease('worker');assert.ok(task);await s.repo.queue.fail(task.id,task.leaseToken,'PARSE_FAILED',true);await s.db.prepare('UPDATE resume_parse_tasks SET next_attempt_at=0').run();}
  assert.equal((await s.repo.queue.status((await s.db.prepare('SELECT owner_session_id FROM resume_files').get()).owner_session_id,id)).status,'FAILED');assert.equal(await s.repo.queue.lease('worker'),null);assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM generations').get()).n,0);
-});
-
-test('a queued v1 parse task adopts the anchored v2 workflow when leased',async t=>{
- const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
- const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'upgrade'}))).json();
- await s.db.prepare("UPDATE resume_parse_tasks SET workflow_version='resume-parse-v1' WHERE resume_id=?").run(parsed.resumeId);
- const task=await s.repo.queue.lease('worker',{supportsPresentationHighlights:false});
- assert.equal(task.workflowVersion,'resume-parse-v2');
- assert.equal((await s.db.prepare('SELECT workflow_version FROM resume_parse_tasks WHERE id=?').get(task.id)).workflow_version,'resume-parse-v2');
 });
 
 test('the old reparse route cannot create another draft from the same upload',async t=>{
@@ -840,8 +754,8 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
  let time = Date.now();
  await dbA.prepare('INSERT INTO sessions VALUES(?,?,?)').run('owner', time, time + 86400000);
  const { createResumeRepository } = await import('../../../packages/storage/src/resumes/repository.mjs');
- const repoA = createResumeRepository({ db: dbA, root: join(root, 'files'), now: () => time, chooseWorkflow: legacyWorkflow });
- const repoB = createResumeRepository({ db: dbB, root: join(root, 'files'), now: () => time, chooseWorkflow: legacyWorkflow });
+ const repoA = createResumeRepository({ db: dbA, root: join(root, 'files'), now: () => time });
+ const repoB = createResumeRepository({ db: dbB, root: join(root, 'files'), now: () => time });
  const file = await repoA.upload('owner', pdf(), 'synthetic.pdf', 'application/pdf');
  const parsed = await repoA.queue.parse('owner', { fileId: file.fileId, idempotencyKey: 'status-race' });
  const expired = await repoA.queue.lease('worker-a');
@@ -856,248 +770,6 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
  await assert.rejects(repoA.queue.heartbeat(expired.id, expired.leaseToken), { errorCode: 'LEASE_LOST' });
  assert.equal((await repoB.queue.status('owner', parsed.resumeId)).status, 'RUNNING');
 });
-
-test('canonical HTTP snapshot binds lease and immutable PDF metadata', async t => {
- const s = await setup(t);
- const previous = process.env.RESUME_CANONICAL_ENABLED;
- process.env.RESUME_CANONICAL_ENABLED = '1';
- t.after(() => { if (previous === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = previous; });
- const token = 'c'.repeat(64);
- const handler = createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
- const internal = (path, method, lease, body) => dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,
-   {method, headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':lease ?? ''},
-    ...(body ? {body:JSON.stringify(body)} : {})}), handler);
- const file = await (await s.request('upload','POST',pdf())).json();
- const parsed = await (await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'canonical'}))).json();
- assert.equal((await internal('lease','POST',null,{workerId:'old',supportsPresentationHighlights:true})).status,204);
- const caps = {workerId:'new',supportedResumeWorkflows:['resume-parse-v6']};
- let task = await (await internal('lease','POST',null,caps)).json();
- assert.equal(task.workflowVersion,'resume-parse-v6');
- const path = task.id+'/layout-plan';
- const get = lease => internal(path,'GET',lease);
- const post = body => internal(path,'POST',task.leaseToken,body);
- const oversizeChunk = new Uint8Array(1024 * 1024);
- let pulled = 0;
- const oversized = new ReadableStream({pull(controller) {
-   controller.enqueue(oversizeChunk);
-   if (++pulled === 12) controller.close();
- }});
- const rejected = await dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{
-   method:'POST',duplex:'half',body:oversized,
-   headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':task.leaseToken}
- }),handler);
- assert.equal(rejected.status,413);
- assert.ok(pulled < 12,'stop reading as soon as the private layout size limit is exceeded');
- const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
- const { createHash } = await import('node:crypto');
- Object.assign(layout,{fileId:file.fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
-   pages:layout.pages.slice(0,1),spans:layout.spans.filter(s=>s.page===1),rules:[],
-   documentHash:createHash('sha256').update(pdf()).digest('hex')});
- assert.equal((await get(task.leaseToken)).status,404);
- assert.equal((await post({...layout,documentHash:'0'.repeat(64)})).status,400);
- assert.equal((await post({...layout,fileId:'other-file'})).status,400);
-
- const consuming = Promise.withResolvers();
- const sendBody = Promise.withResolvers();
- const delayed = new ReadableStream({async pull(controller) {
-   consuming.resolve();
-   await sendBody.promise;
-   controller.enqueue(Buffer.from(JSON.stringify(layout)));
-   controller.close();
- }},{highWaterMark:0});
- const inFlight = dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,{
-   method:'POST',duplex:'half',body:delayed,
-   headers:{authorization:'Bearer '+token,'content-type':'application/json','x-agent-lease':task.leaseToken}
- }),handler);
- await Promise.race([consuming.promise,inFlight]);
- s.advance(31000);
- sendBody.resolve();
- assert.equal((await inFlight).status,409);
- assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
- await s.request(parsed.resumeId+'/status');
- s.advance(1100);
- task = await (await internal('lease','POST',null,caps)).json();
-
- const saved = await post(layout);
- assert.equal(saved.status,200);
- const bundle = await saved.json();
- assert.deepEqual(bundle.layout,layout);
- assert.equal(bundle.plan.version,'resume-parse-plan-v2');
- assert.deepEqual(await (await post(layout)).json(),bundle);
- const changed = structuredClone(layout);
- changed.spans[0].text += '!';
- assert.equal((await post(changed)).status,400);
- assert.equal((await internal(task.id+'/plan','GET',task.leaseToken)).status,400);
- const old = task.leaseToken;
- s.advance(31000);
- assert.equal((await get(old)).status,409);
- await s.request(parsed.resumeId+'/status');
- s.advance(2100);
- task = await (await internal('lease','POST',null,caps)).json();
- assert.deepEqual(await (await get(task.leaseToken)).json(),bundle);
- await s.request(parsed.resumeId+'/cancel','POST','{}');
- assert.equal((await get(task.leaseToken)).status,409);
- await s.request(parsed.resumeId,'DELETE');
- assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
-});
-
-test('canonical snapshot waits for the file lock before taking the resume lock and rechecks the lease', async t => {
- const s = await setup(t);
- const dbB = await openDatabase({schema:s.db.schema,cleanup:false});
- t.after(() => dbB.close());
- const prior = process.env.RESUME_CANONICAL_ENABLED;
- process.env.RESUME_CANONICAL_ENABLED = '1';
- t.after(() => { if (prior === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = prior; });
- const bytes = pdf();
- const {fileId} = await (await s.request('upload','POST',bytes)).json();
- const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId,idempotencyKey:'lock-order'}))).json();
- const task = await s.repo.queue.lease('layout-worker',{supportedResumeWorkflows:['resume-parse-v6']});
- const {createHash} = await import('node:crypto');
- const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
- const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
- Object.assign(layout,{fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
-   pages:layout.pages.slice(0,1),spans:layout.spans.filter(span=>span.page===1),rules:[],
-   documentHash:createHash('sha256').update(bytes).digest('hex')});
- let pending;
- let inverseLockError;
- await dbB.transaction(async () => {
-  await dbB.prepare('SELECT id FROM resume_files WHERE id=? FOR UPDATE').get(fileId);
-  pending = s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan:planFromLayout(layout)}))
-    .then(value => ({value}), error => ({error}));
-  const expires = performance.now() + 3000;
-  do {
-    const {blocked} = await dbB.prepare('SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked').get();
-    if (blocked) break;
-    assert.ok(performance.now() < expires,'layout transaction did not wait for the file lock');
-  } while (true);
-  await dbB.exec('SAVEPOINT check_resume_lock');
-  try {
-   await dbB.prepare('SELECT id FROM resumes WHERE id=? FOR UPDATE NOWAIT').get(resumeId);
-  } catch (error) {
-   inverseLockError = error.code;
-   await dbB.exec('ROLLBACK TO SAVEPOINT check_resume_lock');
-  }
-  s.advance(31000);
- });
- const outcome = await pending;
- assert.equal(inverseLockError,undefined,'file-lock waiter must not hold the resume lock');
- assert.equal(outcome.error?.errorCode,'LEASE_LOST');
- assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
-});
-
-test('canonical completion rejects confidence beyond the immutable OCR evidence', async t => {
- const s = await setup(t);
- const prior = process.env.RESUME_CANONICAL_ENABLED;
- process.env.RESUME_CANONICAL_ENABLED = '1';
- t.after(() => { if (prior === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = prior; });
- const bytes = pdf(1,false);
- const {fileId} = await (await s.request('upload','POST',bytes)).json();
- const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId,idempotencyKey:'ocr-confidence',ocrRequested:true}))).json();
- const task = await s.repo.queue.lease('ocr-worker',{supportedResumeWorkflows:['resume-parse-v7']});
- const {createHash} = await import('node:crypto');
- const {materializeResumeSource} = await import('../../../packages/contracts/src/resume-layout.ts');
- const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
- const layout = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json')).layout;
- Object.assign(layout,{fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,
-   pages:layout.pages.slice(0,1),spans:[{...layout.spans[0],text:'组织合成活动。',sourceType:'ocr',ocrConfidence:.85}],rules:[],
-   documentHash:createHash('sha256').update(bytes).digest('hex')});
- const {plan} = await s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan:planFromLayout(layout)}));
- assert.deepEqual(plan.anchors.map(a=>a.kind),['other']);
- const source = materializeResumeSource(layout,plan);
- const draft = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
- Object.assign(draft,{fileId,resumeId,revision:1});
- for (const section of draft.sections) section.items = [];
- const block = source.blocks[0];
- const item = {itemId:'ocr-1',order:0,title:'组织合成活动',details:'',sourceText:block.text,sourceBlockIds:[block.blockId],
-   facts:[],included:false,needsReview:true,confidence:.85,segmentationConfidence:.85,origin:'agent'};
- const other = draft.sections.find(section=>section.kind==='other');
- const projects = draft.sections.find(section=>section.kind==='projects');
- const complete = () => s.repo.queue.complete(task.id,task.leaseToken,source,draft);
- projects.items = [{...item,confidence:.99,segmentationConfidence:.99}];
- await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
- projects.items = [];
- other.items = [{...item,confidence:.99}];
- await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
- other.items = [{...item,segmentationConfidence:.99}];
- await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
- other.items = [item];
- assert.deepEqual(await complete(),{ok:true});
-});
-
-for (const firstCanonical of [false,true]) for (const mode of ['overwrite','fillEmpty']) {
- test(`canonical history ${firstCanonical?'new to old':'old to new'} ${mode}`, async t => {
-  const previous = process.env.RESUME_CANONICAL_ENABLED;
-  t.after(() => { if (previous === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = previous; });
-  const s = await setup(t);
-  const file = await (await s.request('upload','POST',pdf())).json();
-  process.env.RESUME_CANONICAL_ENABLED = firstCanonical ? '1' : '0';
-  const {resumeId} = await (await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'base'}))).json();
-  const caps = {supportedResumeWorkflows:['resume-parse-v4','resume-parse-v6']};
-  const finish = async canonical => {
-    const task = await s.repo.queue.lease('worker',caps);
-    assert.equal(task.workflowVersion,canonical?'resume-parse-v6':'resume-parse-v4');
-    const draft = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
-    Object.assign(draft,{fileId:file.fileId,resumeId,revision:1});
-    const meta = {fileId:file.fileId,uploadedAt:task.uploadedAt,expiresAt:task.expiresAt};
-    const complete = (source,d) => s.repo.queue.complete(task.id,task.leaseToken,source,d);
-    if (!canonical) {
-      const source = Object.assign(JSON.parse(readFileSync('packages/contracts/fixtures/resume-source.v1.json')),meta);
-      for(const section of draft.sections) for(const item of section.items) item.included=false;
-      await complete(source,draft);
-      return;
-    }
-    const {createHash} = await import('node:crypto');
-    const {planFromLayout} = await import('../../web/src/lib/resumeLayout.ts');
-    const {materializeResumeSource} = await import('../../../packages/contracts/src/resume-layout.ts');
-    const {layout} = JSON.parse(readFileSync('packages/contracts/fixtures/resume-layout-golden.v1.json'));
-    Object.assign(layout,meta,{pageCount:1,pages:layout.pages.slice(0,1),rules:[], documentHash:createHash('sha256').update(pdf()).digest('hex')});
-    layout.spans = ['姓名：林青','邮箱：sample2042 @example. test','项目经历','合成项目'].map((text,i)=>
-      ({...layout.spans[0],spanId:'s'+i,text,bbox:[10,10+i*35,240,23+i*35]}));
-    const plan = planFromLayout(layout);
-    await s.repo.queue.layoutPlan(task.id,task.leaseToken,()=>({layout,plan}));
-    const source = materializeResumeSource(layout,plan);
-    for(const section of draft.sections) section.items=[];
-    const facts = [[{key:'name',label:'姓名',value:'林青',included:false}],
-                   [{key:'email',label:'邮箱',value:'sample2042@example.test',included:false}],[]];
-    for(const [i,kind] of ['basicInfo','basicInfo','projects'].entries()) {
-      const section = draft.sections.find(s=>s.kind===kind), block = source.blocks[i];
-      section.items.push({itemId:'test-'+i,order:section.items.length,title:kind,details:'',
-        sourceText:block.text,sourceBlockIds:[block.blockId],facts:facts[i],included:false,
-        needsReview:false,confidence:1,segmentationConfidence:1,origin:'agent'});
-    }
-    for (const corrupt of [
-      (src)=>{src.blocks[0].text='替代文本';},
-      (src)=>{src.blocks[1].sourceRefs[0].start++;},
-      (src,d)=>{d.sections[0].items.reverse();d.sections[0].items[0].facts = facts[0];},
-      (src,d)=>{d.sections[0].items[0].facts[0].included=true;},
-      (src,d)=>{d.sections[0].items[0].sourceText='伪造';},
-      (src,d)=>{d.sections[0].items[0].sourceBlockIds.push(src.blocks[1].blockId);},
-      (src,d)=>{d.sections[0].items.pop();},
-    ]) {
-      const badSource=structuredClone(source),badDraft=structuredClone(draft);
-      corrupt(badSource,badDraft);
-      await assert.rejects(complete(badSource,badDraft),{errorCode:'INVALID_DRAFT'});
-    }
-    await complete(source,draft);
-  };
-  await finish(firstCanonical);
-  const original = (await (await s.request(resumeId)).json()).draft;
-  process.env.RESUME_CANONICAL_ENABLED = firstCanonical ? '0' : '1';
-  const created = await (await s.request(resumeId+'/reparse-candidates','POST',
-    JSON.stringify({expectedRevision:1,mode,idempotencyKey:'mix'}))).json();
-  await finish(!firstCanonical);
-  const apply = await s.request(resumeId+'/reparse-candidates/'+created.taskId+'/apply','POST',JSON.stringify({expectedRevision:1}));
-  assert.equal(apply.status,200);
-  const blocks = (await (await s.request(resumeId+'/blocks')).json()).blocks;
-  assert.ok(blocks.some(b=>b.text.includes('sample2042')));
-  assert.ok(blocks.every(b=>Object.keys(b).sort().join(',')==='blockId,page,readingOrder,text'));
-  const res = await s.request(resumeId+'/restore','POST',JSON.stringify({expectedRevision:2,targetRevision:1}));
-  assert.equal(res.status,200);
-  const restored = (await res.json()).draft;
-  assert.deepEqual(restored.sections,original.sections);
- });
-}
-
 
 for (const contact of ['email','phone']) {
  test(`basic identity form persists only ${contact} and requires a contact only for projection`, async t => {
@@ -1128,18 +800,21 @@ for (const contact of ['email','phone']) {
 }
 
 test('dual parser is the default and persists visual evidence and coverage for candidates', async t => {
- const s = await setup(t, null);
+ const s = await setup(t);
  const {createResumeRepository} = await import('../../../packages/storage/src/resumes/repository.mjs');
  const repo = createResumeRepository({db:s.db,root:s.root});
  const file = await (await s.request('upload','POST',pdf())).json();
+ const legacy = await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'ocr',ocrRequested:true}));
+ assert.equal(legacy.status,410);
+ assert.equal((await legacy.json()).errorCode,'OCR_RETIRED');
  const response = await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'dual'}));
  assert.equal(response.status,202);
  const {resumeId} = await response.json();
- assert.equal(await repo.queue.lease('old-agent'),null);
+ assert.equal(await repo.queue.lease('old-agent',{supportedResumeWorkflows:['resume-parse-v7']}),null);
  const lease = () => repo.queue.lease('new-agent',{supportedResumeWorkflows:['resume-parse-v8']});
  const task = await lease();
  assert.equal(task.workflowVersion,'resume-parse-v8');
- assert.deepEqual(task.ocrPages,[]);
+ assert.equal('ocrPages' in task,false);
  const fixture = JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
  const owner = (await s.db.prepare('SELECT owner_session_id FROM resumes WHERE id=?').get(resumeId)).owner_session_id;
  const draft = {...fixture,resumeId,fileId:file.fileId,revision:1,sections:fixture.sections.map(section=>({...section,visible:false,items:[]}))};

@@ -40,11 +40,7 @@ class AgentTask:
                    value.get("styleId"), value.get("outputAssetId"))
 
 
-CANONICAL_RESUME_WORKFLOWS = frozenset({"resume-parse-v6", "resume-parse-v7"})
-OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7"})
-HIGHLIGHT_RESUME_WORKFLOWS = frozenset({"resume-parse-v4", "resume-parse-v5"}) | CANONICAL_RESUME_WORKFLOWS
 DUAL_RESUME_WORKFLOW = "resume-parse-v8"
-RESUME_WORKFLOWS = {"resume-parse-v2", DUAL_RESUME_WORKFLOW} | OCR_RESUME_WORKFLOWS | HIGHLIGHT_RESUME_WORKFLOWS
 
 
 @dataclass(frozen=True)
@@ -57,7 +53,6 @@ class ResumeParseTask:
     page_count: int
     uploaded_at: str
     expires_at: str
-    ocr_pages: list[int] | None = None
 
     @classmethod
     def from_json(cls, value: dict[str, Any]) -> "ResumeParseTask":
@@ -65,19 +60,12 @@ class ResumeParseTask:
         if any(not isinstance(value.get(key), str) or not value[key] for key in keys):
             raise ValueError("Invalid resume lease response")
         version = value.get("workflowVersion")
-        if (not isinstance(version, str) or version not in RESUME_WORKFLOWS
+        if (version != DUAL_RESUME_WORKFLOW
                 or type(value.get("pageCount")) is not int or not 1 <= value["pageCount"] <= 20):
             raise ValueError("Invalid resume lease response")
-        pages = value.get("ocrPages", [])
-        if pages is not None and (not isinstance(pages, list) or any(type(page) is not int or page < 1 or page > value["pageCount"] for page in pages) or len(pages) != len(set(pages))):
-            raise ValueError("Invalid OCR page list")
-        # Historical uploads may lack blank-page metadata (null), so OCR rediscovers it.
-        if (version in {"resume-parse-v5", "resume-parse-v7"} and pages == []
-                or version in {"resume-parse-v4", "resume-parse-v6", DUAL_RESUME_WORKFLOW} and pages != []):
-            raise ValueError("Invalid OCR page list")
         return cls(value["id"], value["leaseToken"], version,
                    value["resumeId"], value["fileId"], value["pageCount"],
-                   value["uploadedAt"], value["expiresAt"], pages)
+                   value["uploadedAt"], value["expiresAt"])
 
 
 @dataclass(frozen=True)
@@ -111,15 +99,10 @@ class NodeAgentClient:
         response.raise_for_status()
         return response
 
-    async def lease(self, worker_id: str, *, supports_pixel_layer_avatar: bool = False,
-                    supports_pixel_detailed_avatar: bool = False,
-                    supports_pixel_layered_hair_avatar: bool = False,
-                    supports_pixel_clothing_avatar: bool = False, wait_ms: int = 0) -> AgentTask | None:
+    async def lease(self, worker_id: str, *, supports_pixel_clothing_avatar: bool = False,
+                    wait_ms: int = 0) -> AgentTask | None:
         response = await self._request("POST", "/_internal/agent/lease", json={
-            "workerId": worker_id, "waitMs": wait_ms, "supportsPresentationHighlights": True, "supportsPixelWorld": True,
-            "supportsPixelLayerAvatar": supports_pixel_layer_avatar,
-            "supportsPixelDetailedAvatar": supports_pixel_detailed_avatar,
-            "supportsPixelLayeredHairAvatar": supports_pixel_layered_hair_avatar,
+            "workerId": worker_id, "waitMs": wait_ms,
             "supportsPixelClothingAvatar": supports_pixel_clothing_avatar,
         })
         return None if response.status_code == 204 else AgentTask.from_json(response.json())
@@ -189,34 +172,14 @@ class NodeAgentClient:
 
     async def lease_resume(self, worker_id: str, *, wait_ms: int = 0) -> ResumeParseTask | None:
         response = await self._request("POST", "/_internal/agent/resume-tasks/lease",
-                                       json={"workerId": worker_id, "waitMs": wait_ms, "supportsPresentationHighlights": True,
-                                             "supportedResumeWorkflows": sorted(RESUME_WORKFLOWS)})
+                                       json={"workerId": worker_id, "waitMs": wait_ms,
+                                             "supportedResumeWorkflows": [DUAL_RESUME_WORKFLOW]})
         return None if response.status_code == 204 else ResumeParseTask.from_json(response.json())
 
     async def resume_source(self, task: ResumeParseTask) -> bytes:
         response = await self._request("GET", f"/_internal/agent/resume-tasks/{task.id}/source",
                                        lease=task.lease_token)
         return response.content
-
-    async def resume_layout_plan(self, task: ResumeParseTask, layout: dict | None = None) -> dict | None:
-        try:
-            response = await self._request("GET" if layout is None else "POST",
-                f"/_internal/agent/resume-tasks/{task.id}/layout-plan", lease=task.lease_token, json=layout)
-        except httpx.HTTPStatusError as error:
-            if (layout is None and error.response.status_code == 404
-                    and error.response.json().get("errorCode") == "LAYOUT_PLAN_NOT_FOUND"):
-                return None
-            raise
-        return response.json()
-
-    async def resume_plan(self, task: ResumeParseTask, pages: list[str] | None = None) -> dict:
-        response = await self._request("POST" if pages is not None else "GET",
-            f"/_internal/agent/resume-tasks/{task.id}/plan", lease=task.lease_token,
-            json={"pages": pages} if pages is not None else None)
-        result = response.json()
-        if not isinstance(result, dict):
-            raise ValueError("PARSE_FAILED: invalid parse plan")
-        return result
 
     async def heartbeat_resume(self, task: ResumeParseTask, *, stage: str | None = None,
                                progress: int | None = None) -> dict:

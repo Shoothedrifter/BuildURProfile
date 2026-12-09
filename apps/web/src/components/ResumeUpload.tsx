@@ -33,6 +33,7 @@ const REJECT_COPY: Record<string, string> = {
   OCR_UNAVAILABLE: "本机 OCR 服务未安装，请联系管理员。",
   OCR_LANGUAGE_MISSING: "本机 OCR 缺少中文或英文语言包，请联系管理员。",
   OCR_TIMEOUT: "本机 OCR 处理超时，可重试。",
+  PARSE_WORKFLOW_RETIRED: "解析流程已更新，请重新解析这份 PDF。",
   PARSE_TIMEOUT: "简历解析超时，可重试。",
   OCR_NO_TEXT: "OCR 未能识别出文字，请检查 PDF 清晰度。",
   OCR_FAILED: "OCR 处理失败，可重试或更换 PDF。",

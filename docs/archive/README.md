@@ -6,6 +6,7 @@
 | --- | --- |
 | [2026-10-26 至 2026-10-31](2026-10-26_2026-10-31-mvp-and-avatar.md) | MVP、支付沙箱、目录分层、Pages 与肖像 demo |
 | [2026-11-02 至 2026-11-05](2026-11-02_2026-11-05-python-migration.md) | Agent 平台与 Python 迁移 |
+| [2026-11-09](2026-11-09-resume-parsing-p0-spec.md) | 早期 Agent 解析规格与[执行计划](2026-11-09-resume-parsing-p0-execution-plan.md)，以及后续[条目锚点实现](2026-11-09-resume-anchored-formatting.md) |
 | [2026-11-11](2026-11-11-figma-resume-p0.md) | 简历核对补充内容贯通 Agent、作品与交付的 P0 实施与审查 |
 | [2026-11-13](2026-11-13-figma-resume-p1.md) | 简历排序、自动保存、历史、重解析与本机 OCR 的 P1 实施与审查 |
 | [2026-11-16](2026-11-16-integration-and-module-display.md) | `integration` 合并、Marshui 支付交付规则与解析页模块级展示决定 |

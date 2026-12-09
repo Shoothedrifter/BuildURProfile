@@ -8,7 +8,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from buildurprofile_agent.contracts import PixelAvatarTraits, PixelAvatarTraitsV2
+from buildurprofile_agent.contracts import PixelAvatarTraitsV4
 from buildurprofile_agent.providers import cloudflare_pixel_vision
 from buildurprofile_agent.providers.base import ImageProviderError
 from buildurprofile_agent.transport.node_api import Portrait
@@ -19,21 +19,11 @@ TOKEN = "private-synthetic-token"
 PRIVATE_MARKER = "synthetic-private-metadata"
 OPTIONS = {
     "subject": ("usable", "multiple_people", "no_person", "unclear"),
-    "hair_style": ("short", "long", "twin_tails", "other", "unknown"),
     "hair_color": ("dark", "brown", "blond", "gray_white", "vivid", "unknown"),
     "glasses": ("none", "frames", "other", "unknown"),
     "headwear": ("none", "hair_clip", "headband", "hat", "other", "unknown"),
     "earwear": ("none", "earring", "headphones", "other", "unknown"),
     "neckwear": ("none", "choker", "necklace", "scarf", "other", "unknown"),
-}
-TRAITS = {
-    "subject": "usable",
-    "hair_style": "twin_tails",
-    "hair_color": "brown",
-    "glasses": "frames",
-    "headwear": "none",
-    "earwear": "unknown",
-    "neckwear": "choker",
 }
 OPTIONS_V2 = {
     "subject": OPTIONS["subject"],
@@ -57,6 +47,11 @@ OPTIONS_V3 = {
     "below_shoulder_locks": ("visible", "absent", "unknown"),
     "wispy_fringe": ("visible", "absent", "unknown"),
 }
+COLORS = ("black", "gray", "white", "beige", "brown", "red", "orange", "yellow", "green", "teal",
+          "blue", "navy", "purple", "pink", "unknown")
+OPTIONS_CURRENT = {**OPTIONS_V3, "clothing_color": COLORS}
+TRAITS_CURRENT = dict(TRAITS_V2, hair_layers="none", clothing_color="unknown")
+
 
 
 def portrait(image_format="PNG", size=(24, 18), **save_options):
@@ -67,7 +62,7 @@ def portrait(image_format="PNG", size=(24, 18), **save_options):
     return Portrait(output.getvalue(), f"image/{image_format.lower()}")
 
 
-def answer(field, choice, *, options=OPTIONS, **probabilities):
+def answer(field, choice, *, options=OPTIONS_CURRENT, **probabilities):
     return {
         "type": "choice",
         "choice": choice,
@@ -78,31 +73,21 @@ def answer(field, choice, *, options=OPTIONS, **probabilities):
 
 def response_data(**answers):
     return {"success": True, "result": {"answers": {
-        field: answer(field, choice) for field, choice in TRAITS.items()
+        field: answer(field, choice) for field, choice in
+        dict(TRAITS_CURRENT, below_shoulder_locks="absent", wispy_fringe="absent").items()
     } | answers}}
 
 
-def response_data_v2(**answers):
-    return {"success": True, "result": {"answers": {
-        field: answer(field, choice, options=OPTIONS_V2) for field, choice in TRAITS_V2.items()
-    } | answers}}
-
-
-async def classify(respond, source=None, *, account_id=ACCOUNT_ID, api_token=TOKEN, version=1):
+async def classify(respond, source=None, *, account_id=ACCOUNT_ID, api_token=TOKEN):
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-        provider_class = cloudflare_pixel_vision.CloudflarePixelVisionProvider
-        if version == 2:
-            provider_class = cloudflare_pixel_vision.CloudflarePixelVisionProviderV2
-        elif version == 3:
-            provider_class = cloudflare_pixel_vision.CloudflarePixelVisionProviderV3
-        provider = provider_class(
+        provider = cloudflare_pixel_vision.CloudflarePixelVisionProviderV4(
             account_id=account_id, api_token=api_token, http=http,
         )
         return await provider.classify(source or portrait())
 
 
 @pytest.mark.asyncio
-async def test_clef_receives_one_oriented_jpeg_and_the_seven_visible_trait_questions():
+async def test_clef_receives_one_oriented_jpeg_and_visible_trait_questions():
     exif = Image.Exif()
     exif[274] = 6
     exif[270] = PRIVATE_MARKER
@@ -116,8 +101,8 @@ async def test_clef_receives_one_oriented_jpeg_and_the_seven_visible_trait_quest
     result = await classify(respond, source)
 
     assert len(received) == 1
-    assert isinstance(result, PixelAvatarTraits)
-    assert result.model_dump() == TRAITS
+    assert isinstance(result, PixelAvatarTraitsV4)
+    assert result.model_dump() == TRAITS_CURRENT
     request = received[0]
     assert request.method == "POST"
     assert str(request.url) == f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/run/@cf/cloudflare/clef"
@@ -127,11 +112,11 @@ async def test_clef_receives_one_oriented_jpeg_and_the_seven_visible_trait_quest
     assert set(payload) == {"model", "state", "questions", "images"}
     assert payload["model"] == "clef"
     assert PRIVATE_MARKER not in payload["state"]
-    assert set(payload["questions"]) == OPTIONS.keys()
+    assert set(payload["questions"]) == OPTIONS_CURRENT.keys()
     for field, question in payload["questions"].items():
         assert question["type"] == "choice"
         assert question["instructions"].strip()
-        assert question["criteria"].keys() == set(OPTIONS[field])
+        assert question["criteria"].keys() == set(OPTIONS_CURRENT[field])
         assert all(definition.strip() for definition in question["criteria"].values())
     assert len(payload["images"]) == 1
     image, = payload["images"]
@@ -150,38 +135,31 @@ async def test_clef_receives_one_oriented_jpeg_and_the_seven_visible_trait_quest
 
 
 @pytest.mark.asyncio
-async def test_clef_v2_classifies_portrait_details_independently():
+async def test_clef_classifies_portrait_details_independently():
     def respond(request):
         payload = json.loads(request.content)
         questions = payload["questions"]
-        assert questions.keys() == OPTIONS_V2.keys()
+        assert questions.keys() == OPTIONS_CURRENT.keys()
         for field, question in questions.items():
             assert question["type"] == "choice"
-            assert question["criteria"].keys() == set(OPTIONS_V2[field])
+            assert question["criteria"].keys() == set(OPTIONS_CURRENT[field])
         hair_color = questions["hair_color"]["criteria"]
         assert "dusty rose" in hair_color["pink"]
         assert "muted pastel pink" in hair_color["pink"]
         assert "pink glasses" in questions["hair_color"]["instructions"].lower()
-        return httpx.Response(200, json=response_data_v2())
+        return httpx.Response(200, json=response_data())
 
-    traits = await classify(respond, version=2)
-    assert isinstance(traits, PixelAvatarTraitsV2)
-    assert traits.model_dump() == TRAITS_V2
+    traits = await classify(respond)
+    assert isinstance(traits, PixelAvatarTraitsV4)
+    assert traits.model_dump() == TRAITS_CURRENT
 
 
 @pytest.mark.asyncio
-async def test_clef_v2_falls_back_to_unknown_for_uncertain_bangs():
-    payload = response_data_v2(bangs=answer("bangs", "straight", options=OPTIONS_V2, straight=0.69, none=0.31))
-    traits = await classify(lambda _: httpx.Response(200, json=payload), version=2)
+async def test_clef_falls_back_to_unknown_for_uncertain_bangs():
+    payload = response_data(bangs=answer("bangs", "straight", options=OPTIONS_CURRENT, straight=0.69, none=0.31))
+    traits = await classify(lambda _: httpx.Response(200, json=payload))
     assert traits.bangs == "unknown"
     assert traits.hair_color == "pink"
-
-
-@pytest.mark.asyncio
-async def test_clef_v2_rejects_v1_answers():
-    with pytest.raises(ImageProviderError) as error:
-        await classify(lambda _: httpx.Response(200, json=response_data()), version=2)
-    assert error.value.code == "PIXEL_TRAITS_INVALID"
 
 
 @pytest.mark.asyncio
@@ -192,25 +170,25 @@ async def test_clef_v2_rejects_v1_answers():
     ("unknown", "unknown", "unknown", "unknown", ("unknown", "unknown")),
     ("long", "side_swept", "visible", "visible", ("long", "side_swept")),
 ])
-async def test_clef_v3_uses_visible_hair_evidence_without_changing_color(length, bangs, locks, fringe, expected):
-    choices = dict(TRAITS_V2, hair_length=length, hair_tie="loose", bangs=bangs, hair_color="blue",
+async def test_clef_uses_visible_hair_evidence_without_changing_color(length, bangs, locks, fringe, expected):
+    choices = dict(TRAITS_CURRENT, hair_length=length, hair_tie="loose", bangs=bangs, hair_color="blue",
                    hair_layers="face_framing",
                    below_shoulder_locks=locks, wispy_fringe=fringe)
 
     def respond(request):
         payload = json.loads(request.content)
         assert len(payload["images"]) == 1
-        assert payload["questions"].keys() == OPTIONS_V3.keys()
+        assert payload["questions"].keys() == OPTIONS_CURRENT.keys()
         for field, question in payload["questions"].items():
-            assert question["criteria"].keys() == set(OPTIONS_V3[field])
-        answers = {field: answer(field, choice, options=OPTIONS_V3) for field, choice in choices.items()}
+            assert question["criteria"].keys() == set(OPTIONS_CURRENT[field])
+        answers = {field: answer(field, choice, options=OPTIONS_CURRENT) for field, choice in choices.items()}
         return httpx.Response(200, json={"success": True, "result": {"answers": answers}})
 
-    traits = await classify(respond, version=3)
+    traits = await classify(respond)
     assert (traits.hair_length, traits.bangs) == expected
     assert traits.hair_color == "blue" and traits.hair_tie == "loose"
     assert traits.hair_layers == "face_framing"
-    assert traits.model_dump().keys() == TRAITS_V2.keys() | {"hair_layers"}
+    assert traits.model_dump().keys() == TRAITS_CURRENT.keys()
 
 
 @pytest.mark.asyncio
@@ -218,12 +196,12 @@ async def test_clef_v3_uses_visible_hair_evidence_without_changing_color(length,
     ({"face_framing": 0.62, "none": 0.34, "unknown": 0.04}, "face_framing"),
     ({"face_framing": 0.59, "none": 0.34, "unknown": 0.07}, "unknown"),
 ])
-async def test_clef_v3_face_framing_requires_clear_evidence_separate_from_wispy(layers, expected):
-    choices = dict(TRAITS_V2, hair_length="long", hair_tie="loose", hair_layers="face_framing",
+async def test_clef_face_framing_requires_clear_evidence_separate_from_wispy(layers, expected):
+    choices = dict(TRAITS_CURRENT, hair_length="long", hair_tie="loose", hair_layers="face_framing",
                    below_shoulder_locks="visible", wispy_fringe="absent")
-    answers = {field: answer(field, choice, options=OPTIONS_V3) for field, choice in choices.items()}
+    answers = {field: answer(field, choice, options=OPTIONS_CURRENT) for field, choice in choices.items()}
     answers["hair_layers"]["probabilities"] = layers
-    traits = await classify(lambda _: httpx.Response(200, json={"result": {"answers": answers}}), version=3)
+    traits = await classify(lambda _: httpx.Response(200, json={"result": {"answers": answers}}))
     assert traits.hair_layers == expected
     assert traits.bangs == "straight"
 
@@ -280,7 +258,7 @@ async def test_transparent_pixels_do_not_expose_hidden_rgb():
         return httpx.Response(200, json=response_data())
 
     traits = await classify(respond, Portrait(output.getvalue(), "image/png"))
-    assert isinstance(traits, PixelAvatarTraits)
+    assert isinstance(traits, PixelAvatarTraitsV4)
 
 
 @pytest.mark.asyncio
@@ -289,10 +267,10 @@ async def test_transparent_pixels_do_not_expose_hidden_rgb():
     ("subject", "usable", "unclear", 0.799, "unclear"),
     ("subject", "multiple_people", "usable", 0.95, "multiple_people"),
     ("subject", "no_person", "usable", 0.91, "no_person"),
-    ("hair_style", "long", "short", 0.70, "long"),
-    ("hair_style", "long", "short", 0.699, "unknown"),
-    ("hair_style", "long", "short", 0.55, "unknown"),
-    ("hair_style", "long", "short", 0.50, "unknown"),
+    ("hair_length", "long", "short", 0.70, "long"),
+    ("hair_length", "long", "short", 0.699, "unknown"),
+    ("hair_length", "long", "short", 0.55, "unknown"),
+    ("hair_length", "long", "short", 0.50, "unknown"),
 ])
 async def test_scores_select_only_supported_confident_traits(field, winner, runner_up, probability, expected):
     from decimal import Decimal
@@ -301,15 +279,15 @@ async def test_scores_select_only_supported_confident_traits(field, winner, runn
     response = response_data(**{field: answer(field, winner, **{winner: probability, runner_up: remainder})})
     traits = await classify(lambda _: httpx.Response(200, json=response))
     assert traits.model_dump()[field] == expected
-    if field == "hair_style":
+    if field == "hair_length":
         assert traits.glasses == "frames"
 
 
 @pytest.mark.asyncio
 async def test_probability_sum_tolerance_includes_decimal_boundary():
-    response = response_data(hair_style=answer("hair_style", "long", long=0.7, short=0.299))
+    response = response_data(hair_length=answer("hair_length", "long", long=0.7, short=0.299))
     traits = await classify(lambda _: httpx.Response(200, json=response))
-    assert traits.hair_style == "long"
+    assert traits.hair_length == "long"
 
 
 @pytest.mark.asyncio
@@ -322,7 +300,7 @@ async def test_probability_sum_tolerance_includes_decimal_boundary():
 async def test_malformed_clef_reply_is_safe_and_not_retried(defect, caplog):
     payload = response_data()
     answers = payload["result"]["answers"]
-    hair = answers["hair_style"]
+    hair = answers["hair_length"]
     probabilities = hair["probabilities"]
     if defect == "missing-question":
         answers.pop("earwear")
@@ -341,17 +319,17 @@ async def test_malformed_clef_reply_is_safe_and_not_retried(defect, caplog):
     elif defect == "wrong-winner":
         hair["choice"] = "short"
     elif defect == "bad-sum":
-        probabilities["twin_tails"] = 0.9989
+        probabilities["shoulder_length"] = 0.9989
     elif defect == "negative-score":
         probabilities["short"] = -0.0001
     elif defect == "score-above-one":
-        probabilities["twin_tails"] = 1.0001
+        probabilities["shoulder_length"] = 1.0001
     elif defect == "string-score":
-        probabilities["twin_tails"] = "1"
+        probabilities["shoulder_length"] = "1"
     elif defect == "boolean-score":
-        probabilities["twin_tails"] = True
+        probabilities["shoulder_length"] = True
     elif defect == "nonfinite-score":
-        probabilities["twin_tails"] = float("nan")
+        probabilities["shoulder_length"] = float("nan")
     elif defect == "wrong-envelope":
         payload = payload["result"]
     elif defect == "invalid-json-constant":
@@ -363,7 +341,7 @@ async def test_malformed_clef_reply_is_safe_and_not_retried(defect, caplog):
     if defect == "invalid-json":
         content = PRIVATE_MARKER
     elif defect == "duplicate-key":
-        content = content.replace('"twin_tails": 1', '"twin_tails": 0, "twin_tails": 1')
+        content = content.replace('"shoulder_length": 1', '"shoulder_length": 0, "shoulder_length": 1')
 
     with caplog.at_level(logging.DEBUG), pytest.raises(ImageProviderError) as error:
         await classify(lambda _: httpx.Response(200, content=content))

@@ -1,7 +1,5 @@
 import { validateImage } from '../generation/assets.mjs';
-import { isDeepStrictEqual } from 'node:util';
-import { isCanonicalWorkflow, verifyCanonicalCompletion } from './canonical.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { transaction } from '../database.mjs';
 import { resumeError } from './files.mjs';
 import { validateResumeSource } from '../../../contracts/src/resume-source.ts';
@@ -9,13 +7,12 @@ import { normalizeResumeDraft, selectSiteIdentityFacts, validateResumeDraft, val
 import { highlightIsValid, supportsHighlights as eligibleHighlightModule } from '../../../contracts/src/presentation-highlights.mjs';
 import { draftImageIds, historyImageIds, listVersions, readVersion, reclaimImages, restoreVersion, snapshotPrevious } from './versions.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource, recordDeletedItems } from './candidates.mjs';
-const STAGES = ['queued', 'validate_source', 'extract_layout', 'extract_dual', 'fuse_fields', 'ocr_pages', 'classify_sections', 'map_design_modules', 'split_items', 'format_items', 'verify_evidence', 'complete_draft'];
+const STAGES = ['queued', 'validate_source', 'extract_dual', 'fuse_fields', 'format_items', 'verify_evidence', 'complete_draft'];
 const ERRORS = new Set(['PARSE_TIMEOUT', 'PARSE_FAILED', 'FILE_TYPE_INVALID', 'PDF_PAGE_LIMIT', 'PDF_ENCRYPTED', 'PDF_NO_TEXT',
-  'OCR_UNAVAILABLE','OCR_LANGUAGE_MISSING','OCR_TIMEOUT','OCR_NO_TEXT','OCR_FAILED','REVISION_CONFLICT']);
+  'SKILL_VERSION_MISMATCH', 'REVISION_CONFLICT']);
 const iso = value => new Date(value).toISOString().replace('.000Z', 'Z');
 const usesOcr = version => version === 'resume-parse-v3' || version === 'resume-parse-v5' || version === 'resume-parse-v7';
 const DUAL_WORKFLOW = 'resume-parse-v8';
-const supportsHighlights = version => version === DUAL_WORKFLOW || version === 'resume-parse-v4' || version === 'resume-parse-v5' || isCanonicalWorkflow(version);
 const WARNING_FIELDS = ['visionUnavailablePages', 'textUnavailablePages', 'uncoveredPages'];
 function validateWarnings(warnings, pageCount) {
   if (!warnings || Object.keys(warnings).length !== WARNING_FIELDS.length ||
@@ -32,8 +29,7 @@ export function createResumeParseQueue({
   now = Date.now,
   leaseMs = 30_000,
   maxAttempts = 3,
-  rateLimit = 10,
-  chooseWorkflow = () => DUAL_WORKFLOW
+  rateLimit = 10
 }) {
   // Queue transactions must not invoke repository expiry cleanup (which owns its transaction).
   // The bounded repository sweep removes expired files; access is denied immediately here.
@@ -70,7 +66,7 @@ export function createResumeParseQueue({
   }
   async function requireLease(id, token, allowCancel = false, lock = false) {
     if (lock) await db.prepare("SELECT r.id FROM resume_parse_tasks t JOIN resumes r ON r.id=t.resume_id WHERE t.id=? FOR UPDATE OF r").get(id);
-    const row = await db.prepare(`SELECT * FROM resume_parse_tasks WHERE id=? AND lease_token=? AND lease_until>?${lock ? " FOR UPDATE" : ""}`).get(id, typeof token === 'string' ? token : '', now());
+    const row = await db.prepare(`SELECT * FROM resume_parse_tasks WHERE id=? AND workflow_version='resume-parse-v8' AND lease_token=? AND lease_until>?${lock ? " FOR UPDATE" : ""}`).get(id, typeof token === 'string' ? token : '', now());
     if (!row || !(row.status === 'RUNNING' || allowCancel && row.status === 'CANCELLING')) throw resumeError(409, 'LEASE_LOST');
     await liveFile(row.owner_session_id, row.file_id);
     return row;
@@ -103,7 +99,7 @@ export function createResumeParseQueue({
       stage: task?.stage ?? null,
       progress: task?.progress ?? 0,
       errorCode: task?.error_code ?? null,
-      ocrAvailable: chooseWorkflow(false) !== DUAL_WORKFLOW && JSON.parse((await liveFile(row.owner_session_id,row.file_id)).empty_pages_json??'null')?.length>0
+      ocrAvailable: false
     };
   }
   return {
@@ -124,12 +120,10 @@ export function createResumeParseQueue({
           if(usesOcr(previousTask?.workflow_version)!==ocrRequested)throw resumeError(409,'IDEMPOTENCY_CONFLICT');
           return await publicStatus(await owned(owner, prior.resume_id));
         }
-        if (ocrRequested && chooseWorkflow(true) === DUAL_WORKFLOW) throw resumeError(410, 'OCR_RETIRED');
-        const file=await liveFile(owner, fileId, true);
-        if(ocrRequested&&file.empty_pages_json==='[]')throw resumeError(400,'OCR_NOT_NEEDED');
+        if (ocrRequested) throw resumeError(410, 'OCR_RETIRED');
+        await liveFile(owner, fileId, true);
         if ((await db.prepare('SELECT COUNT(*) AS n FROM resume_parse_requests WHERE owner_session_id=? AND created_at>?').get(owner, now() - 60_000)).n >= rateLimit) throw resumeError(429, 'RATE_LIMITED');
         let row = await db.prepare('SELECT * FROM resumes WHERE file_id=? AND owner_session_id=? FOR UPDATE').get(fileId, owner);
-        if(ocrRequested&&row?.status==='SUCCEEDED')throw resumeError(409,'DRAFT_ALREADY_READY');
         if (!row) {
           const id = randomUUID();
           await db.prepare("INSERT INTO resumes(id,file_id,owner_session_id,status,created_at,updated_at) VALUES(?,?,?,'QUEUED',?,?)").run(id, fileId, owner, now(), now());
@@ -137,14 +131,11 @@ export function createResumeParseQueue({
         }
         await sweep(row.id);
         let task = await latest(row.id);
-        if (task && ['QUEUED','RUNNING','CANCELLING'].includes(task.status)
-            && usesOcr(task.workflow_version)!==ocrRequested)
-          throw resumeError(409,'PARSE_IN_PROGRESS');
         if (!task || ['FAILED', 'CANCELLED'].includes(task.status)) {
           // Fence all historical leases before making a new task for this resume.
           await db.prepare('UPDATE resume_parse_tasks SET lease_token=NULL,lease_until=NULL WHERE resume_id=?').run(row.id);
           const id = randomUUID();
-          await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").run(id, row.id, owner, fileId, chooseWorkflow(ocrRequested), idempotencyKey, now(), now());
+          await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'QUEUED',?,?)").run(id, row.id, owner, fileId, DUAL_WORKFLOW, idempotencyKey, now(), now());
           await state(row.id, 'QUEUED');
           task = await latest(row.id);
         }
@@ -168,14 +159,12 @@ export function createResumeParseQueue({
           return {taskId:previous.task_id,resumeId:id,...await this.candidate(owner,id,previous.task_id)};
         }
         if(row.revision!==input.expectedRevision)throw resumeError(409,'REVISION_CONFLICT');
-        if (input.ocrRequested && chooseWorkflow(true) === DUAL_WORKFLOW) throw resumeError(410, 'OCR_RETIRED');
-        const file=await liveFile(owner,row.file_id);
-        if(input.ocrRequested&&file.empty_pages_json==='[]')throw resumeError(400,'OCR_NOT_NEEDED');
+        if (input.ocrRequested) throw resumeError(410, 'OCR_RETIRED');
         if((await db.prepare('SELECT COUNT(*) n FROM resume_reparse_candidates WHERE owner_session_id=? AND created_at>?').get(owner,now()-60_000)).n>=rateLimit)
           throw resumeError(429,'RATE_LIMITED');
         const taskId=randomUUID();
         await db.prepare("INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,created_at,updated_at,candidate_id) VALUES(?,?,?,?,?,?,'QUEUED',?,?,?)")
-          .run(taskId,id,owner,row.file_id,chooseWorkflow(input.ocrRequested),input.idempotencyKey,now(),now(),taskId);
+          .run(taskId,id,owner,row.file_id,DUAL_WORKFLOW,input.idempotencyKey,now(),now(),taskId);
         await db.prepare('INSERT INTO resume_reparse_candidates(task_id,resume_id,owner_session_id,base_revision,mode,idempotency_key,created_at,updated_at,ocr_requested) VALUES(?,?,?,?,?,?,?,?,?)')
           .run(taskId,id,owner,row.revision,input.mode,input.idempotencyKey,now(),now(),input.ocrRequested?1:0);
         return {taskId,resumeId:id,status:'QUEUED',mode:input.mode,baseRevision:row.revision};
@@ -269,7 +258,7 @@ export function createResumeParseQueue({
         revision: row.revision,
         cacheScope: session.cache_scope,
         ...(warnings ? {parseWarnings:JSON.parse(warnings)} : {}),
-        ocrAvailable: chooseWorkflow(false) !== DUAL_WORKFLOW && JSON.parse((await liveFile(owner,row.file_id)).empty_pages_json??'null')?.length>0
+        ocrAvailable: false
       };
     },
     async versions(owner,id) {
@@ -400,73 +389,38 @@ export function createResumeParseQueue({
         };
       });
     },
-    async lease(workerId, { supportsPresentationHighlights = true, supportedResumeWorkflows } = {}) {
+    async lease(workerId, { supportedResumeWorkflows = [DUAL_WORKFLOW] } = {}) {
       if (typeof workerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(workerId)) throw resumeError(400, 'INVALID_WORKER');
-      const versions = supportedResumeWorkflows === undefined
-        ? ['resume-parse-v2','resume-parse-v3', ...(supportsPresentationHighlights ? ['resume-parse-v4','resume-parse-v5'] : [])]
-        : supportedResumeWorkflows;
-      if (!Array.isArray(versions) || versions.length > 32 || versions.some(v => typeof v !== 'string')) {
+      if (!Array.isArray(supportedResumeWorkflows) || supportedResumeWorkflows.length > 32 || supportedResumeWorkflows.some(v => typeof v !== 'string')) {
         throw resumeError(400, 'INVALID_WORKER');
       }
+      if (!supportedResumeWorkflows.includes(DUAL_WORKFLOW)) return null;
       return await transaction(db, async () => {
         await sweep();
         const row = await db.prepare(`SELECT t.* FROM resume_parse_tasks t JOIN resumes r ON r.id=t.resume_id JOIN resume_files f ON f.id=r.file_id
           WHERE t.status='QUEUED' AND t.next_attempt_at<=? AND f.expires_at>?
-            AND (CASE WHEN workflow_version='resume-parse-v1' THEN 'resume-parse-v2' ELSE workflow_version END) = ANY(?::text[])
-          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), versions);
+            AND t.workflow_version=?
+          ORDER BY t.created_at,t.insertion_order LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).get(now(), now(), DUAL_WORKFLOW);
         if (!row) return null;
         const token = randomUUID();
-        const workflowVersion = row.workflow_version === 'resume-parse-v1' ? 'resume-parse-v2' : row.workflow_version;
-        const claimed = await db.prepare("UPDATE resume_parse_tasks SET status='RUNNING',workflow_version=?,stage='validate_source',error_code=NULL,lease_token=?,lease_until=?,worker_id=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND status='QUEUED' AND next_attempt_at<=?").run(workflowVersion, token, now() + leaseMs, workerId, now(), row.id, now());
+        const claimed = await db.prepare("UPDATE resume_parse_tasks SET status='RUNNING',stage='validate_source',error_code=NULL,lease_token=?,lease_until=?,worker_id=?,attempt_count=attempt_count+1,updated_at=? WHERE id=? AND status='QUEUED' AND next_attempt_at<=?").run(token, now() + leaseMs, workerId, now(), row.id, now());
         if (!claimed.changes) return null;
         if(!row.candidate_id)await state(row.resume_id, 'RUNNING');
         const file = await liveFile(row.owner_session_id, row.file_id);
         return {
           id: row.id,
           leaseToken: token,
-          workflowVersion,
+          workflowVersion: DUAL_WORKFLOW,
           resumeId: row.resume_id,
           fileId: row.file_id,
           pageCount: file.page_count,
           uploadedAt: iso(file.uploaded_at),
-          expiresAt: iso(file.expires_at),
-          ocrPages: usesOcr(workflowVersion) ? JSON.parse(file.empty_pages_json ?? 'null') : []
+          expiresAt: iso(file.expires_at)
         };
       });
     },
-    async layoutPlan(id, token, createBundle) {
-      const task = await requireLease(id, token);
-      if (!isCanonicalWorkflow(task.workflow_version)) throw resumeError(400, 'INVALID_WORKFLOW');
-      const bytes = await repository.readFile(task.owner_session_id, task.file_id);
-      const hash = createHash('sha256').update(bytes).digest('hex');
-      const pending = createBundle ? await createBundle() : null;
-      return await transaction(db, async () => {
-        // Parse and purge acquire the file row before the resume row. Recheck
-        // the lease after this lock wait so an expired worker cannot commit.
-        const file = await liveFile(task.owner_session_id, task.file_id, true);
-        const row = await requireLease(id, token, false, true);
-        const prior = await db.prepare('SELECT * FROM resume_layout_snapshots WHERE task_id=? AND file_id=?').get(id,file.id);
-        if (!prior && !pending) throw resumeError(404, 'LAYOUT_PLAN_NOT_FOUND');
-        const existing = prior && {layout:JSON.parse(prior.layout_json), plan:JSON.parse(prior.plan_json)};
-        const layout = (pending ?? existing).layout;
-        const ocrPages = new Set(layout.spans.filter(s => s.sourceType === 'ocr').map(s => s.page));
-        const allowed = JSON.parse(file.empty_pages_json ?? 'null');
-        if (layout.fileId !== file.id || layout.pageCount !== file.page_count || layout.documentHash !== hash
-            || layout.uploadedAt !== iso(file.uploaded_at) || layout.expiresAt !== iso(file.expires_at)
-            || (usesOcr(row.workflow_version) ? allowed && [...ocrPages].some(page => !allowed.includes(page)) : ocrPages.size)
-            || (existing && pending && !isDeepStrictEqual(existing.layout,layout))) throw resumeError(400,'INVALID_LAYOUT_PLAN');
-        if (existing) return existing;
-        const lineage = await db.prepare('SELECT layout_json FROM resume_layout_snapshots WHERE file_id=? AND source_revision=? LIMIT 1')
-          .get(file.id,layout.sourceRevision);
-        if (lineage && !isDeepStrictEqual(JSON.parse(lineage.layout_json), layout)) throw resumeError(400,'INVALID_LAYOUT_PLAN');
-        await db.prepare('INSERT INTO resume_layout_snapshots(task_id,file_id,source_revision,layout_json,plan_json) VALUES(?,?,?,?,?)')
-          .run(id,file.id,layout.sourceRevision,JSON.stringify(layout),JSON.stringify(pending.plan));
-        return pending;
-      });
-    },
-    async source(id, token, legacyPlan = false) {
+    async source(id, token) {
       const row = await requireLease(id, token);
-      if (legacyPlan && (isCanonicalWorkflow(row.workflow_version) || row.workflow_version === DUAL_WORKFLOW)) throw resumeError(400,'INVALID_WORKFLOW');
       return await repository.readFile(row.owner_session_id, row.file_id);
     },
     async heartbeat(id, token, {
@@ -487,36 +441,22 @@ export function createResumeParseQueue({
       return await transaction(db, async () => {
         const task = await requireLease(id, token, false, true),
           file = await liveFile(task.owner_session_id, task.file_id);
-        const canonical = isCanonicalWorkflow(task.workflow_version);
-        const dual = task.workflow_version === DUAL_WORKFLOW;
-        const warningsJson = dual ? validateWarnings(warnings, file.page_count) : null;
-        const snapshot = canonical && await db.prepare('SELECT layout_json,plan_json FROM resume_layout_snapshots WHERE task_id=? AND file_id=?').get(id,file.id);
+        const warningsJson = validateWarnings(warnings, file.page_count);
         let cleanSource, cleanDraft;
         try {
-          cleanSource = canonical ? verifyCanonicalCompletion(
-            {layout:JSON.parse(snapshot.layout_json),plan:JSON.parse(snapshot.plan_json)}, source, draft)
-            : validateResumeSource(source);
+          cleanSource = validateResumeSource(source);
           cleanDraft = validateResumeDraft(draft, cleanSource);
         } catch {
           throw resumeError(400, 'INVALID_DRAFT');
         }
-        const ocr = usesOcr(task.workflow_version);
-        const ocrPages = ocr ? JSON.parse(file.empty_pages_json ?? 'null') : null;
-        const ocrBlocks = cleanSource.version === 'resume-source-v2'
-          ? cleanSource.blocks.filter(block => block.sourceType === 'ocr') : [];
         if (cleanSource.fileId !== file.id || cleanSource.pageCount !== file.page_count || cleanSource.uploadedAt !== iso(file.uploaded_at) || cleanSource.expiresAt !== iso(file.expires_at) || cleanDraft.resumeId !== task.resume_id || cleanDraft.revision !== 1
-          || (dual && (cleanSource.version !== 'resume-source-v4' ||
-              cleanSource.blocks.some(block => block.sourceType === 'ocr')))
-          || (!dual && !canonical && (ocr ? cleanSource.version !== 'resume-source-v2' || !ocrBlocks.length : cleanSource.version !== 'resume-source-v1'))
-          || (task.workflow_version === 'resume-parse-v5' && ocrPages
-            && ocrBlocks.some(block => !ocrPages.includes(block.page)))) throw resumeError(400, 'INVALID_DRAFT');
+          || cleanSource.version !== 'resume-source-v4' || cleanSource.blocks.some(block => block.sourceType === 'ocr')) throw resumeError(400, 'INVALID_DRAFT');
         const covered = new Set(cleanDraft.sections.flatMap(s => s.items.flatMap(i => i.sourceBlockIds)));
         if (cleanSource.blocks.some(b => !covered.has(b.blockId))) throw resumeError(400, 'INVALID_DRAFT');
         const hidden = new Set(['phone', 'age', 'politicalStatus', 'politicalAffiliation', 'expectedSalary', 'salary']);
         if (cleanDraft.sections.some(s => s.items.some(i => i.included
           || i.facts.some(f => hidden.has(f.key) && f.included)
-          || (i.presentationHighlights !== undefined && (!supportsHighlights(task.workflow_version)
-            || !eligibleHighlightModule(s.kind) || i.presentationHighlights.some(highlight => highlight.selected
+          || (i.presentationHighlights !== undefined && (!eligibleHighlightModule(s.kind) || i.presentationHighlights.some(highlight => highlight.selected
               || highlight.origin !== 'source' || !highlightIsValid(s.kind, highlight, true))))))) {
           throw resumeError(400, 'INVALID_DRAFT');
         }
@@ -554,7 +494,7 @@ export function createResumeParseQueue({
       return await transaction(db, async () => {
         const row = await requireLease(id, token, false, true);
         const error = ERRORS.has(code) ? code : 'PARSE_FAILED';
-        const retry = retryable === true && ['PARSE_TIMEOUT', 'PARSE_FAILED','OCR_TIMEOUT'].includes(error) && row.attempt_count < maxAttempts;
+        const retry = retryable === true && ['PARSE_TIMEOUT', 'PARSE_FAILED'].includes(error) && row.attempt_count < maxAttempts;
         const status = retry ? 'QUEUED' : 'FAILED';
         await db.prepare('UPDATE resume_parse_tasks SET status=?,error_code=?,lease_token=NULL,lease_until=NULL,next_attempt_at=?,updated_at=? WHERE id=?').run(status, error, now() + 1000 * 2 ** (row.attempt_count - 1), now(), id);
         if (retry) await db.prepare("UPDATE resume_parse_tasks SET stage='queued',progress=0 WHERE id=?").run(id);

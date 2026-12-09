@@ -1,6 +1,6 @@
 # P0 Agent 简历解析执行计划
 
-**Spec:** [`../shared/resume-parsing-p0-spec.md`](../shared/resume-parsing-p0-spec.md)。本计划是 [`agent-resume-parsing-plan.md`](agent-resume-parsing-plan.md) 的 P0 可执行细化，范围只到人工核对后进入既有作品生成链路。
+**Spec:** [`2026-11-09-resume-parsing-p0-spec.md`](2026-11-09-resume-parsing-p0-spec.md)。本计划是 [`agent-resume-parsing-plan.md`](2026-11-09-agent-resume-parsing-plan.md) 的 P0 可执行细化，范围只到人工核对后进入既有作品生成链路。
 
 **交付判定：** 用户上传文本 PDF，Agent 真正调用文本模型完成语义分类和经历拆条；编辑页刷新后可预览原 PDF 和草稿；确认内容能进入既有生成图；删除/到期后私有源不可读；全套按 `AGENTS.md` 的测试通过。缺少真实模型密钥时以假模型完成端到端自动测试，明确记录真实供应商联调未验收。
 

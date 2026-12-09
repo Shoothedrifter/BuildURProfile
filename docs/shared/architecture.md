@@ -28,13 +28,13 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 新 Agent 简历使用 `GenerationBriefV4` / `DesignConfigV4`，其 `resume-v3.sections` 按用户确认顺序保存十模块条目，以及补充文字、命名链接和图片 ID。服务端按会话读取 `resumeId/revision` 对应草稿并重新投影；客户端不能自报新版本 content。Python 再做严格校验。兼容字段 `profile/projects/...` 从条目派生，作品渲染不重复展示兼容副本。
 
-像素世界风使用 `python-agent-v7` 和 `design.template.v2`，其他新固定模板使用 `python-agent-v6` 和 `design.template.v1`。两者复用 `resume.compose.v5` 和 `artifact.qa.v4`，内容组装验证并复制已确认字段。Worker 按任务版本分流，已有 v2–v6 任务继续按原版本处理。版本化 Schema 位于 `packages/contracts/schema`，Python 模型位于 `apps/agent/src/buildurprofile_agent/contracts.py`。
+三个固定模板共用 `python-agent-v12` 及 `design.template.v2`、`resume.compose.v5`、`artifact.qa.v4`。赛博头像和像素头像分别由 `python-agent-v6` 与 `python-agent-v11` 处理。版本化 Schema 位于 `packages/contracts/schema`，Python 模型位于 `apps/agent/src/buildurprofile_agent/contracts.py`。
 
-新图顺序为：校验输入 → 选择 Skill 计划 → 固定模板映射 → 注入确认内容 → 可选肖像 → 最终 QA → 提交配置。旧图保留评分节点。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
+基础作品依次校验输入、编排 Skills、映射固定模板、注入确认内容、质检并提交配置。赛博和像素肖像通过独立任务领取与交付。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
 
 简历上传后由独立队列与 `resume-parse-v8` LangGraph 工作流解析。Agent 并行发送 PyMuPDF 整页图与 pdfplumber 文本块至硅基流动，基于来源匹配条目，必要时仅就冲突询问裁判，然后调用独立的文案优化 Skill。Web 入库时核对租约、原件元数据、十栏目草稿与来源块引用。原生块保留坐标，视觉摘录记录页码。单路降级或未覆盖页只影响覆盖提示；无可用内容时解析失败。版本和配置见 [Agent 文档](../agent/README.md)。
 
-十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、块、草稿、历史和私有解析快照从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，已有任务按 ID 查询、取消和继续执行。
+十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、来源块、草稿与历史从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，任务可按 ID 查询和取消，退役版本的未完成任务在数据库升级时终止。
 
 校园经历和荣誉奖项按条目保存 `presentationHighlights`。来源定位和未勾选候选留在私有草稿。公开 `resume-v3` 省略该字段时兼容旧展示，空数组表示已关闭高亮，有值时只包含用户确认的成果。
 
@@ -50,7 +50,7 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 
 | 方法与相对路径 | 输入 / 输出 |
 | --- | --- |
-| `POST /lease` | `{workerId,waitMs?,supportsPresentationHighlights?}` → `204` 或任务：`id, leaseToken, workflowVersion, brief, config, portraitAssetId, styleId, outputAssetId` |
+| `POST /lease` | `{workerId,waitMs?,supportsPixelClothingAvatar?}` → `204` 或任务：`id, leaseToken, workflowVersion, brief, config, portraitAssetId, styleId, outputAssetId` |
 | `POST /heartbeat` | `{workerId}` → `{ok:true}`，更新 worker 就绪心跳 |
 | `POST /tasks/:id/heartbeat` | `{leaseToken}` → `{ok,cancelRequested}`，续租并检查取消 |
 | `GET /tasks/:id/output` | `x-agent-lease` → `{assetId,exists}`，查询可复用成图 |
@@ -61,15 +61,14 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 | `POST /tasks/:id/fail` | `{leaseToken,errorCode,retryable}` → `{ok}` |
 | `POST /tasks/:id/ack-cancel` | `{leaseToken}` → `{ok}` |
 | `POST /resume-tasks/lease` | `{workerId,waitMs?,supportedResumeWorkflows?}` → `204` 或解析任务及租约 |
-| `POST /resume-tasks/:id/layout-plan` | v6/v7 的 `x-agent-lease` 和 `resume-layout-v1`（最多 8 MiB）→ `{layout,plan}`。Web 验证原件哈希、文件归属、页数和期限，持久化不可变任务快照 |
-| `GET /resume-tasks/:id/layout-plan` | v6/v7 的 `x-agent-lease` → `{layout,plan}`，快照尚未创建时返回 `404` |
-| `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft}` → `{ok}`。v6/v7 必须提交与快照一致的 `resume-source-v3` |
+| `GET /resume-tasks/:id/source` | `x-agent-lease` → 私有 PDF 字节 |
+| `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft,warnings}` → `{ok}`，来源采用 `resume-source-v4` |
 
-除文件和图片传输外使用 JSON。旧解析 Worker 仍可使用 `supportsPresentationHighlights: true` 声明支持 v4/v5。v6/v7 仅由 `supportedResumeWorkflows` 显式包含该版本的 Worker 领取。生成 Worker 继续通过 `supportsPresentationHighlights` 和 `supportsPixelWorld` 声明支持的合同。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
+除文件和图片传输外使用 JSON。解析队列只发放 v8 任务；显式声明其他版本的 Worker 领不到任务。生成队列通过 `supportsPixelClothingAvatar` 确认 Worker 能执行像素头像任务。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
 
 ## 可靠性与存储
 
-任务具有会话所有者、幂等键、工作流版本、次数、状态、租约和退避时间。执行中每 15 秒续租。每次尝试使用独立 checkpoint 线程，写结果前核对租约。解析进入节点时更新阶段，百分比表示已完成进度。重试重新执行编排，并可在新租约下读回同一解析任务的私有快照，或通过资产 ID 复用已写入的成图。
+任务具有会话所有者、幂等键、工作流版本、次数、状态、租约和退避时间。执行中每 15 秒续租。每次尝试使用独立 checkpoint 线程，写结果前核对租约。解析进入节点时更新阶段，百分比表示已完成进度。重试重新执行编排；头像可通过资产 ID 复用已写入的成图。
 
 排队任务可立即取消，运行中任务标记取消并尽力终止外部请求。已发出的供应商调用可能计费，取消不承诺退款。限流和暂不可用有限重试，超时不自动重试以降低重复计费风险。
 
@@ -79,10 +78,10 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 
 补充图片上传保存在私有 `resume_images`，按真实格式与尺寸校验：PNG/JPEG/WebP、1–8000 像素、单张 5 MiB、每条 6 张、整份 24 张且合计 50 MiB。原 PDF、来源块、草稿与这批图片沿用上传起 30 天期限。取消未保存的图片或保存时移除原引用会释放对应图片；未保存上传的列表与删除接口（属主的 `GET /api/resumes/:id/images`、`DELETE /api/resumes/:id/images/:imageId`）保留，但核对页已不提供恢复入口；不在保存时批量清除另一编辑页面的未提交图片，且删除时再次拒绝已保存引用。孤立上传最迟随原简历到期清除。
 
-生成入队在同一事务中复制已选图片到 `showcase_media` 并写 `generation_media`，生成 brief/config/checkpoint 通过 ID 引用补充图片。每份简历最多关联一个有效项目。首次成功生成创建项目并关联 `project_media`，再生成时只更新该项目的配置，沿用已有订单和发布权益。入队锁定简历并记录最新任务和项目版本，完成时核验简历版本、项目版本和任务归属。作品手动保存也核验项目版本。暖调马卡龙选择原图直出时，Web 在生成完成时将照片内嵌到作品配置。浏览器恢复成功任务时读取项目当前配置与权益。Wibi 肖像继续仅供本机演示，不自动保存为可付费交付项目。
+生成入队在同一事务中复制已选图片到 `showcase_media` 并写 `generation_media`，生成 brief/config/checkpoint 通过 ID 引用补充图片。每份简历最多关联一个有效项目。首次成功生成创建项目并关联 `project_media`，再生成时只更新该项目的配置，沿用已有订单和发布权益。入队锁定简历并记录最新任务和项目版本，完成时核验简历版本、项目版本和任务归属。作品手动保存也核验项目版本。暖调马卡龙选择原图直出时，Web 在生成完成时将照片内嵌到作品配置。浏览器恢复成功任务时读取项目当前配置与权益。
 
 作品图片按项目生命周期保留，删除原简历不影响作品。属主通过 `/api/showcase-media/:id` 预览；分享通过 `/api/shares/:token/media/:id` 读取，并校验令牌、付款、项目和快照引用。旧分享快照可保留更新前的图片；撤销、过期、删项目后即时拒绝。导出的单文件 HTML 内嵌作品图片，不依赖私有 PDF 路由。未形成项目的复制品最多保留 30 天；清理为有界批次，有效运行租约在到期边界完成前受保护，废弃排队任务到期转失败。项目删除或旧分享失效后，按引用关系释放无主作品图片。
 
-像素头像任务使用基础作品配置和当前会话所属照片资产 ID。新任务按 `supportsPixelClothingAvatar` 能力领取 `python-agent-v11`。已入队的 v8、v9、v10 任务分别按 `supportsPixelLayerAvatar`、`supportsPixelDetailedAvatar`、`supportsPixelLayeredHairAvatar` 能力领取。Agent 只将预处理后的一张照片和分类问题发送给 Cloudflare，识别结果和分布只用于本次合成，checkpoint 记录输出资产 ID 和配方版本。分层任务复用已有有效候选，有输出 ID 但已失效的任务直接提示过期。成图仍是任务资产，只有当前会话能读取。浏览器在内存中将选用的头像合入预览，并等待生成与图片加载完成后一起展示作品集。项目写入与分享快照继续使用默认角色。单文件 HTML 导出可附带 `pixelAvatarAssetId`，下载时再次核对项目和头像的会话归属、任务完成状态、v10 / v11 原创配方、像素风格及资产有效期，再内嵌 PNG/WebP；头像不写入项目或分享快照。
+像素头像任务使用基础作品配置和当前会话所属照片资产 ID。新任务按 `supportsPixelClothingAvatar` 能力领取 `python-agent-v11`。Agent 只将预处理后的一张照片和分类问题发送给 Cloudflare，识别结果和分布只用于本次合成，checkpoint 记录输出资产 ID 和配方版本。分层任务复用已有有效候选，有输出 ID 但已失效的任务直接提示过期。成图仍是任务资产，只有当前会话能读取。浏览器在内存中将选用的头像合入预览，并等待生成与图片加载完成后一起展示作品集。项目写入与分享快照继续使用默认角色。单文件 HTML 导出可附带 `pixelAvatarAssetId`，下载时再次核对项目和头像的会话归属、任务完成状态、v10 / v11 原创配方、像素风格及资产有效期，再内嵌 PNG/WebP；头像不写入项目或分享快照。
 
 三个固定模板作品集的原简历下载：生成完成后的 Web 交付阶段将原始 PDF 复制进项目配置 `publicResume`，供访客下载及离线 HTML 内嵌。该附件不进入生成任务或 Agent checkpoint，按项目生命周期保存，独立于私有解析源的 30 天保留期限。上传及生成页面披露整份原简历进入作品，不能把这份公开附件视为已选字段投影。

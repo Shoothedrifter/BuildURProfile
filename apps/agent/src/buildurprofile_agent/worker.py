@@ -12,13 +12,13 @@ from typing import Any
 
 from .logging_config import event
 from .graph import SUPPORTED_WORKFLOWS, build_generation_graph, task_input
-from .graphs.resume_parse import ResumeParseFailure, build_resume_parse_graph, resume_parse_failure
+from .resume_dual.errors import ResumeParseFailure, resume_parse_failure
 from .resume_dual.workflow import build_dual_resume_graph
 from .providers.base import ImageProviderError
 from .providers.text_model import build_text_model
 from .skills.registry import SkillRegistry, default_registry
 from .transport.node_api import (
-    AgentTask, CancelRequested, DUAL_RESUME_WORKFLOW, LeaseLost, NodeAgentClient, RESUME_WORKFLOWS, ResumeParseTask,
+    AgentTask, CancelRequested, DUAL_RESUME_WORKFLOW, LeaseLost, NodeAgentClient, ResumeParseTask,
 )
 
 log = logging.getLogger(__name__)
@@ -37,8 +37,7 @@ def failure_code(error: Exception) -> tuple[str, bool]:
 
 async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
                        registry: SkillRegistry, checkpointer: Any, worker_id: str = "agent_test",
-                       *, pixel_provider: Any = None, pixel_vision: Any = None,
-                       pixel_detailed_vision: Any = None, pixel_layered_hair_vision: Any = None, pixel_clothing_vision: Any = None) -> None:
+                       *, pixel_clothing_vision: Any = None) -> None:
     processing: asyncio.Task | None = None
     reason: list[Exception] = []
 
@@ -67,9 +66,6 @@ async def process_task(task: AgentTask, client: NodeAgentClient, provider: Any,
         if task.workflow_version not in SUPPORTED_WORKFLOWS:
             raise ValueError("SKILL_VERSION_MISMATCH")
         graph = build_generation_graph(task, client, provider, registry, checkpointer=checkpointer,
-                                       pixel_provider=pixel_provider, pixel_vision=pixel_vision,
-                                       pixel_detailed_vision=pixel_detailed_vision,
-                                       pixel_layered_hair_vision=pixel_layered_hair_vision,
                                        pixel_clothing_vision=pixel_clothing_vision)
         processing = asyncio.create_task(graph.ainvoke(task_input(task), config={"configurable": {
             "thread_id": f"{task.id}:{task.lease_token}"}}))
@@ -117,7 +113,6 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
     heart: asyncio.Task | None = None
 
     run = None
-    dual = task.workflow_version == DUAL_RESUME_WORKFLOW
 
     async def renew() -> None:
         while True:
@@ -137,10 +132,9 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
                 return
 
     try:
-        if task.workflow_version not in RESUME_WORKFLOWS:
+        if task.workflow_version != DUAL_RESUME_WORKFLOW:
             raise ValueError("SKILL_VERSION_MISMATCH")
-        build = build_dual_resume_graph if dual else build_resume_parse_graph
-        run = build(task, client, model, registry, checkpointer=checkpointer)
+        run = build_dual_resume_graph(task, client, model, registry, checkpointer=checkpointer)
         state = {"task_id": task.id, "file_id": task.file_id, "resume_id": task.resume_id,
                  "workflow_version": task.workflow_version, "stage": "queued"}
         processing = asyncio.create_task(run.graph.ainvoke(state, config={"configurable": {
@@ -150,9 +144,8 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
         status = await client.heartbeat_resume(task)
         if status.get("cancelRequested"):
             raise CancelRequested("Resume parsing was cancelled")
-        metadata = {"warnings": run.warnings} if dual else {}
-        if not await client.complete_resume(task, run.source.model_dump(exclude_none=dual),
-                                            run.draft.model_dump(exclude_none=True), **metadata):
+        if not await client.complete_resume(task, run.source.model_dump(exclude_none=True),
+                                            run.draft.model_dump(exclude_none=True), warnings=run.warnings):
             raise LeaseLost("Resume completion lost its lease")
         event(log, logging.INFO, "resume_completed", task_id=task.id, workflow=task.workflow_version)
     except asyncio.CancelledError:
@@ -181,7 +174,7 @@ async def process_resume_task(task: ResumeParseTask, client: NodeAgentClient, mo
             heart.cancel()
             with suppress(asyncio.CancelledError):
                 await heart
-        if dual and run is not None:
+        if run is not None:
             with suppress(Exception):
                 await run.close()
 
@@ -243,25 +236,18 @@ async def consume_tasks(client, worker_id, lease, process, poll_seconds):
 
 async def worker_loop(client: NodeAgentClient, provider: Any, checkpointer: Any,
                       *, registry: SkillRegistry | None = None,
-                      worker_id: str | None = None, poll_seconds: float = 2.0, wait_ms: int = 20_000, pixel_provider: Any = None,
-                      pixel_vision: Any = None, pixel_detailed_vision: Any = None,
-                      pixel_layered_hair_vision: Any = None, pixel_clothing_vision: Any = None) -> None:
+                      worker_id: str | None = None, poll_seconds: float = 2.0, wait_ms: int = 20_000,
+                      pixel_clothing_vision: Any = None) -> None:
     registry = registry or default_registry()
     worker_id = worker_id or f"agent_{socket.gethostname().split('.')[0]}_{uuid.uuid4().hex[:8]}"
     if len(worker_id) > 100 or not all(c.isalnum() or c in "_-" for c in worker_id):
         raise ValueError("Invalid AGENT_WORKER_ID")
     async def lease():
         return await client.lease(worker_id, wait_ms=wait_ms,
-            supports_pixel_layer_avatar=pixel_vision is not None,
-            supports_pixel_detailed_avatar=pixel_detailed_vision is not None,
-            supports_pixel_layered_hair_avatar=pixel_layered_hair_vision is not None,
             supports_pixel_clothing_avatar=pixel_clothing_vision is not None)
 
     async def process(task):
         await process_task(task, client, provider, registry, checkpointer, worker_id,
-                           pixel_provider=pixel_provider, pixel_vision=pixel_vision,
-                           pixel_detailed_vision=pixel_detailed_vision,
-                           pixel_layered_hair_vision=pixel_layered_hair_vision,
                            pixel_clothing_vision=pixel_clothing_vision)
 
     await consume_tasks(client, worker_id, lease, process, poll_seconds)

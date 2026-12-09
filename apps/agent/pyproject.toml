@@ -18,7 +18,6 @@ dependencies = [
   "cloudflare>=5,<7",
   "pdfplumber>=0.11,<1",
   "pymupdf>=1.26,<2",
-  "pypdfium2>=5.15.2,<6",
   "langgraph-checkpoint-postgres>=3,<4",
   "psycopg[binary,pool]>=3.2,<4",
 ]
@@ -34,7 +33,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 buildurprofile_agent = [
-  "resources/canonical-resume/*.json",
   "resources/pixel-avatar-v1/*.png",
   "resources/pixel-avatar-v1/manifest.json",
   "resources/pixel-avatar-v2/artwork.json",

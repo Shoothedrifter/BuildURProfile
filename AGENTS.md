@@ -4,7 +4,7 @@
 
 ## 模块职责
 
-- `apps/web`：Next.js（App Router）全栈应用；上传 PDF 并核对 Agent 草稿，浏览器解析入口已退役，历史作品与已入队任务保留兼容；服务端通过 Route Handlers 提供会话、CSRF、私有 PDF、项目、任务、资产、支付核实、交付与内部 Agent 接口。
+- `apps/web`：Next.js（App Router）全栈应用；上传 PDF 并核对 Agent 草稿，浏览器解析入口已退役，历史作品和草稿保留读取及编辑兼容；服务端通过 Route Handlers 提供会话、CSRF、私有 PDF、项目、任务、资产、支付核实、交付与内部 Agent 接口。
 - `apps/launcher`：服务启动、联调编排、集成测试与容器化部署入口（负责协调启动 Next.js Web 与 Python LangGraph Agent）。
 - `apps/agent`：Python FastAPI + LangGraph；通过私有 HTTP 协议领取任务并调用版本化 Skills。无照片作品同样必须经过图执行。
 - `packages/contracts`：展示合同、运行时校验、JSON Schema 和黄金样例。
@@ -44,8 +44,8 @@
 - Web 前端的 `setState(fn)` / `setDraft(fn)` updater 必须是纯函数：`npm run dev` 默认开启 React StrictMode，渲染与 updater 会被重复调用，在 updater 里读写 ref、Map 或撤销点会静默丢失；副作用放在事件处理函数里，页面测试 helper 默认包 `<StrictMode>` 渲染以对齐 dev 行为。
 - Skill 声明稳定 ID、版本、输入输出、能力和超时；能力按需授予，不提供支付、数据库、任意 shell 或文件系统访问。
 - 修改 Skill 合同或输出时同步更新相关工作流版本、Schema 与测试，避免旧任务混用新规则。
-- 旧配方仅用于兼容已入队任务，不是当前像素头像的依赖。
-- 像素世界风使用 `python-agent-v7` 生成带原创默认角色的免费基础作品。新的个人像素头像任务使用 `python-agent-v11`，Cloudflare 只提供可见造型的枚举分类，Agent 使用固定设计图层合成候选。已入队的 v7、v8、v9、v10 肖像任务使用各自的配方。本地与生产由同一个 Web 开关 `PIXEL_AVATAR_ENABLED=1` 启用；个人头像用于会话内编辑预览；单文件 HTML 导出可内嵌当前会话已完成的原创 v10 / v11 像素头像，服务端校验归属、来源与有效期，正式分享仍使用默认角色。选择照片生成时，等待头像生成并加载完成后再展示整个作品集。
+- PDF 首次解析和重解析统一使用 `resume-parse-v8`；三个固定模板的基础作品统一由 `python-agent-v12` 生成。赛博头像和像素头像各自独立入队，版本分别是 `python-agent-v6` 和 `python-agent-v11`。
+- 像素世界风基础作品使用原创默认角色。新的个人像素头像使用 Cloudflare 对可见造型做枚举分类，由 Agent 合成固定图层。Web 开关 `PIXEL_AVATAR_ENABLED=1` 同时控制本地和生产环境。选择生成个人像素头像后，等待头像生成并加载完成再展示作品集。有效的同会话 v10 / v11 原创成图可嵌入单文件 HTML，服务端核对归属、来源和有效期。正式分享使用默认角色。
 - 支付事实只接受支付宝签名通知或签名查单，并核对订单、金额及商户身份；不接受客户端或 Agent 自报，不手工修改数据库模拟实付。
 - 免费生成、预览、编辑和单文件 HTML 导出不授予正式分享资格。导出由服务端校验项目所属会话，分享资格、过期和撤销由服务端校验，失败重试不得重复收费。
 - 自动测试与收银台展示均不能证明真实付款或公网回调已验收；上线要求见[支付文档](docs/api/payment.md)。

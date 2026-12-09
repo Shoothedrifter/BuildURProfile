@@ -1,8 +1,3 @@
-import type { DesignConfig, JobRole, ResumeContent, StructuredResumeV1, StyleVector } from "../../contracts/src/config.ts";
-import { isAssessmentComplete, scoreAnswers } from "./assessment.ts";
-import { styleToConfig } from "./mapping.ts";
-import { COMPATIBLE_AVATAR_RECIPE_IDS } from "./avatar-catalog.ts";
-
 export type SkillRuntime = "browser" | "api" | "worker";
 export type SkillUsage = "preview" | "commercial";
 export type SkillCapability = "readPortrait" | "storeOutput" | "outputExists" | "existingOutput" | "imageProvider" | "loadStyleRecipe";
@@ -29,72 +24,6 @@ const knownCapabilities = new Set<SkillCapability>([
 ]);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const isString = (value: unknown): value is string => typeof value === "string";
-const validVector = (value: unknown): value is StyleVector => isRecord(value) &&
-  ["E", "K", "P", "S"].every((key) => typeof value[key] === "number" && Number.isFinite(value[key]) && value[key] >= 0 && value[key] <= 1) &&
-  ["cool", "neutral", "warm", "vivid"].includes(String(value.PChoice));
-const validConfig = (value: unknown): value is DesignConfig => isRecord(value) && validVector(value.styleVector) &&
-  ["dark-tech", "light-minimal", "high-saturation"].includes(String(value.skin)) &&
-  isRecord(value.marquee) && isRecord(value.stackedCards) && isRecord(value.content) &&
-  isRecord(value.content.profile) && isRecord(value.content.expertise) && Array.isArray(value.content.projects);
-const validTextList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 100 && value.every(isString);
-const resumeModules = ["selfEvaluation", "education", "workExperience", "projects", "awards", "campusExperience", "skills", "other"] as const;
-const validFact = (value: unknown): boolean => isRecord(value) && Object.keys(value).every((key) => ["key", "label", "value"].includes(key)) &&
-  ["key", "label", "value"].every((key) => isString(value[key]));
-const validEntry = (value: unknown): boolean => isRecord(value) && Object.keys(value).every((key) => ["title", "details", "facts"].includes(key)) &&
-  isString(value.title) && isString(value.details) && Array.isArray(value.facts) && value.facts.length <= 100 && value.facts.every(validFact);
-function validResume(value: unknown): value is StructuredResumeV1 {
-  return isRecord(value) && value.version === "resume-v1" &&
-    Object.keys(value).every((key) => ["version", "basicInfo", "jobIntent", ...resumeModules].includes(key)) &&
-    ["basicInfo", "jobIntent"].every((key) => Array.isArray(value[key]) && value[key].length <= 100 && value[key].every(validFact)) &&
-    resumeModules.every((key) => Array.isArray(value[key]) && value[key].length <= 100 && value[key].every(validEntry));
-}
-
-function publicResume(resume: StructuredResumeV1): StructuredResumeV1 {
-  const fact = (value: StructuredResumeV1["basicInfo"][number]) => ({ key: value.key, label: value.label, value: value.value });
-  const entry = (value: StructuredResumeV1["awards"][number]) => ({ title: value.title, details: value.details, facts: value.facts.map(fact) });
-  return { version: "resume-v1", basicInfo: resume.basicInfo.map(fact), jobIntent: resume.jobIntent.map(fact),
-    selfEvaluation: resume.selfEvaluation.map(entry), education: resume.education.map(entry),
-    workExperience: resume.workExperience.map(entry), projects: resume.projects.map(entry), awards: resume.awards.map(entry),
-    campusExperience: resume.campusExperience.map(entry), skills: resume.skills.map(entry), other: resume.other.map(entry) };
-}
-function validContent(value: unknown): value is ResumeContent {
-  if (!isRecord(value) || !isRecord(value.profile) || !isRecord(value.expertise) || !Array.isArray(value.projects)) return false;
-  const { profile, expertise, projects } = value;
-  return ["name", "role", "location", "availability", "intro", "summary", "email"].every((key) => isString(profile[key])) &&
-    ["eyebrow", "headline", "summary"].every((key) => isString(expertise[key])) &&
-    validTextList(expertise.skills) && validTextList(expertise.disciplines) && projects.length <= 100 &&
-    projects.every((project) => isRecord(project) &&
-      ["id", "index", "title", "category", "year", "description"].every((key) => isString(project[key])) &&
-      ["mint", "lilac", "peach"].includes(String(project.visual)) && validTextList(project.tags) &&
-      (project.image === undefined || isString(project.image)) && (project.link === undefined || isString(project.link))) &&
-    ["workExperience", "campusExperience", "education"].every((key) => value[key] === undefined || validTextList(value[key])) &&
-    (value.resume === undefined || validResume(value.resume));
-}
-
-function publicContent(content: ResumeContent): ResumeContent {
-  const text = (value: unknown) => typeof value === "string" ? value : "";
-  const list = (value: unknown) => Array.isArray(value) ? value.filter(isString).slice(0, 100) : [];
-  return {
-    profile: Object.fromEntries(["name", "role", "location", "availability", "intro", "summary", "email"]
-      .map((key) => [key, text(content.profile[key as keyof typeof content.profile])])) as ResumeContent["profile"],
-    expertise: { eyebrow: text(content.expertise.eyebrow), headline: text(content.expertise.headline),
-      summary: text(content.expertise.summary), skills: list(content.expertise.skills), disciplines: list(content.expertise.disciplines) },
-    projects: content.projects.map((project) => ({ id: text(project.id), index: text(project.index), title: text(project.title),
-      category: text(project.category), year: text(project.year), description: text(project.description), tags: list(project.tags),
-      visual: project.visual, ...(project.image ? { image: project.image } : {}), ...(project.link ? { link: project.link } : {}) })),
-    workExperience: list(content.workExperience), campusExperience: list(content.campusExperience), education: list(content.education),
-    ...(content.resume?.version === "resume-v1" ? { resume: publicResume(content.resume) } : {})
-  };
-}
-
-/** Only explicit short headings become marquee labels; no truncation or invented prose. */
-function skillShortLabels(skills: readonly string[]): string[] {
-  return skills.flatMap((skill) => {
-    const heading = skill.match(/^([^\n：:]{1,24})\s*[:：]/u)?.[1]?.trim();
-    return heading ? [heading] : [];
-  });
-}
 
 function metadata(definition: SkillDescriptor) {
   return { id: definition.id, version: definition.version, runtime: [...definition.runtime],
@@ -169,62 +98,4 @@ export function createSkillRegistry() {
       }
     }
   };
-}
-
-const internal: SkillLicense = { id: "BuildURProfile-internal", commercialAllowed: true };
-const wibi: SkillLicense = { id: "MIT AND LicenseRef-Wibi-Personal-NonCommercial-1.0", commercialAllowed: false };
-
-export function createDefaultSkillRegistry() {
-  const registry = createSkillRegistry();
-  registry.register({ id: "assessment.score.v1", version: "1.0.0", runtime: ["browser", "worker"], capabilities: [],
-    timeoutMs: 1_000, license: internal,
-    validateInput: (input) => isRecord(input) && isRecord(input.answers) && isAssessmentComplete(input.answers as Record<string, number>),
-    validateOutput: (output) => isRecord(output) && validVector(output.vector),
-    execute: ({ answers }: { answers: Record<string, number> }) => ({ vector: scoreAnswers(answers) }) });
-  registry.register({ id: "design.map.v1", version: "1.0.0", runtime: ["browser", "worker"], capabilities: [],
-    timeoutMs: 1_000, license: internal,
-    validateInput: (input) => isRecord(input) && validVector(input.vector) &&
-      ["ui-ux-designer", "frontend-creative-developer", "brand-motion-copy"].includes(String(input.role)),
-    validateOutput: (output) => isRecord(output) && validConfig(output.config),
-    execute: ({ vector, role }: { vector: StyleVector; role: JobRole }) => ({ config: styleToConfig(vector, role) }) });
-  registry.register({ id: "resume.compose.v2", version: "2.0.0", runtime: ["browser", "worker"], capabilities: [],
-    timeoutMs: 1_000, license: internal,
-    validateInput: (input) => isRecord(input) && validConfig(input.config) && validContent(input.content),
-    validateOutput: (output) => isRecord(output) && validConfig(output.config) && !isRecord(output.config.content.sourceRefs),
-    execute: ({ config, content }: { config: DesignConfig; content: ResumeContent }) => {
-      const clean = publicContent(content);
-      return { config: { ...config, marquee: { ...config.marquee, items: skillShortLabels(clean.expertise.skills) }, content: clean } };
-    } });
-  registry.register({ id: "avatar.wibi.v1", version: "1.0.0", runtime: ["worker"],
-    capabilities: ["readPortrait", "storeOutput", "outputExists", "existingOutput", "imageProvider", "loadStyleRecipe"],
-    timeoutMs: 30 * 60 * 1_000, license: wibi,
-    validateInput: (input) => isRecord(input) && isString(input.taskId) && isString(input.portraitAssetId) && isString(input.styleId) &&
-      COMPATIBLE_AVATAR_RECIPE_IDS.some((id) => id === input.styleId),
-    validateOutput: (output) => isRecord(output) && isString(output.outputAssetId) && isString(output.recipeVersion),
-    execute: async ({ taskId, portraitAssetId, styleId, leaseToken }: { taskId: string; portraitAssetId: string; styleId: string; leaseToken?: string },
-      tools: any, { signal }: { signal: AbortSignal }) => {
-      const recipe = tools.loadStyleRecipe(styleId) as { id: string; version: string };
-      if (!recipe || recipe.id !== styleId || !isString(recipe.version)) throw new Error("Wibi 风格配方无效。");
-      const existing = tools.existingOutput(taskId);
-      if (existing && tools.outputExists(existing)) return { outputAssetId: existing, recipeVersion: recipe.version };
-      const portrait = tools.readPortrait(portraitAssetId);
-      const image = await tools.imageProvider.edit({ portrait, recipe, signal });
-      if (signal.aborted) throw new Error("肖像生成已取消。");
-      const outputAssetId = tools.storeOutput(taskId, image, leaseToken);
-      if (!tools.outputExists(outputAssetId)) throw new Error("成图未通过资产校验。");
-      return { outputAssetId, recipeVersion: recipe.version };
-    } });
-  registry.register({ id: "artifact.qa.v1", version: "1.0.0", runtime: ["worker"], capabilities: ["outputExists"],
-    timeoutMs: 1_000, license: internal,
-    validateInput: (input) => isRecord(input) && validConfig(input.config),
-    validateOutput: (output) => isRecord(output) && output.ok === true,
-    execute: ({ config, portraitAssetId, styleId, outputAssetId }: { config: DesignConfig; portraitAssetId?: string; styleId?: string; outputAssetId?: string }, tools: any) => {
-      if ("sourceRefs" in config.content) throw new Error("产物包含 PDF 来源片段。");
-      if (portraitAssetId && (!styleId || !outputAssetId || !tools.outputExists(outputAssetId))) {
-        throw new Error("首屏肖像缺失或无效。");
-      }
-      if (!portraitAssetId && (styleId || outputAssetId)) throw new Error("无肖像任务包含了肖像产物。");
-      return { ok: true };
-    } });
-  return registry;
 }

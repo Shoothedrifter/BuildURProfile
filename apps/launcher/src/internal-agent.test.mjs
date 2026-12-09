@@ -1,4 +1,3 @@
-import { seedLegacyPortrait } from "./test-fixtures/legacy-portrait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -6,19 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createGenerationService } from "../../../packages/storage/src/generations.mjs";
-import { styleToConfig } from "../../../packages/skills/src/mapping.ts";
 import { createPaymentHttpServer, createRequestHandler, dispatchWebRequest } from "../../web/src/server/http.mjs";
 
 const token = "a".repeat(64);
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=", "base64");
-const brief = { role: "frontend-creative-developer", answers: { "e-presence": 2, "e-type": 2,
-  "k-pace": 2, "k-cards": 2, "p-tone": 0, "p-strength": 2, "s-browse": 2, "s-control": 2 },
-content: { profile: { name: "测试用户", role: "", location: "", availability: "", intro: "", summary: "", email: "" },
-  expertise: { eyebrow: "", headline: "", summary: "", skills: [], disciplines: [] }, projects: [] } };
-const vector = { E: 0.5, K: 0.5, P: 0.5, S: 0.5, PChoice: "cool" };
+const published = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;
+for (const section of published.content.resume.sections) for (const item of section.items) item.supplement.images = [];
+const brief = { role: "frontend-creative-developer", templateId: "cyber-creator-v1",
+  content: { ...published.content, profile: { ...published.content.profile, name: "测试用户" } } };
 function config() {
-  const mapped = styleToConfig(vector, "frontend-creative-developer");
-  return { ...mapped, content: brief.content };
+  return { ...published, templateId: brief.templateId, content: brief.content };
 }
 function jsonHeaders(extra = {}) { return { authorization: `Bearer ${token}`, "content-type": "application/json", ...extra }; }
 async function post(base, path, body, headers = {}) {
@@ -53,7 +49,7 @@ test("internal Agent bridge requires token and leases only the versioned public 
     assert.equal(leaseResponse.status, 200);
     const leased = await leaseResponse.json();
     assert.equal(leased.id, task.id);
-    assert.equal(leased.workflowVersion, "python-agent-v2");
+    assert.equal(leased.workflowVersion, "python-agent-v12");
     assert.equal(leased.brief.content.profile.name, "测试用户");
     assert.equal(leased.config, null);
     assert.ok(!JSON.stringify(leased).includes("owner_session_id"));
@@ -80,149 +76,6 @@ test("internal Agent bridge requires token and leases only the versioned public 
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await db.close(); rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("internal Agent bridge leases a queued v5 template generation", async () => {
-  const root = mkdtempSync(join(tmpdir(), "burp-v5-bridge-"));
-  const db = await openDatabase();
-  await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
-  const fixture = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
-  const task = await generationService.enqueue("owner", { config: { ...fixture.expected.config, templateId: "cyber-creator-v1" }, idempotencyKey: "v5-lease" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService,
-    agentToken: token, secret: Buffer.alloc(32, 7) });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const response = await post(`http://127.0.0.1:${server.address().port}`, "/_internal/agent/lease", { workerId: "python-v5" });
-    assert.equal(response.status, 200);
-    const leased = await response.json();
-    assert.equal(leased.id, task.id);
-    assert.equal(leased.workflowVersion, "python-agent-v6");
-    assert.equal((await generationService.getTask("owner", task.id)).status, "RUNNING");
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-    await db.close(); rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("Pixel World lease skips workers without support", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "burp-pixel-bridge-"));
-  const db = await openDatabase();
-  const time = Date.now();
-  let now = time;
-  await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, time + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: root, now: () => now, leaseMs: 500 });
-  const { input } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
-  for (const section of input.content.resume.sections) for (const item of section.items) item.supplement.images = [];
-  const pixel = await generationService.enqueue("owner", {
-    brief: { role: input.role, content: input.content, templateId: "pixel-world-v1" }, idempotencyKey: "pixel"
-  });
-  now++;
-  const cyber = await generationService.enqueue("owner", {
-    brief: { role: input.role, content: input.content, templateId: "cyber-creator-v1" }, idempotencyKey: "cyber"
-  });
-  const server = createPaymentHttpServer({ db, service: {}, generationService,
-    agentToken: token, secret: Buffer.alloc(32, 7) });
-  t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-  try {
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const legacy = { workerId: "old", supportsPresentationHighlights: true };
-    assert.equal((await (await post(base, "/_internal/agent/lease", legacy)).json()).id, cyber.id);
-    assert.equal((await post(base, "/_internal/agent/lease", legacy)).status, 204);
-    assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(pixel.id)).attempt_count, 0);
-    const lease = await (await post(base, "/_internal/agent/lease", { ...legacy, supportsPixelWorld: true })).json();
-    assert.equal(lease.id, pixel.id);
-    assert.equal(lease.workflowVersion, "python-agent-v7");
-    now += 501;
-    assert.equal((await post(base, `/_internal/agent/tasks/${pixel.id}/complete`, { leaseToken: lease.leaseToken })).status, 409);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-  }
-});
-
-test("Pixel World workers lease only their advertised avatar versions", async t => {
-  const root = mkdtempSync(join(tmpdir(), "burp-pixel-layer-bridge-"));
-  const db = await openDatabase();
-  t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
-  let now = Date.now();
-  await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true, now: () => now });
-  const { input, expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
-  const config = { ...expected.config, templateId: "pixel-world-v1" };
-  for (const section of config.content.resume.sections) for (const item of section.items) item.supplement.images = [];
-  const photo = await service.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
-  const currentAvatar = await service.enqueue("owner", { config, portraitAssetId: photo.id, idempotencyKey: "current" });
-  now++;
-  const detailedAvatar = await service.enqueue("owner", { config, portraitAssetId: photo.id, idempotencyKey: "detailed" });
-  await db.prepare("UPDATE generations SET workflow_version='python-agent-v9' WHERE id=?").run(detailedAvatar.id);
-  now++;
-  const layeredAvatar = await service.enqueue("owner", { config, portraitAssetId: photo.id, idempotencyKey: "layered" });
-  await db.prepare("UPDATE generations SET workflow_version='python-agent-v8' WHERE id=?").run(layeredAvatar.id);
-  now++;
-  const baseWork = await service.enqueue("owner", { brief: { role: input.role, content: config.content, templateId: config.templateId }, idempotencyKey: "base" });
-  const request = agentRequests(db, service);
-  const worker = { workerId: "pixel", supportsPixelWorld: true, supportsPresentationHighlights: true };
-  const baseLease = await (await request("lease", worker)).json();
-  assert.equal(baseLease.id, baseWork.id);
-  assert.equal(baseLease.workflowVersion, "python-agent-v7");
-  assert.equal((await request("lease", worker)).status, 204);
-  assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(detailedAvatar.id)).attempt_count, 0);
-  assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(layeredAvatar.id)).attempt_count, 0);
-  assert.equal((await request(`tasks/${baseWork.id}/complete`, { leaseToken: baseLease.leaseToken, config })).status, 200);
-  assert.ok((await service.getTask("owner", baseWork.id)).projectId);
-
-  const layeredLease = await (await request("lease", { ...worker, supportsPixelLayerAvatar: true })).json();
-  assert.equal(layeredLease.id, layeredAvatar.id);
-  assert.equal(layeredLease.workflowVersion, "python-agent-v8");
-  assert.equal((await request("lease", { ...worker, supportsPixelLayerAvatar: true })).status, 204);
-  assert.equal((await request("lease", { ...worker, supportsPixelDetailedAvatar: "true" })).status, 204);
-  assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(detailedAvatar.id)).attempt_count, 0);
-  const detailedLease = await (await request("lease", { ...worker, supportsPixelDetailedAvatar: true })).json();
-  assert.equal(detailedLease.id, detailedAvatar.id);
-  assert.equal(detailedLease.workflowVersion, "python-agent-v9");
-  const olderWorker = { ...worker, supportsPixelLayerAvatar: true, supportsPixelDetailedAvatar: true };
-  assert.equal((await request("lease", olderWorker)).status, 204);
-  assert.equal((await request("lease", { ...olderWorker, supportsPixelLayeredHairAvatar: "true" })).status, 204);
-  assert.equal((await request("lease", { workerId: worker.workerId, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true })).status, 204);
-  assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(currentAvatar.id)).attempt_count, 0);
-  assert.equal((await request("lease", { ...olderWorker, supportsPixelLayeredHairAvatar: true })).status, 204);
-  assert.equal((await request("lease", { ...olderWorker, supportsPixelClothingAvatar: "true" })).status, 204);
-  assert.equal((await request("lease", { workerId: worker.workerId, supportsPixelClothingAvatar: true })).status, 204);
-  const currentResponse = await request("lease", { ...worker, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
-  assert.equal(currentResponse.status, 200);
-  const currentLease = await currentResponse.json();
-  assert.equal(currentLease.id, currentAvatar.id);
-  assert.equal(currentLease.workflowVersion, "python-agent-v11");
-
-  const avatarLeases = [layeredLease, detailedLease, currentLease];
-  for (const avatarLease of avatarLeases) {
-    assert.equal(avatarLease.brief, null);
-    const { id, leaseToken } = avatarLease;
-    const path = `tasks/${id}`;
-    const complete = `${path}/complete`;
-    assert.equal((await request(complete, { leaseToken, config })).status, 409);
-    const headers = { "x-agent-lease": leaseToken };
-    assert.equal((await request(`${path}/recipe`, undefined, headers)).status, 409);
-    const output = await request(`${path}/output`, png, { ...headers, "content-type": "image/png" });
-    assert.equal(output.status, 200);
-    const { assetId } = await output.json();
-    assert.equal((await request(complete, { leaseToken, config: { ...config, templateId: "warm-v1" } })).status, 400);
-    assert.equal((await request(complete, { leaseToken, config: { ...config, marquee: { ...config.marquee, speed: config.marquee.speed + 1 } } })).status, 400);
-    assert.equal((await request(complete, { leaseToken, config })).status, 200);
-    const result = await service.getTask("owner", id);
-    assert.deepEqual(result.config, avatarLease.config);
-    assert.deepEqual(result.heroArtwork, { assetUrl: `/api/hero-assets/${assetId}`, styleId: "pixel-halfbody-v1", alt: "个人像素头像" });
-    assert.equal(result.projectId, undefined);
-  }
-  assert.equal((await db.prepare("SELECT count(*) n FROM projects").get()).n, 1);
-  now += 7 * 24 * 60 * 60 * 1000;
-  for (const { id } of avatarLeases) {
-    const expired = await service.getTask("owner", id);
-    assert.equal(expired.status, "EXPIRED");
-    assert.equal(expired.heroArtwork, undefined);
-    assert.match(expired.error, /候选头像已过期.*重新选择照片/);
   }
 });
 
@@ -262,79 +115,6 @@ test("the current Pixel World avatar publishes actionable failures without resch
   }
 });
 
-test("generation leases leave explicit highlight states for capable workers", async () => {
-  const root = mkdtempSync(join(tmpdir(), "burp-highlights-bridge-"));
-  const db = await openDatabase();
-  await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
-  const generationService = createGenerationService({ db, assetRoot: join(root, "assets") });
-  const { input, expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
-  const content = input.content;
-  for (const section of content.resume.sections) for (const item of section.items) item.supplement.images = [];
-  const award = { kind: "awards", order: 9, items: [{ itemId: "award", order: 0, title: "竞赛",
-    details: "共获竞赛奖项4项", facts: [], supplement: { text: "", links: [], images: [] }, presentationHighlights: [] }] };
-  content.resume.sections.push(award);
-  const newer = await generationService.enqueue("owner", {
-    brief: { role: input.role, content, templateId: "cyber-creator-v1" }, idempotencyKey: "highlights"
-  });
-  const older = await generationService.enqueue("owner", { brief, idempotencyKey: "legacy-brief" });
-  const server = createPaymentHttpServer({ db, service: {}, generationService,
-    agentToken: token, secret: Buffer.alloc(32, 7) });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const legacyLease = await post(base, "/_internal/agent/lease", { workerId: "legacy" });
-    assert.equal((await legacyLease.json()).id, older.id);
-    assert.equal((await post(base, "/_internal/agent/lease", { workerId: "legacy" })).status, 204);
-    assert.equal((await db.prepare("SELECT attempt_count FROM generations WHERE id=?").get(newer.id)).attempt_count, 0);
-    const lease = await (await post(base, "/_internal/agent/lease", {
-      workerId: "new", supportsPresentationHighlights: true
-    })).json();
-    assert.equal(lease.id, newer.id);
-    assert.deepEqual(lease.brief.content.resume.sections.at(-1).items[0].presentationHighlights, []);
-    const completed = await post(base, `/_internal/agent/tasks/${newer.id}/complete`, {
-      leaseToken: lease.leaseToken, config: { ...expected.config, templateId: "cyber-creator-v1", content: lease.brief.content }
-    });
-    assert.equal(completed.status, 200);
-    assert.deepEqual((await generationService.getTask("owner", newer.id)).config.content.resume.sections.at(-1).items[0].presentationHighlights, []);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-    await db.close(); rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("queued v7 Pixel World photo tasks retain the leased recipe and asset endpoints", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "burp-pixel-assets-"));
-  const db = await openDatabase();
-  const now = Date.now();
-  for (const owner of ["owner", "other"]) await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(owner, now, now + 100_000);
-  const service = createGenerationService({ db, assetRoot: root, minPixels: 1, pixelAvatarEnabled: true });
-  const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
-  const config = { ...expected.config, templateId: "pixel-world-v1" };
-  const photo = await service.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
-  const task = await service.enqueue("owner", { config, portraitAssetId: photo.id, idempotencyKey: "pixel-photo" });
-  await db.prepare("UPDATE generations SET workflow_version='python-agent-v7' WHERE id=?").run(task.id);
-  t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
-  const request = agentRequests(db, service);
-  const lease = await (await request("lease", { workerId: "pixel", supportsPixelWorld: true })).json();
-  assert.equal(lease.workflowVersion, "python-agent-v7");
-  const path = `tasks/${task.id}`;
-  const headers = { "x-agent-lease": lease.leaseToken };
-  assert.equal((await request(`${path}/recipe`)).status, 409);
-  const recipe = await (await request(`${path}/recipe`, undefined, headers)).json();
-  assert.equal(recipe.id, "pixel-halfbody-v1");
-  assert.equal(recipe.version, "1.1.0");
-  assert.equal(recipe.referenceImages.length, 1);
-  assert.match(recipe.referenceImages[0].dataBase64, /^iVBOR/);
-  const output = await request(`${path}/output`, png, { ...headers, "content-type": "image/png" });
-  assert.equal(output.status, 200);
-  const { assetId } = await output.json();
-  assert.equal((await request(`${path}/complete`, { leaseToken: lease.leaseToken, config })).status, 200);
-  assert.equal((await service.getTask("owner", task.id)).heroArtwork.assetUrl, `/api/hero-assets/${assetId}`);
-  assert.deepEqual((await service.readArtworkAsset("owner", assetId)).bytes, png);
-  await assert.rejects(async () => await service.readArtworkAsset("other", assetId), { status: 404 });
-  assert.equal((await db.prepare("SELECT count(*) n FROM projects").get()).n, 0);
-});
-
 test("internal Agent bridge streams only leased portrait and fences output and recipe", async () => {
   const root = mkdtempSync(join(tmpdir(), "burp-agent-bridge-photo-"));
   const reference = join(root, "reference.png");
@@ -343,9 +123,9 @@ test("internal Agent bridge streams only leased portrait and fences output and r
   await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
   const generationService = createGenerationService({ db, assetRoot: join(root, "assets"), minPixels: 1 });
   const photo = await generationService.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
-  const task = await seedLegacyPortrait(db, "owner", { brief, idempotencyKey: "bridge-photo", portraitAssetId: photo.id });
+  const task = await generationService.enqueue("owner", { config: config(), idempotencyKey: "bridge-photo", portraitAssetId: photo.id });
   const server = createPaymentHttpServer({ db, service: {}, generationService,
-    agentToken: token, secret: Buffer.alloc(32, 8), agentStyleLoader: (id) => ({ id, version: "test-v1",
+    agentToken: token, secret: Buffer.alloc(32, 8), agentStyleLoader: () => ({ id: "cyber-lofi-print-v1", version: "test-v1",
       license: "test-noncommercial", sourceCommit: "test", manifestVersion: "1", attribution: "test",
       instructions: "test instructions", localSummary: "test summary", referencePaths: [reference] }) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

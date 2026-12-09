@@ -17,9 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from .logging_config import configure_logging, event
 from .providers import create_image_provider
-from .providers.cloudflare_pixel_vision import (
-    CloudflarePixelVisionProvider, CloudflarePixelVisionProviderV2, CloudflarePixelVisionProviderV3, CloudflarePixelVisionProviderV4,
-)
+from .providers.cloudflare_pixel_vision import CloudflarePixelVisionProviderV4
 from .transport.node_api import NodeAgentClient
 from .worker import worker_loop, resume_worker_loop
 
@@ -62,11 +60,7 @@ async def agent_services(app: FastAPI):
         saver = AsyncPostgresSaver(pool)
         provider_name = os.getenv("IMAGE_PROVIDER", "cloudflare")
         provider = create_image_provider(provider_name)
-        pixel_provider = provider if provider_name == "cloudflare" else create_image_provider("cloudflare")
         worker = asyncio.create_task(worker_loop(client, provider, saver, wait_ms=wait_ms,
-            pixel_provider=pixel_provider, pixel_vision=CloudflarePixelVisionProvider(),
-            pixel_detailed_vision=CloudflarePixelVisionProviderV2(),
-            pixel_layered_hair_vision=CloudflarePixelVisionProviderV3(),
             pixel_clothing_vision=CloudflarePixelVisionProviderV4(),
             worker_id=os.getenv("AGENT_WORKER_ID") or None))
         resume_worker = asyncio.create_task(resume_worker_loop(client, saver, wait_ms=wait_ms,

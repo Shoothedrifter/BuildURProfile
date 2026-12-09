@@ -9,16 +9,13 @@ import { CYBER_AVATAR_STYLE_ID, PIXEL_AVATAR_STYLE_ID } from "../../../skills/sr
 import { cleanGenerationBrief } from "./brief.mjs";
 import { validateImage } from "./assets.mjs";
 
-export const WORKFLOW_VERSION = "python-agent-v2";
-export const PIXEL_LAYER_WORKFLOW_VERSION = "python-agent-v8";
-export const PIXEL_DETAILED_WORKFLOW_VERSION = "python-agent-v9";
-export const PIXEL_LAYERED_HAIR_WORKFLOW_VERSION = "python-agent-v10";
+export const BASE_WORKFLOW_VERSION = "python-agent-v12";
+export const CYBER_AVATAR_WORKFLOW_VERSION = "python-agent-v6";
 export const PIXEL_CLOTHING_WORKFLOW_VERSION = "python-agent-v11";
 export const PIXEL_CANDIDATE_EXPIRED_MESSAGE = "候选头像已过期，请重新选择照片。";
 
 export function isPixelCandidateWorkflow(version) {
-  return version === PIXEL_LAYER_WORKFLOW_VERSION || version === PIXEL_DETAILED_WORKFLOW_VERSION ||
-    version === PIXEL_LAYERED_HAIR_WORKFLOW_VERSION || version === PIXEL_CLOTHING_WORKFLOW_VERSION;
+  return ["python-agent-v8", "python-agent-v9", "python-agent-v10", PIXEL_CLOTHING_WORKFLOW_VERSION].includes(version);
 }
 
 function directPhotoAlt(config) {
@@ -26,7 +23,7 @@ function directPhotoAlt(config) {
 }
 
 export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, maxAttempts, retryBaseMs,
-  pixelAvatarEnabled, requireBrief, readResumeSource }) {
+  pixelAvatarEnabled, readResumeSource }) {
   const media=createResumeMediaStore({db,now});
   const ownsSource = `(g.resume_request_json IS NULL OR EXISTS (
     SELECT 1 FROM resumes r WHERE r.id=(g.resume_request_json::jsonb->>'resumeId')
@@ -83,18 +80,20 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     if (portraitAssetId && config?.templateId === "pixel-world-v1" && !pixelAvatarEnabled) {
       throw new ServiceError(403, "当前部署未启用像素头像生成。");
     }
-    const cyberPortrait = portraitAssetId && config?.templateId === "cyber-creator-v1";
-    if (requireBrief && !brief && !cyberPortrait) throw new ServiceError(400, "请先确认简历内容并完成测评。");
-    if (brief && config) throw new ServiceError(400, "生成请求不能同时包含已生成配置和确认内容。");
+    if (brief ? config || portraitAssetId : !config || !portraitAssetId) {
+      throw new ServiceError(400, "请确认简历生成基础作品，或为已生成的作品提交肖像。");
+    }
+    const cyberPortrait = config?.templateId === "cyber-creator-v1";
     // Web-only download attachments must never enter checkpoints or Agent input.
     const safeConfig = config ? cleanConfig({ ...config, publicResume: undefined }) : null;
     const safeBrief = brief ? JSON.stringify(cleanGenerationBrief(brief)) : null;
-    const templateId = brief?.templateId ?? config?.templateId;
     if (portraitAssetId) {
-      if (brief?.templateId === "pixel-world-v1") throw new ServiceError(400, "请先生成基础作品，再添加个人像素头像。");
       const expectedStyle = cyberPortrait ? CYBER_AVATAR_STYLE_ID
         : config?.templateId === "pixel-world-v1" ? PIXEL_AVATAR_STYLE_ID : null;
       if (!expectedStyle) throw new ServiceError(400, "当前模板暂不支持照片生成。");
+      if (JSON.parse(safeConfig).content?.resume?.version !== "resume-v3") {
+        throw new ServiceError(400, "请先使用已确认的简历生成基础作品。");
+      }
       if (styleId && styleId !== expectedStyle) throw new ServiceError(400, "头像风格与网站模板不匹配。");
       styleId = expectedStyle;
     } else if (styleId) throw new ServiceError(400, "未上传照片时不能选择生图风格。");
@@ -111,22 +110,13 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
       if (!asset) throw new ServiceError(404, "照片不存在或无权访问。");
     }
     const id = randomUUID(), time = now();
-    const resumeVersion = (brief ?? config)?.content?.resume?.version;
-    const workflowVersion = templateId === "pixel-world-v1" && portraitAssetId ? PIXEL_CLOTHING_WORKFLOW_VERSION
-      : templateId === "pixel-world-v1" ? "python-agent-v7"
-      : templateId ? "python-agent-v6"
-      : resumeVersion === "resume-v3" ? "python-agent-v4"
-      : resumeVersion === "resume-v2" ? "python-agent-v3"
-      : WORKFLOW_VERSION;
+    const workflowVersion = brief ? BASE_WORKFLOW_VERSION : cyberPortrait ? CYBER_AVATAR_WORKFLOW_VERSION : PIXEL_CLOTHING_WORKFLOW_VERSION;
     const inserted = await db.prepare("INSERT INTO generations(id,owner_session_id,portrait_asset_id,style_id,config_json,brief_json,idempotency_key,workflow_version,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'QUEUED',?,?) ON CONFLICT(owner_session_id,idempotency_key) DO NOTHING")
       .run(id, sessionId, portraitAssetId, styleId, safeConfig, safeBrief, idempotencyKey, workflowVersion, time, time);
     if (!inserted.changes) return reuse(await db.prepare("SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?").get(sessionId, idempotencyKey));
     return getTask(sessionId, id);
   }
-  async function leaseNext({ supportsPresentationHighlights = true, supportsPixelWorld = false, supportsPixelLayerAvatar = false,
-    supportsPixelDetailedAvatar = false, supportsPixelLayeredHairAvatar = false, supportsPixelClothingAvatar = false } = {}) {
-    const canLeaseClothing = supportsPixelWorld === true && supportsPixelClothingAvatar === true;
-    const canLeaseLayeredHair = supportsPixelWorld === true && supportsPixelLayeredHairAvatar === true;
+  async function leaseNext({ supportsPixelClothingAvatar = false } = {}) {
     return transaction(db, async () => {
       await db.prepare(`UPDATE generations SET status='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=?
         WHERE id IN (SELECT g.id FROM generations g WHERE g.status IN ('QUEUED','RUNNING')
@@ -135,23 +125,18 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
         const time = now();
         await db.prepare("UPDATE generations SET status='CANCELLED',error=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id IN (SELECT id FROM generations WHERE status='RUNNING' AND cancel_requested_at IS NOT NULL AND lease_until<=? ORDER BY lease_until LIMIT 20 FOR UPDATE SKIP LOCKED)")
           .run(time, time);
-        // Older Agents cannot decode even an explicit empty array. Leave those tasks queued for a capable worker.
         const row = await db.prepare(`SELECT g.* FROM generations g
           WHERE ((status='QUEUED' AND next_attempt_at<=?) OR (status='RUNNING' AND cancel_requested_at IS NULL AND lease_until<=?))
             AND ${ownsSource}
-            AND (?::boolean OR workflow_version <> 'python-agent-v7')
-            AND (?::boolean OR workflow_version <> '${PIXEL_LAYER_WORKFLOW_VERSION}')
-            AND (?::boolean OR workflow_version <> '${PIXEL_DETAILED_WORKFLOW_VERSION}')
-            AND (?::boolean OR workflow_version <> '${PIXEL_LAYERED_HAIR_WORKFLOW_VERSION}')
-            AND (?::boolean OR workflow_version <> '${PIXEL_CLOTHING_WORKFLOW_VERSION}')
-            AND (?::boolean OR NOT EXISTS (
-              SELECT 1 WHERE jsonb_path_exists(COALESCE(brief_json, config_json, '{}')::jsonb, '$.content.resume.sections.**.presentationHighlights')
-            ))
-          ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).get(time, time, supportsPixelWorld, supportsPixelLayerAvatar,
-            supportsPixelDetailedAvatar, canLeaseLayeredHair, canLeaseClothing, supportsPresentationHighlights);
+            AND ((workflow_version=? AND portrait_asset_id IS NULL)
+              OR (workflow_version=? AND portrait_asset_id IS NOT NULL AND style_id=?)
+              OR (?::boolean AND workflow_version=? AND portrait_asset_id IS NOT NULL AND style_id=?))
+          ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).get(time, time,
+          BASE_WORKFLOW_VERSION, CYBER_AVATAR_WORKFLOW_VERSION, CYBER_AVATAR_STYLE_ID,
+          supportsPixelClothingAvatar === true, PIXEL_CLOTHING_WORKFLOW_VERSION, PIXEL_AVATAR_STYLE_ID);
         if (!row) return null;
         // A task with a stored candidate can finalize once without classifying the photo again.
-        const canFinalize = isPixelCandidateWorkflow(row.workflow_version) && row.output_asset_id && row.attempt_count === maxAttempts;
+        const canFinalize = row.workflow_version === PIXEL_CLOTHING_WORKFLOW_VERSION && row.output_asset_id && row.attempt_count === maxAttempts;
         if (row.attempt_count >= maxAttempts && !canFinalize) {
           await db.prepare("UPDATE generations SET status='FAILED',error=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=? AND ((status='QUEUED' AND next_attempt_at<=?) OR (status='RUNNING' AND cancel_requested_at IS NULL AND lease_until<=?))")
             .run("生成任务重试次数已达上限。", time, row.id, time, time);
@@ -239,21 +224,21 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
       const time=now(),row=await db.prepare('SELECT * FROM generations WHERE id=? FOR UPDATE').get(id);
       if(!row || row.cancel_requested_at!=null || (leaseToken ? row.status!=='RUNNING' || row.lease_token!==leaseToken || row.lease_until<=time : row.status!=='QUEUED')) return false;
       const safeConfig=config ? cleanConfig(config) : row.config_json;
-      if (isPixelCandidateWorkflow(row.workflow_version)) {
+      if (row.workflow_version === PIXEL_CLOTHING_WORKFLOW_VERSION) {
         const queuedConfig = JSON.parse(row.config_json);
         if (!row.portrait_asset_id || row.brief_json || row.style_id !== PIXEL_AVATAR_STYLE_ID || queuedConfig?.templateId !== "pixel-world-v1"
           || !isDeepStrictEqual(JSON.parse(safeConfig), queuedConfig)) {
           throw new ServiceError(400, "头像生成结果与原作品配置不一致。");
         }
         if (!row.output_asset_id || !await assets.outputExists(row.output_asset_id)) return false;
-      } else if(['python-agent-v3','python-agent-v4','python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version)){
+      } else if (row.workflow_version === BASE_WORKFLOW_VERSION || row.workflow_version === CYBER_AVATAR_WORKFLOW_VERSION) {
         const confirmedBrief=JSON.parse(row.brief_json || row.config_json), published=JSON.parse(safeConfig || 'null');
         if(!published || !isDeepStrictEqual(published.content,confirmedBrief.content)
-          || ['python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && published.templateId!==confirmedBrief.templateId)
+          || published.templateId!==confirmedBrief.templateId)
           throw new ServiceError(400,'生成结果与确认内容不一致。');
         if (row.style_id === CYBER_AVATAR_STYLE_ID &&
             (!row.output_asset_id || !await assets.outputExists(row.output_asset_id))) return false;
-      }
+      } else return false;
       const request = row.resume_request_json && JSON.parse(row.resume_request_json);
       let existing = null;
       if (request?.resumeId) {
@@ -286,7 +271,7 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
       if(request?.resumeId)projectConfig=JSON.stringify(await attachOriginalResume({db,owner:row.owner_session_id,
         resumeId:request.resumeId,config:JSON.parse(projectConfig),readResumeSource,now}));
       await db.prepare("UPDATE generations SET status='SUCCEEDED',config_json=?,error=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=?").run(safeConfig,time,id);
-      if(['python-agent-v3','python-agent-v4','python-agent-v5','python-agent-v6','python-agent-v7'].includes(row.workflow_version) && !row.portrait_asset_id){
+      if (row.workflow_version === BASE_WORKFLOW_VERSION) {
         const owner = row.owner_session_id;
         const projectId = existing ? existing.id : randomUUID();
         const config = JSON.parse(projectConfig);

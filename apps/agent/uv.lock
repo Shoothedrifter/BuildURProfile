@@ -53,7 +53,6 @@ dependencies = [
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic" },
     { name = "pymupdf" },
-    { name = "pypdfium2" },
     { name = "uvicorn" },
 ]
 
@@ -76,7 +75,6 @@ requires-dist = [
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.10,<3" },
     { name = "pymupdf", specifier = ">=1.26,<2" },
-    { name = "pypdfium2", specifier = ">=5.15.2,<6" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
     { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=1,<2" },
     { name = "uvicorn", specifier = ">=0.34,<1" },

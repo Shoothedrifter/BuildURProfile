@@ -59,23 +59,13 @@ def valid_cutout(image: GeneratedImage) -> bool:
         return False
 
 
-async def generate_avatar(inputs: dict, tools: dict) -> dict:
-    return await _generate_avatar(inputs, tools, legacy_wibi=True)
-
-
 async def generate_cyber_avatar(inputs: dict, tools: dict) -> dict:
-    return await _generate_avatar(inputs, tools, legacy_wibi=False)
-
-
-async def _generate_avatar(inputs: dict, tools: dict, *, legacy_wibi: bool) -> dict:
     task_id, style_id = inputs["taskId"], inputs["styleId"]
     await tools["check_cancel"]()
     recipe = await tools["load_recipe"]()
     if recipe.get("id") != style_id or not recipe.get("version"):
         raise ImageProviderError("STYLE_UNAVAILABLE")
-    if legacy_wibi and recipe.get("license") != "MIT AND LicenseRef-Wibi-Personal-NonCommercial-1.0":
-        raise PermissionError("Wibi licence metadata mismatch")
-    if not legacy_wibi and (style_id != CYBER_STYLE_ID or recipe.get("version") != "1.0.0"):
+    if style_id != CYBER_STYLE_ID or recipe.get("version") != "1.0.0":
         raise ImageProviderError("STYLE_UNAVAILABLE")
     existing = await tools["existing_output"]()
     if existing and await tools["output_exists"](existing):

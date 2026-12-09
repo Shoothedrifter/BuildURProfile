@@ -1,4 +1,3 @@
-import { reflowResumeEntry } from "./resume";
 
 export type ResumeEntryPresentation = {
   heading: string;
@@ -65,4 +64,34 @@ export function resumeEntryPresentation(value: string, kind: "experience" | "edu
   }
 
   return { heading, subtitle, paragraphs: paragraphsOf(remainder) };
+}
+
+/** Rejoin PDF visual lines without erasing paragraph boundaries or breaking identifiers. */
+export function reflowVisualLines(value: string): string {
+  const lines = value.split(/\r?\n/).map((line) => line.trim());
+  let result = "";
+  for (const line of lines) {
+    if (!line) {
+      if (result && !result.endsWith("\n")) result += "\n";
+      continue;
+    }
+    if (!result || result.endsWith("\n")) { result += line; continue; }
+    const previous = result.split("\n").at(-1) ?? "";
+    const newParagraph = /^(?:[•●·\uF000-\uF8FF-]\s*|(?:简介|概述|项目描述|项目内容|技术栈|分工|职责|成果|仓库|产品介绍|主修|奖项|成绩|语言|交换经历)\s*[:：])/u.test(line) ||
+      /[。！？；;]$/u.test(previous);
+    if (newParagraph) { result += "\n" + line; continue; }
+    const urlContinues = /https?:\/\/\S+$/i.test(previous) && (
+      /[/?#&=._~-]$/u.test(previous) || /^[a-z\d./?&#%+=:@~-]+$/u.test(line)
+    );
+    const hyphenContinues = /[A-Za-z0-9_-]-$/.test(previous) && /^[A-Za-z0-9_]/.test(line);
+    const hanContinues = /[\p{Script=Han}]$/u.test(previous) && /^[\p{Script=Han}]/u.test(line);
+    result += (urlContinues || hyphenContinues || hanContinues ? "" : " ") + line;
+  }
+  return result.trim();
+}
+
+function reflowResumeEntry(value: string): string {
+  const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length <= 2) return lines.join("\n");
+  return [...lines.slice(0, 2), reflowVisualLines(lines.slice(2).join("\n"))].filter(Boolean).join("\n");
 }

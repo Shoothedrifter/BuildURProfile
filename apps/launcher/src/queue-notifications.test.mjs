@@ -34,8 +34,8 @@ test("a second generation worker skips a locked task and can lease the next one"
   t.after(async () => { await b.close(); await a.close(); });
   await a.query("INSERT INTO sessions VALUES('owner',0,9999999999999)");
   await a.query(`INSERT INTO generations(id,owner_session_id,idempotency_key,workflow_version,status,created_at,updated_at)
-    VALUES ('first','owner','first','python-agent-v2','QUEUED',1,1),
-           ('second','owner','second','python-agent-v2','QUEUED',2,2)`);
+    VALUES ('first','owner','first','python-agent-v12','QUEUED',1,1),
+           ('second','owner','second','python-agent-v12','QUEUED',2,2)`);
   const { createGenerationQueue } = await import("../../../packages/storage/src/generation/queue.mjs");
   const createQueue = db => createGenerationQueue({ db, assets: {}, now: Date.now, leaseMs: 90_000, maxAttempts: 3 });
   await transaction(a, async () => {

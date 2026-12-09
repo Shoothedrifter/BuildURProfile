@@ -124,3 +124,51 @@ test("project unification keeps the paid project and removes duplicate records b
   await assert.rejects(() => db.exec(`INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,resume_id)
     VALUES('duplicate','owner','{}',1,1,'resume')`), { code: "23505" });
 });
+
+test("workflow retirement fences old leases and preserves current tasks and saved records", async t => {
+  const schema = testSchema();
+  const db = openDatabase(testDatabaseUrl(), { schema });
+  t.after(async () => {
+    try { await db.exec('DROP SCHEMA "' + schema + '" CASCADE'); }
+    finally { await db.close(); }
+  });
+  await migrateDatabase(db, { through: 5 });
+  await db.exec(`
+    INSERT INTO sessions VALUES ('owner',1,9999999999999);
+    INSERT INTO avatar_assets(id,owner_session_id,kind,path,mime,created_at,expires_at)
+      VALUES ('photo','owner','portrait','fixture.png','image/png',1,9999999999999);
+    INSERT INTO resume_files(id,owner_session_id,file_name,size,page_count,uploaded_at,expires_at)
+      VALUES ('f1','owner','one.pdf',1,1,1,9999999999999),('f2','owner','two.pdf',1,1,1,9999999999999);
+    INSERT INTO resumes(id,file_id,owner_session_id,status,draft_json,created_at,updated_at)
+      VALUES ('pending','f1','owner','RUNNING',NULL,1,1),('ready','f2','owner','SUCCEEDED','{}',1,1);
+    INSERT INTO resume_parse_tasks(id,resume_id,owner_session_id,file_id,workflow_version,idempotency_key,status,
+         lease_token,lease_until,worker_id,candidate_id,created_at,updated_at)
+      VALUES ('initial','pending','owner','f1','resume-parse-v5','initial','RUNNING','old',9999999999999,'worker',NULL,1,1),
+             ('saved','ready','owner','f2','resume-parse-v6','saved','SUCCEEDED',NULL,NULL,NULL,NULL,1,1),
+             ('candidate','ready','owner','f2','resume-parse-v7','candidate','CANCELLING','old',9999999999999,'worker','candidate',1,1),
+             ('current','ready','owner','f2','resume-parse-v8','current','QUEUED',NULL,NULL,NULL,'current',1,1);
+    INSERT INTO generations(id,owner_session_id,idempotency_key,workflow_version,status,portrait_asset_id,style_id,
+         lease_token,lease_until,created_at,updated_at)
+      VALUES ('base-old','owner','base-old','python-agent-v6','RUNNING',NULL,NULL,'old',9999999999999,1,1),
+             ('pixel-old','owner','pixel-old','python-agent-v7','QUEUED','photo','pixel-halfbody-v1',NULL,NULL,1,1),
+             ('wibi','owner','wibi','python-agent-v6','QUEUED','photo','lofi-print-anime',NULL,NULL,1,1),
+             ('cyber','owner','cyber','python-agent-v6','RUNNING','photo','cyber-lofi-print-v1','active',9999999999999,1,1),
+             ('pixel','owner','pixel','python-agent-v11','QUEUED','photo','pixel-halfbody-v1',NULL,NULL,1,1),
+             ('saved','owner','saved','python-agent-v10','SUCCEEDED','photo','pixel-halfbody-v1',NULL,NULL,1,1);
+  `);
+  await migrateDatabase(db);
+  await migrateDatabase(db);
+  const taskQuery = "SELECT id,status,lease_token FROM ";
+  assert.deepEqual((await db.query(taskQuery + "resume_parse_tasks ORDER BY id")).rows, [
+    { id:"candidate",status:"CANCELLED",lease_token:null }, { id:"current",status:"QUEUED",lease_token:null },
+    { id:"initial",status:"FAILED",lease_token:null }, { id:"saved",status:"SUCCEEDED",lease_token:null }
+  ]);
+  assert.deepEqual((await db.query(taskQuery + "generations ORDER BY id")).rows, [
+    { id:"base-old",status:"FAILED",lease_token:null }, { id:"cyber",status:"RUNNING",lease_token:"active" },
+    { id:"pixel",status:"QUEUED",lease_token:null }, { id:"pixel-old",status:"FAILED",lease_token:null },
+    { id:"saved",status:"SUCCEEDED",lease_token:null }, { id:"wibi",status:"FAILED",lease_token:null }
+  ]);
+  assert.deepEqual((await db.query("SELECT id,status,draft_json FROM resumes ORDER BY id")).rows, [
+    { id:"pending",status:"FAILED",draft_json:null }, { id:"ready",status:"SUCCEEDED",draft_json:"{}" }
+  ]);
+});

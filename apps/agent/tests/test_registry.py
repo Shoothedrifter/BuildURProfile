@@ -16,11 +16,11 @@ def test_registry_rejects_unknown_capability_and_duplicate_id():
 
 
 @pytest.mark.asyncio
-async def test_wibi_commercial_use_and_unpinned_skills_are_denied():
+async def test_retired_and_unpinned_skills_are_denied():
     registry = default_registry()
-    with pytest.raises(PermissionError, match="commercial authorization"):
+    with pytest.raises(KeyError):
         await registry.run("avatar.wibi.v1", {}, usage="commercial")
     with pytest.raises(ValueError, match="version mismatch"):
-        await registry.run("assessment.score.v1", {}, expected_version="0.9.0")
+        await registry.run("design.template.v2", {}, expected_version="0.9.0")
     with pytest.raises(PermissionError, match="incorrect capabilities"):
-        await registry.run("artifact.qa.v1", {"config": {}}, grants={})
+        await registry.run("artifact.qa.v4", {"config": {}}, grants={})

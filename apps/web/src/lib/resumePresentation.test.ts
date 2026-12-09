@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resumeEntryPresentation } from "./resumePresentation";
+import { reflowVisualLines, resumeEntryPresentation } from "./resumePresentation";
 
 describe("resumeEntryPresentation", () => {
   it("separates a confirmed role and source prose from a merged work heading", () => {
@@ -27,4 +27,11 @@ describe("resumeEntryPresentation", () => {
     expect(view.heading).toBe("经历原文");
     expect(view.paragraphs.join(" ")).toContain(raw.trim());
   });
+});
+
+it("preserves URL boundaries while joining wrapped PDF text for display", () => {
+  expect(reflowVisualLines("产品介绍：https://example.com/featured\nAI Agent 开发实习生"))
+    .toBe("产品介绍：https://example.com/featured AI Agent 开发实习生");
+  expect(reflowVisualLines("仓库：https://example.com/my-\nproject"))
+    .toBe("仓库：https://example.com/my-project");
 });
