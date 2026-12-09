@@ -338,7 +338,7 @@ export function PixelWorldPage({ config, resolveResumeImage, preserveShareHash =
         <h2 id="pixel-experience-title" tabIndex={-1}>经历与能力</h2>
         <PixelEnglishLabel text="Experience & skills" />
         <span className="pixel-rule" aria-hidden="true" />
-        <PixelExperienceIntro recordCount={experience.reduce((total,section)=>total+section.items.length,0)} onContinue={readExperience}/>
+        <PixelExperienceIntro onContinue={readExperience}/>
         <div ref={experienceContent} className="pixel-experience">
           {experience.map(section => <ResumeSection key={section.kind} section={section} resolveImage={resolveResumeImage} />)}
         </div>

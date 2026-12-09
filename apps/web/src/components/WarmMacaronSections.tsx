@@ -15,10 +15,6 @@ type Props = Readonly<{
   actHref?: (id: string) => string;
 }>;
 
-function PanelLabel({ number, children }: { number: string; children: string }) {
-  return <p className="macaron-panel-label"><span aria-hidden="true">{number}</span>{children}</p>;
-}
-
 function MacaronEntry({ card, index, sectionId, onOpenProject, onOpenShowcase }: {
   card: WarmMacaronCard; index: number; sectionId: WarmMacaronSection["id"];
   onOpenProject: Props["onOpenProject"]; onOpenShowcase: Props["onOpenShowcase"];
@@ -60,29 +56,25 @@ function SectionContent({ section, resolveResumeImage, onOpenImage, onOpenProjec
   const hasSide = linked.length > 0 || noted.length > 0 || pictured.length > 0;
   return <div className="macaron-content-grid" data-has-side={hasSide || undefined}>
     <div className="macaron-panel macaron-resume-panel">
-      <PanelLabel number="01">简历内容</PanelLabel>
       <div className="macaron-entries">
         {section.cards.map((card, index) => <MacaronEntry key={card.itemId} card={card} index={index}
           sectionId={section.id} onOpenProject={onOpenProject} onOpenShowcase={onOpenShowcase} />)}
       </div>
     </div>
     {hasSide && <div className="macaron-side">
-      {linked.length > 0 && <aside className="macaron-panel">
-        <PanelLabel number="02">相关链接</PanelLabel>
+      {linked.length > 0 && <aside className="macaron-panel" aria-label="相关链接">
         <div className="macaron-material-groups">{linked.map(card => <div key={card.itemId}>
           {card.title && <p className="macaron-material-context">{card.title}</p>}
           <PortfolioLinks links={card.links} />
         </div>)}</div>
       </aside>}
-      {noted.length > 0 && <aside className="macaron-panel">
-        <PanelLabel number="03">补充说明</PanelLabel>
+      {noted.length > 0 && <aside className="macaron-panel" aria-label="补充说明">
         <div className="macaron-material-groups">{noted.map(card => <div className="macaron-note" key={card.itemId}>
           {card.title && <p className="macaron-material-context">{card.title}</p>}
           <p>{card.supplementText}</p>
         </div>)}</div>
       </aside>}
-      {pictured.length > 0 && <aside className="macaron-panel macaron-gallery-panel">
-        <PanelLabel number="04">图片</PanelLabel>
+      {pictured.length > 0 && <aside className="macaron-panel macaron-gallery-panel" aria-label="图片">
         <div className="macaron-material-groups">{pictured.map(card => <div key={card.itemId}>
           {card.title && <p className="macaron-material-context">{card.title}</p>}
           <div className="macaron-supp-gallery">{card.images.map((image, index) => {
