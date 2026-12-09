@@ -139,19 +139,29 @@ describe("BuilderExperience sample page", () => {
   it("switches the sample between the three templates", () => {
     renderStyleStep({ phase: "mock" });
     const templates = within(screen.getByRole("group", { name: "样例模板" }));
+    const resume = createDemoShowcaseConfig("warm-macaron-v1").publicResume!;
+    const expectResumeDownload = () => {
+      // 按可访问名称直接定位链接，避开大型 PDF data URL 下的昂贵角色查询。
+      const download = screen.getByLabelText("下载简历", { selector: "a" });
+      expect(download.getAttribute("href") === resume.dataUrl).toBe(true);
+      expect(download).toHaveAttribute("download", resume.filename);
+    };
     expect(templates.getByRole("button", { name: "暖调马卡龙" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("warm-macaron-page")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "林予安" })).toBeInTheDocument();
+    expectResumeDownload();
 
     fireEvent.click(templates.getByRole("button", { name: "赛博科技" }));
     expect(screen.getByTestId("cyber-creator-page")).toBeInTheDocument();
     expect(screen.queryByTestId("warm-macaron-page")).not.toBeInTheDocument();
     // 样例配图来自仓库内置的插图
     expect(document.querySelector('img[src="/sample/route.svg"]')).toBeInTheDocument();
+    expectResumeDownload();
 
     fireEvent.click(templates.getByRole("button", { name: "像素世界风" }));
     expect(screen.getByTestId("pixel-world-page")).toBeInTheDocument();
     expect(screen.queryByTestId("cyber-creator-page")).not.toBeInTheDocument();
+    expectResumeDownload();
   });
 
   // 像素样例的荣誉奖项是档案柜：样例要带足记录，堆叠窗口、切换、级别筛选和清单才有内容可演示

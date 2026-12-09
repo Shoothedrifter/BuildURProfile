@@ -1,6 +1,7 @@
 import type { DesignConfigV4, ResumeContent, ResumeFact, StructuredResumeV3, TemplateId } from "../../../../packages/contracts/src/config";
 import { resumeDisplayContent } from "../../../../packages/contracts/src/resume-v2.mjs";
 import { templateToConfig } from "../../../../packages/skills/src/mapping";
+import sampleResume from "./sampleResume.json";
 
 export const demoTemplates: readonly { id: TemplateId; name: string; background: string; foreground: string }[] = [
   { id: "cyber-creator-v1", name: "赛博科技", background: "#152337", foreground: "#d6e9ff" },
@@ -101,6 +102,7 @@ export function createDemoShowcaseConfig(templateId: TemplateId): DesignConfigV4
 
   return {
     ...base,
+    publicResume: sampleResume,
     content: { ...content, profile: { ...content.profile, intro: "用设计，让复杂变简单。" }, resume }
   };
 }

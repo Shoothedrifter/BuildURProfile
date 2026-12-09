@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RESUME_KINDS } from "../../../../packages/contracts/src/resume-v2.mjs";
+import { validPublicResume } from "../../../../packages/contracts/src/public-resume.mjs";
 import { awardMetadata } from "../lib/pixelAwards";
 import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "./showcaseDemo";
 
@@ -14,6 +15,8 @@ describe("sample showcase", () => {
       expect(config.content.profile.name).toBe("林予安");
       expect(config.content.resume.sections.map(section => section.kind)).toEqual([...RESUME_KINDS]);
       expect(config.content.projects.map(project => project.title)).toEqual(["城市通勤服务", "无障碍阅读组件库"]);
+      expect(validPublicResume(config.publicResume)).toBe(true);
+      expect(config.publicResume?.filename).toBe("林予安-示例简历.pdf");
     }
   });
 
