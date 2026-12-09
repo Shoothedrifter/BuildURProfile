@@ -85,7 +85,7 @@ def build_joint_resume_graph(task, client, *, checkpointer=None, model=None):
 
         async def call(batch):
             raw = await selected.request(batch)
-            return validate_result(raw, batch.pages, blocks)
+            return validate_result(raw, batch.pages, blocks, task_id=task.id)
 
         try:
             batches = selected.plan(pages, blocks, private.pop("images"))

@@ -1,9 +1,11 @@
 import json
+import logging
 
 import httpx
 import pytest
 
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING
+from buildurprofile_agent.logging_config import AgentFormatter
 from buildurprofile_agent.resume_dual.errors import ResumeParseFailure
 from buildurprofile_agent.resume_dual.provider import ModelFailure
 from buildurprofile_agent.resume_joint import provider
@@ -110,6 +112,63 @@ def test_validates_page_coverage_source_and_plain_text():
     raw["pages"][0]["status"] = "unreadable"
     with pytest.raises(ModelFailure, match="UNREADABLE_PAGE"):
         validate_result(raw, batch.pages, {})
+
+
+@pytest.mark.asyncio
+async def test_joint_graph_recovers_native_quote_and_date_without_logging_content(caplog):
+    class RecoverableModel(FakeJointModel):
+        async def request(self, batch):
+            raw = await super().request(batch)
+            project = raw["sections"]["projects"][0]
+            project["evidence"][0]["quote"] = "private incorrect excerpt"
+            project["date"] = "private unsupported date"
+            project["evidence"].append({"page": 1, "quote": "", "blockIds": ["private-id"]})
+            return raw
+
+    model = RecoverableModel()
+    run, state, _ = setup_run(make_pdf(), model)
+    with caplog.at_level(logging.WARNING):
+        await run.graph.ainvoke(state)
+    assert model.calls == [(1,)]
+    item = run.draft.sections[5].items[0]
+    assert item.sourceText == "Toolbox\nBuilt a calendar."
+    assert item.needsReview
+    formatted = [AgentFormatter().format(record) for record in caplog.records
+                 if record.getMessage() == "resume_output_validation"]
+    assert all("private" not in line and "calendar" not in line for line in formatted)
+    records = [json.loads(line) for line in formatted]
+    assert [(record["reason"], record["action"]) for record in records] == [
+        ("NATIVE_QUOTE_MISMATCH", "use_native_blocks"),
+        ("NO_VALID_BLOCK_IDS", "drop_reference"),
+        ("DATE_ABSENT_FROM_SOURCE", "omit_date"),
+    ]
+    assert records[0]["task_id"] == "task"
+    assert records[0]["section"] == "projects"
+    assert records[0]["item_index"] == records[0]["page"] == records[0]["reference_index"] == 1
+
+
+def test_deduplicates_local_blocks_and_rejects_lost_page_coverage(caplog):
+    model = FakeJointModel()
+    blocks = {
+        1: [{"blockId": "local", "page": 1, "sourceType": "pdf", "text": "Toolbox"}],
+        2: [{"blockId": "other", "page": 2, "sourceType": "pdf", "text": "Other project"}],
+    }
+    batch = model.batch((1, 2), {}, {1: "a", 2: "a"})
+    raw = response_for(batch)
+    project, _ = raw["sections"]["projects"]
+    project["evidence"] = [{"page": 1, "blockIds": ["local", "local", "other", "missing"], "quote": ""},
+                           {"page": 2, "blockIds": ["local"], "quote": ""}]
+    raw["sections"]["projects"] = [project]
+    with pytest.raises(ModelFailure, match="MISSING_PAGE"):
+        validate_result(raw, batch.pages, blocks, task_id="fixture")
+    issues = [json.loads(AgentFormatter().format(record)) for record in caplog.records
+              if record.getMessage() == "resume_output_validation"]
+    recovered = issues[0]
+    assert recovered["valid_reference_count"] == recovered["duplicate_reference_count"] == 1
+    assert recovered["wrong_page_reference_count"] == recovered["missing_reference_count"] == 1
+    assert issues[-1]["reason"] == "PAGE_EVIDENCE_COVERAGE_MISMATCH"
+    assert issues[-1]["affected_pages"] == [2]
+    assert issues[-1]["level"] == "ERROR"
 
 
 def test_split_merge_requires_corroboration_and_preserves_evidence():

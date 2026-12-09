@@ -11,6 +11,9 @@ TOKEN = re.compile(r"[a-zA-Z0-9_.-]{1,120}\Z")
 FIELDS = {
     "task_id", "worker_id", "workflow", "stage", "branch", "provider",
     "code", "reason", "exception_type", "attempt", "retryable", "elapsed_ms", "batch", "item_count",
+    "action", "section", "item_index", "page", "affected_pages", "field",
+    "reference_index", "reference_count", "valid_reference_count", "issue_count",
+    "missing_reference_count", "wrong_page_reference_count", "duplicate_reference_count",
     "http_status", "pages", "causes", "input_tokens", "output_tokens", "reasoning_tokens",
 }
 
