@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { materializeResumeSource } from '../../../contracts/src/resume-layout.ts';
 import { normalizeEvidence, removeWhitespace } from '../../../contracts/src/resume-unicode.ts';
 
-export const isCanonicalWorkflow = version => ['resume-parse-v6', 'resume-parse-v7'].includes(version);
+export const isSemanticWorkflow = version => ['resume-parse-v8', 'resume-parse-v9'].includes(version);
+export const isCanonicalWorkflow = version => ['resume-parse-v6', 'resume-parse-v7'].includes(version) || isSemanticWorkflow(version);
 
 function requireMatch(condition) {
   if (!condition) throw new Error('INVALID_DRAFT');
@@ -38,7 +39,8 @@ export function verifyCanonicalCompletion(bundle, source, draft) {
     const sourceConfidence = blocks.reduce((confidence, block) =>
       block.sourceType === 'ocr' ? Math.min(confidence, block.ocrConfidence) : confidence, 1);
     requireMatch(item.segmentationConfidence === sourceConfidence && item.confidence <= sourceConfidence);
-    requireMatch(kind === anchor.kind || (anchor.kind === 'other' && kind !== 'basicInfo' && item.confidence >= .9));
+    requireMatch(kind === anchor.kind || (bundle.plan.version === 'resume-parse-plan-v2'
+      && anchor.kind === 'other' && kind !== 'basicInfo' && item.confidence >= .9));
     const text = blocks.map(block => block.text).join('\n');
     const overflow = Array.from(text).length > 12000;
     requireMatch(item.sourceText === (overflow ? '' : text));

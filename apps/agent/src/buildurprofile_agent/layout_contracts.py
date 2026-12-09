@@ -144,6 +144,26 @@ class ResumeParsePlanV2(Boundary):
     nonContentRefs: list[NonContentRef] = Field(max_length=200000)
 
 
+class PlanningDecision(Boundary):
+    method: Literal["model", "rules-fallback"]
+    reasonCode: Literal["MODEL_TIMEOUT", "MODEL_UNAVAILABLE", "INVALID_PROPOSAL", "INPUT_LIMIT"] | None
+
+    @model_validator(mode="after")
+    def consistent_method(self):
+        require((self.method == "model") == (self.reasonCode is None))
+        return self
+
+
+class ResumeParsePlanV3(ResumeParsePlanV2):
+    version: Literal["resume-parse-plan-v3"]
+    planning: PlanningDecision
+
+
+def _plan_model(raw):
+    version = raw.get("version") if isinstance(raw, dict) else getattr(raw, "version", None)
+    return (ResumeParsePlanV3 if version == "resume-parse-plan-v3" else ResumeParsePlanV2).model_validate(raw)
+
+
 class SourceBlock(PdfBlockV2):
     page: PageNumber
     readingOrder: JsonInteger = Field(ge=0, le=10000)
@@ -192,7 +212,7 @@ def identity_comparison(key, value):
 
 def _validated(layout, plan):
     layout = ResumeLayoutV1.model_validate(layout)
-    plan = ResumeParsePlanV2.model_validate(plan)
+    plan = _plan_model(plan)
     require(
         layout.fileId == plan.fileId and layout.sourceRevision == plan.sourceRevision
     )
@@ -372,7 +392,7 @@ def materialize_anchors(layout, plan):
 def identity_facts(plan):
     """Call after validate_layout_plan has verified the referenced values."""
     try:
-        fields = ResumeParsePlanV2.model_validate(plan).identityFields
+        fields = _plan_model(plan).identityFields
     except ValueError:
         raise ValueError("INVALID_LAYOUT_PLAN") from None
     return [

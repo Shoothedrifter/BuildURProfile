@@ -1,10 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testDatabaseUrl, testSchema } from "./postgres-test-db.mjs";
 import { handleNextRouteRequest, getAppRuntime } from "../../web/src/server/runtime.mjs";
+
+test("development refreshes cached service closures after a planner library changes", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "burp-planner-reload-"));
+  const marker = join("apps/web/src/lib", `runtime-reload-${randomUUID()}.mjs`);
+  const schema = testSchema();
+  const settings = {
+    NODE_ENV: "development", DATABASE_URL: testDatabaseUrl(), DATABASE_SCHEMA: schema,
+    AGENT_SERVICE_TOKEN: "t".repeat(64), AVATAR_ASSET_ROOT: join(root,"avatars"), RESUME_FILE_ROOT: join(root,"resumes")
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map(key => [key,process.env[key]]));
+  const saved = globalThis.__buildurprofile_next_runtime__;
+  delete globalThis.__buildurprofile_next_runtime__;
+  Object.assign(process.env,settings);
+  t.after(async () => {
+    try {
+      const runtime = await globalThis.__buildurprofile_next_runtime__;
+      if (runtime) {
+        await runtime.db.exec(`DROP SCHEMA "${schema}" CASCADE`);
+        await runtime.close();
+      }
+    } finally {
+      globalThis.__buildurprofile_next_runtime__ = saved;
+      for (const [key,value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+      rmSync(marker,{force:true});
+      rmSync(root,{recursive:true,force:true});
+    }
+  });
+  writeFileSync(marker,"export const plannerVersion = 1;\n");
+  const first = await getAppRuntime();
+  assert.equal(await getAppRuntime(),first);
+  let closed = false;
+  const close = first.close.bind(first);
+  first.close = async () => { closed = true; return close(); };
+  writeFileSync(marker,"export const plannerVersion = 2000;\n");
+  const refreshed = await getAppRuntime();
+  assert.notEqual(refreshed,first);
+  assert.equal(closed,true);
+  assert.equal(await getAppRuntime(),refreshed);
+});
 
 test("the same pixel avatar switch governs the catalog and admission in development and production", async (t) => {
   const config = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8")).expected.config;

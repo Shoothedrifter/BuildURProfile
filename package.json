@@ -18,6 +18,7 @@
     "test:payment": "node --test apps/launcher/src/*.test.mjs",
     "test:skills": "node --test packages/skills/src/*.test.mjs",
     "test:contracts": "node --test packages/contracts/tests/*.test.mjs",
+    "test:resume-semantics": "node --experimental-transform-types scripts/evaluate-resume-semantics.mjs",
     "test:agent": "node scripts/test-python-agent.mjs && node --test apps/launcher/src/internal-agent.test.mjs apps/launcher/src/generations.test.mjs",
     "test": "vitest run --config vitest.config.ts",
     "build": "tsc --noEmit && next build apps/web --webpack",

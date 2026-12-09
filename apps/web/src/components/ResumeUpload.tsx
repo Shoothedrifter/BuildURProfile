@@ -13,14 +13,14 @@ const sampleResumeName = "示例简历.pdf";
 // 解析阶段 → 四步列表里「正在进行」的步骤号（首行「已上传」恒为完成）
 const STAGE_STEP: Record<string, 1 | 2 | 3> = {
   queued: 1, validate_source: 1, extract_layout: 1, ocr_pages: 1,
-  classify_sections: 2, map_design_modules: 2, split_items: 2, format_items: 2,
+  classify_sections: 2, structure_items: 2, map_design_modules: 2, split_items: 2, format_items: 2,
   verify_evidence: 3, complete_draft: 3
 };
 // 第 4 步对应 Agent 的 verify_evidence / complete_draft：解析页已不逐条显示原文摘录，这里只说「核对原文依据」
 const PARSE_STEPS = ["文本提取", "按模块整理", "核对原文依据"] as const;
 const ACTIVE_STAGE_LABEL: Record<string, string> = {
   queued: "等待解析", validate_source: "检查 PDF", extract_layout: "提取文本", ocr_pages: "识别扫描页文字",
-  classify_sections: "识别简历模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
+  classify_sections: "识别简历模块和条目", structure_items: "AI 正在规划模块和条目", format_items: "AI 正在整理条目", complete_draft: "保存草稿"
 };
 
 // 服务端错误码 → 用户可读文案（与后端 files.mjs 的上传校验一一对应）；

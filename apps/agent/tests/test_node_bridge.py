@@ -401,7 +401,7 @@ async def test_real_node_canonical_graph_commits_private_draft(monkeypatch, vari
     from test_canonical_layout import append_pdf_operators, pdf_pages
 
     ocr = variant != "native"
-    env = {**os.environ, "AGENT_SERVICE_TOKEN": "c"*64, "RESUME_CANONICAL_ENABLED": "1",
+    env = {**os.environ, "AGENT_SERVICE_TOKEN": "c"*64, "RESUME_CANONICAL_ENABLED": "1", "RESUME_SEMANTIC_ENABLED": "0",
            "AGENT_TEST_OCR": "1" if ocr else "0"}
     ocr_calls = []
     if ocr:
@@ -461,3 +461,45 @@ async def test_real_node_canonical_graph_commits_private_draft(monkeypatch, vari
     finally:
         proc.terminate()
         await asyncio.wait_for(asyncio.to_thread(proc.wait), timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_real_node_semantic_graph_prepares_compiles_and_commits_source_bound_draft():
+    from buildurprofile_agent.providers.text_model import ResumeTextModelError
+    token="s"*64
+    env={**os.environ,"AGENT_SERVICE_TOKEN":token,"RESUME_CANONICAL_ENABLED":"1","RESUME_SEMANTIC_ENABLED":"1","AGENT_TEST_OCR":"0"}
+    proc=subprocess.Popen(["node","apps/agent/tests/fixtures/bridge-server.mjs"],cwd=ROOT,env=env,
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    try:
+        endpoint=json.loads(await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline),timeout=15))
+        client=NodeAgentClient(endpoint["baseUrl"],token)
+        try:
+            task=await client.lease_resume("semantic_bridge")
+            assert task.workflow_version=="resume-parse-v8"
+            assert await client.resume_layout_plan(task) is None
+            calls=[]
+            class Offline:
+                async def generate_json(self,name,schema,prompt):
+                    calls.append(name)
+                    raise ResumeTextModelError(reason="NETWORK_ERROR",retryable=True)
+            graph=resume_parse.build_resume_parse_graph(task,client,Offline())
+            state=dict(task_id=task.id,file_id=task.file_id,resume_id=task.resume_id,
+                       workflow_version=task.workflow_version,stage="queued")
+            await graph.graph.ainvoke(state)
+            assert "resume_structure_v1" in calls
+            snapshot=await client.resume_layout_plan(task)
+            assert snapshot["plan"]["version"]=="resume-parse-plan-v3"
+            assert snapshot["plan"]["planning"]==dict(method="rules-fallback",reasonCode="MODEL_UNAVAILABLE")
+            assert snapshot["layout"]["fileId"]==task.file_id
+            covered=[bid for s in graph.draft.sections for item in s.items for bid in item.sourceBlockIds]
+            assert len(covered)==len(set(covered))==len(graph.source.blocks)
+            for section in graph.draft.sections:
+                for item in section.items:
+                    assert not item.included and all(not f.included for f in item.facts)
+                    assert item.details==("" if section.kind=="basicInfo" else item.sourceText)
+            assert await client.complete_resume(task,graph.source.model_dump(),graph.draft.model_dump(exclude_none=True))
+        finally:
+            await client.close()
+    finally:
+        proc.terminate()
+        await asyncio.wait_for(asyncio.to_thread(proc.wait),timeout=10)

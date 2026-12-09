@@ -1,9 +1,42 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
+import pg from "pg";
+import { EventEmitter } from "node:events";
 import { createQueueNotifications } from "../../web/src/server/queue-notifications.mjs";
 import { transaction } from "../../../packages/storage/src/database.mjs";
 import { openTestDatabase, testDatabaseUrl } from "./postgres-test-db.mjs";
+
+for (const phase of ['connecting','subscribing','listening']) test(`notification close is idempotent while ${phase} and releases pending claims`, async t => {
+  const OriginalClient = pg.Client;
+  const ready = Promise.withResolvers();
+  const pendingConnect = Promise.withResolvers();
+  const clients = [];
+  class Client extends EventEmitter {
+    constructor() { super();this.ends=0;clients.push(this); }
+    connect() { return phase==='connecting' ? pendingConnect.promise : Promise.resolve(); }
+    query() { ready.resolve();return phase==='subscribing'?new Promise(()=>{}):Promise.resolve(); }
+    end() {
+      this.ends++;
+      if (this.ends>1) return new Promise(()=>{});
+      this.emit('end');
+      return Promise.resolve();
+    }
+  }
+  // pg.Client.end is not an idempotent async operation while a connection is
+  // opening. The fake reproduces its unresolved second end without sockets.
+  pg.Client=Client;
+  t.after(()=>{pg.Client=OriginalClient;});
+  const listener=createQueueNotifications('postgres://synthetic/unused','synthetic');
+  if (phase!=='connecting') await ready.promise;
+  const claim=listener.claim('resume_parse_tasks',2000,undefined,async()=>null);
+  const closed=Promise.all([listener.close(),listener.close()]);
+  await Promise.race([closed,sleep(250).then(()=>assert.fail('notification shutdown must settle'))]);
+  assert.equal(await claim,null);
+  assert.equal(await listener.claim('resume_parse_tasks',1,undefined,async()=>assert.fail('stopped listener cannot claim')),null);
+  assert.equal(clients.length,1);
+  assert.equal(clients[0].ends,1);
+});
 
 test("PostgreSQL commit wakes long-lived lease waits and abort cleans up", async t => {
   const db = await openTestDatabase();

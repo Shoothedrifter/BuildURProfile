@@ -1,22 +1,26 @@
 import { validateImage } from '../generation/assets.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { isCanonicalWorkflow, verifyCanonicalCompletion } from './canonical.mjs';
+import { isCanonicalWorkflow, isSemanticWorkflow, verifyCanonicalCompletion } from './canonical.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { transaction } from '../database.mjs';
 import { resumeError } from './files.mjs';
 import { validateResumeSource } from '../../../contracts/src/resume-source.ts';
+import { validateResumeLayout } from '../../../contracts/src/resume-layout.ts';
 import { normalizeResumeDraft, selectSiteIdentityFacts, validateResumeDraft, validateResumeDraftV2 } from '../../../contracts/src/resume-draft.ts';
 import { highlightIsValid, supportsHighlights as eligibleHighlightModule } from '../../../contracts/src/presentation-highlights.mjs';
 import { draftImageIds, historyImageIds, listVersions, readVersion, reclaimImages, restoreVersion, snapshotPrevious } from './versions.mjs';
 import { mergeEmptyDraft, overwriteDraft, reconcileCandidateSource, recordDeletedItems } from './candidates.mjs';
-const STAGES = ['queued', 'validate_source', 'extract_layout', 'ocr_pages', 'classify_sections', 'map_design_modules', 'split_items', 'format_items', 'verify_evidence', 'complete_draft'];
+const STAGES = ['queued', 'validate_source', 'extract_layout', 'ocr_pages', 'classify_sections', 'structure_items', 'map_design_modules', 'split_items', 'format_items', 'verify_evidence', 'complete_draft'];
 const ERRORS = new Set(['PARSE_TIMEOUT', 'PARSE_FAILED', 'FILE_TYPE_INVALID', 'PDF_PAGE_LIMIT', 'PDF_ENCRYPTED', 'PDF_NO_TEXT',
   'OCR_UNAVAILABLE','OCR_LANGUAGE_MISSING','OCR_TIMEOUT','OCR_NO_TEXT','OCR_FAILED','REVISION_CONFLICT']);
 const iso = value => new Date(value).toISOString().replace('.000Z', 'Z');
-const usesOcr = version => version === 'resume-parse-v3' || version === 'resume-parse-v5' || version === 'resume-parse-v7';
+const usesOcr = version => ['resume-parse-v3','resume-parse-v5','resume-parse-v7','resume-parse-v9'].includes(version);
 const supportsHighlights = version => version === 'resume-parse-v4' || version === 'resume-parse-v5' || isCanonicalWorkflow(version);
 const newWorkflow = ocrRequested => process.env.RESUME_CANONICAL_ENABLED === '1'
-  ? (ocrRequested ? 'resume-parse-v7' : 'resume-parse-v6') : (ocrRequested ? 'resume-parse-v5' : 'resume-parse-v4');
+  ? process.env.RESUME_SEMANTIC_ENABLED === '0'
+    ? (ocrRequested ? 'resume-parse-v7' : 'resume-parse-v6')
+    : (ocrRequested ? 'resume-parse-v9' : 'resume-parse-v8')
+  : (ocrRequested ? 'resume-parse-v5' : 'resume-parse-v4');
 
 /** Private parse queue. No PDF bytes or source text are stored in task rows. */
 export function createResumeParseQueue({
@@ -410,12 +414,36 @@ export function createResumeParseQueue({
         };
       });
     },
+    async structureInput(id, token, rawLayout, buildInput) {
+      const task = await requireLease(id, token);
+      if (!isSemanticWorkflow(task.workflow_version)) throw resumeError(400, 'INVALID_WORKFLOW');
+      let layout;
+      try { layout = validateResumeLayout(rawLayout); }
+      catch { throw resumeError(400, 'INVALID_LAYOUT_PLAN'); }
+      const file = await liveFile(task.owner_session_id, task.file_id);
+      const bytes = await repository.readFile(task.owner_session_id, task.file_id);
+      const allowed = JSON.parse(file.empty_pages_json ?? 'null');
+      const ocrPages = new Set(layout.spans.filter(span => span.sourceType === 'ocr').map(span => span.page));
+      if (layout.fileId !== file.id || layout.pageCount !== file.page_count
+          || layout.documentHash !== createHash('sha256').update(bytes).digest('hex')
+          || layout.uploadedAt !== iso(file.uploaded_at) || layout.expiresAt !== iso(file.expires_at)
+          || (usesOcr(task.workflow_version) ? allowed && [...ocrPages].some(page => !allowed.includes(page)) : ocrPages.size)) {
+        throw resumeError(400, 'INVALID_LAYOUT_PLAN');
+      }
+      const input = await buildInput(layout);
+      // Building the model input never persists source or a provisional plan.
+      // Recheck cancellation, expiry and lease ownership before returning it.
+      await requireLease(id, token);
+      return input;
+    },
     async layoutPlan(id, token, createBundle) {
       const task = await requireLease(id, token);
       if (!isCanonicalWorkflow(task.workflow_version)) throw resumeError(400, 'INVALID_WORKFLOW');
       const bytes = await repository.readFile(task.owner_session_id, task.file_id);
       const hash = createHash('sha256').update(bytes).digest('hex');
-      const pending = createBundle ? await createBundle() : null;
+      const pending = createBundle ? await createBundle({workflowVersion:task.workflow_version}) : null;
+      const planVersion = isSemanticWorkflow(task.workflow_version) ? 'resume-parse-plan-v3' : 'resume-parse-plan-v2';
+      if (pending && pending.plan?.version !== planVersion) throw resumeError(400,'INVALID_LAYOUT_PLAN');
       return await transaction(db, async () => {
         // Parse and purge acquire the file row before the resume row. Recheck
         // the lease after this lock wait so an expired worker cannot commit.
@@ -424,6 +452,7 @@ export function createResumeParseQueue({
         const prior = await db.prepare('SELECT * FROM resume_layout_snapshots WHERE task_id=? AND file_id=?').get(id,file.id);
         if (!prior && !pending) throw resumeError(404, 'LAYOUT_PLAN_NOT_FOUND');
         const existing = prior && {layout:JSON.parse(prior.layout_json), plan:JSON.parse(prior.plan_json)};
+        if (existing && existing.plan.version !== planVersion) throw resumeError(400,'INVALID_LAYOUT_PLAN');
         const layout = (pending ?? existing).layout;
         const ocrPages = new Set(layout.spans.filter(s => s.sourceType === 'ocr').map(s => s.page));
         const allowed = JSON.parse(file.empty_pages_json ?? 'null');

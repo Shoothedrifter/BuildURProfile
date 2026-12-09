@@ -325,8 +325,9 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
         </div>
       </div>
     </div>
-    {lowConfidence && <p className="proof-entry-warn">⚠ AI 识别置信度较低，请确认内容与分类
-      （分类 {Math.round(item.confidence * 100)}% · 拆条 {Math.round(item.segmentationConfidence * 100)}%）</p>}
+    {(lowConfidence || item.needsReview) && <p className="proof-entry-warn">{lowConfidence
+      ? "⚠ AI 识别置信度较低，请对照原 PDF 核对内容。"
+      : "⚠ 模块归属或条目划分需核对，请对照原 PDF 检查。"}</p>}
     <label className="proof-field"><span>标题</span>
       <input value={item.title} onChange={(event) => onPatchItem({ title: event.target.value })} /></label>
     {suggestion === "hidden" ? contentField

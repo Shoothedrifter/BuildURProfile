@@ -20,6 +20,17 @@ class CancelRequested(RuntimeError):
     """The owner requested cancellation before the next side effect."""
 
 
+class StructureInputLimit(ValueError):
+    """A valid resume exceeds the bounded semantic planning input."""
+
+
+class SourceCapacityError(ValueError):
+    """Even a rules-only plan cannot preserve all source in the current contract."""
+
+    def __init__(self):
+        super().__init__("SOURCE_LIMIT")
+
+
 @dataclass(frozen=True)
 class AgentTask:
     id: str
@@ -40,8 +51,9 @@ class AgentTask:
                    value.get("styleId"), value.get("outputAssetId"))
 
 
-CANONICAL_RESUME_WORKFLOWS = frozenset({"resume-parse-v6", "resume-parse-v7"})
-OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7"})
+SEMANTIC_RESUME_WORKFLOWS = frozenset({"resume-parse-v8", "resume-parse-v9"})
+CANONICAL_RESUME_WORKFLOWS = frozenset({"resume-parse-v6", "resume-parse-v7"}) | SEMANTIC_RESUME_WORKFLOWS
+OCR_RESUME_WORKFLOWS = frozenset({"resume-parse-v3", "resume-parse-v5", "resume-parse-v7", "resume-parse-v9"})
 HIGHLIGHT_RESUME_WORKFLOWS = frozenset({"resume-parse-v4", "resume-parse-v5"}) | CANONICAL_RESUME_WORKFLOWS
 RESUME_WORKFLOWS = {"resume-parse-v2"} | OCR_RESUME_WORKFLOWS | HIGHLIGHT_RESUME_WORKFLOWS
 
@@ -71,8 +83,8 @@ class ResumeParseTask:
         if pages is not None and (not isinstance(pages, list) or any(type(page) is not int or page < 1 or page > value["pageCount"] for page in pages) or len(pages) != len(set(pages))):
             raise ValueError("Invalid OCR page list")
         # Historical uploads may lack blank-page metadata (null), so OCR rediscovers it.
-        if (version in {"resume-parse-v5", "resume-parse-v7"} and pages == []
-                or version in {"resume-parse-v4", "resume-parse-v6"} and pages != []):
+        if (version in {"resume-parse-v5", "resume-parse-v7", "resume-parse-v9"} and pages == []
+                or version in {"resume-parse-v4", "resume-parse-v6", "resume-parse-v8"} and pages != []):
             raise ValueError("Invalid OCR page list")
         return cls(value["id"], value["leaseToken"], version,
                    value["resumeId"], value["fileId"], value["pageCount"],
@@ -197,11 +209,31 @@ class NodeAgentClient:
                                        lease=task.lease_token)
         return response.content
 
-    async def resume_layout_plan(self, task: ResumeParseTask, layout: dict | None = None) -> dict | None:
+    async def resume_structure_input(self, task: ResumeParseTask, layout: dict) -> dict:
+        try:
+            response = await self._request("POST", f"/_internal/agent/resume-tasks/{task.id}/structure-input",
+                                           lease=task.lease_token, json=layout)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code == 413 and error.response.json().get("errorCode") == "SOURCE_LIMIT":
+                raise SourceCapacityError() from None
+            if error.response.status_code == 413 and error.response.json().get("errorCode") == "INPUT_LIMIT":
+                raise StructureInputLimit("INPUT_LIMIT") from None
+            raise
+        return response.json()
+
+    async def resume_layout_plan(self, task: ResumeParseTask, layout: dict | None = None, *,
+                                 proposal: dict | None = None, fallback_reason: str | None = None) -> dict | None:
+        payload = layout
+        if layout is not None and task.workflow_version in SEMANTIC_RESUME_WORKFLOWS:
+            payload = {"layout": layout, "proposal": proposal}
+            if fallback_reason is not None:
+                payload["fallbackReason"] = fallback_reason
         try:
             response = await self._request("GET" if layout is None else "POST",
-                f"/_internal/agent/resume-tasks/{task.id}/layout-plan", lease=task.lease_token, json=layout)
+                f"/_internal/agent/resume-tasks/{task.id}/layout-plan", lease=task.lease_token, json=payload)
         except httpx.HTTPStatusError as error:
+            if layout is not None and error.response.status_code == 413 and error.response.json().get("errorCode") == "SOURCE_LIMIT":
+                raise SourceCapacityError() from None
             if (layout is None and error.response.status_code == 404
                     and error.response.json().get("errorCode") == "LAYOUT_PLAN_NOT_FOUND"):
                 return None

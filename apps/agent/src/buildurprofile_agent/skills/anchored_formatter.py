@@ -191,7 +191,7 @@ def _grounded_output(item: dict, anchor: dict) -> bool:
     return any(token not in original for token in re.findall(r"[a-z][a-z0-9._+-]{2,}", output))
 
 
-async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], model) -> list[dict]:
+async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], model, *, fixed_kinds=False) -> list[dict]:
     """Require exactly one compact, source-grounded formatted item per anchor."""
     canonical = isinstance(_source_model(source), ResumeSourceV3)
     if not anchors:
@@ -207,9 +207,11 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
         def prompt_for(selected: list[dict], *, retry: bool = False) -> str:
             evidence = [{**{key: anchor[key] for key in ("anchorId", "kind", "page", "text")},
                          "detailMaxChars": detail_limit(anchor)} for anchor in selected]
-            instruction = ("The legacy browser parser has already fixed resume item boundaries. "
+            instruction = (("The validated semantic plan has fixed resume item boundaries. " if fixed_kinds else
+                            "The legacy browser parser has already fixed resume item boundaries. ") +
                            "Return EXACTLY ONE item for each anchorId: never split a paragraph or merge anchors. "
-                           "Keep the given kind, except an entire other anchor may move to a clearly supported kind. "
+                           + ("Keep every given kind exactly, including other. " if fixed_kinds else
+                              "Keep the given kind, except an entire other anchor may move to a clearly supported kind. ") +
                            "For each item extract a short factual title. Write every title and detail in the "
                            "same language as the resume text: a Chinese resume must be summarized in Chinese, "
                            "never in English. Format details as 2-4 concise bullet lines "
@@ -260,7 +262,10 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
                     or not isinstance(item["details"], str) or len(item["details"]) > 12000):
                 raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
             if kind != anchor["kind"]:
-                if anchor["kind"] != "other":
+                if fixed_kinds:
+                    item["kind"] = anchor["kind"]
+                    anchor["needsReview"] = True
+                elif anchor["kind"] != "other":
                     if not canonical:
                         raise FormattedOutputError("PARSE_FAILED: invalid kind, confidence or format")
                     # Canonical 来源计划已确定模块。摘要模型的分类建议不覆盖来源，
@@ -292,7 +297,7 @@ async def format_anchors(source: ResumeSourceV1 | dict, anchors: list[dict], mod
     return await _format_once(model)
 
 
-async def format_canonical(source, anchors, model):
+async def format_canonical(source, anchors, model, *, fixed_kinds=False):
     if not isinstance(_source_model(source), ResumeSourceV3):
         raise ValueError("PARSE_FAILED")
     results = {}
@@ -316,7 +321,7 @@ async def format_canonical(source, anchors, model):
 
     async def worker():
         for group in pending:
-            items = await format_anchors(source, group, model)
+            items = await format_anchors(source, group, model, fixed_kinds=fixed_kinds)
             results.update((item["anchorId"], item) for item in items)
 
     workers = [asyncio.create_task(worker()) for _ in range(min(3, len(batches)))]
@@ -327,6 +332,11 @@ async def format_canonical(source, anchors, model):
             task.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
     return [results[a["anchorId"]] for a in anchors]
+
+
+async def format_semantic(source, anchors, model):
+    """The validated semantic plan owns every final category, including other."""
+    return await format_canonical(source, anchors, model, fixed_kinds=True)
 
 
 def make_anchored_draft(source: ResumeSourceV1 | dict, resume_id: str, anchors: list[dict],

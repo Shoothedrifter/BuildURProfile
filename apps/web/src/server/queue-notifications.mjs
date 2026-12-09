@@ -21,6 +21,10 @@ export function createQueueNotifications(connectionString, schema) {
     let retryMs = 1000;
     while (!shutdown.signal.aborted) {
       const client = new pg.Client(databaseOptions(connectionString, schema));
+      // Abort and listen's finally share the same shutdown. pg.Client.end()
+      // must run once, including when abort arrives before connect settles.
+      let ending;
+      const endClient = () => ending ??= Promise.resolve().then(() => client.end()).catch(() => {});
       let disconnect;
       const disconnected = new Promise(resolve => { disconnect = resolve; });
       client.on("error", disconnect);
@@ -31,11 +35,17 @@ export function createQueueNotifications(connectionString, schema) {
           if (queues.includes(queue)) events.emit(queue);
         }
       });
-      const stop = () => { disconnect(); void client.end().catch(() => {}); };
+      const stop = () => { disconnect(); void endClient(); };
       shutdown.signal.addEventListener("abort", stop, { once: true });
       try {
-        await client.connect();
-        await client.query(`LISTEN ${channel}`);
+        // Ending a client before connection/subscription finishes may leave
+        // those startup promises pending. Abort must release their wait too.
+        const connected = await Promise.race([client.connect().then(() => true), disconnected.then(() => false)]);
+        if (shutdown.signal.aborted) break;
+        if (!connected) throw new Error("LISTENER_DISCONNECTED");
+        const subscribed = await Promise.race([client.query(`LISTEN ${channel}`).then(() => true), disconnected.then(() => false)]);
+        if (shutdown.signal.aborted) break;
+        if (!subscribed) throw new Error("LISTENER_DISCONNECTED");
         retryMs = 1000;
         for (const queue of queues) events.emit(queue);
         await disconnected;
@@ -43,7 +53,7 @@ export function createQueueNotifications(connectionString, schema) {
         if (!shutdown.signal.aborted) console.warn("postgres task listener disconnected");
       } finally {
         shutdown.signal.removeEventListener("abort", stop);
-        await client.end().catch(() => {});
+        await endClient();
       }
       if (!shutdown.signal.aborted) {
         await sleep(retryMs, undefined, { signal: shutdown.signal, ref: false }).catch(() => {});

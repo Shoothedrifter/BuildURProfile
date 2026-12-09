@@ -1,5 +1,6 @@
 import layoutSchema from '../schema/resume-layout.v1.json' with {type:'json'};
 import planSchema from '../schema/resume-parse-plan.v2.json' with {type:'json'};
+import planSchemaV3 from '../schema/resume-parse-plan.v3.json' with {type:'json'};
 import sourceSchema from '../schema/resume-source.v3.json' with {type:'json'};
 import {comparableEmail, decorationOnly, lowercaseEmail, normalizeEvidence, removeWhitespace} from './resume-unicode.ts';
 import { validateSchema } from './resume-source.ts';
@@ -20,6 +21,9 @@ export type LayoutAnchor = {anchorId:string;kind:ResumeModuleKind;sourceRefs:Lay
 export type IdentityField = {key:'name'|'phone'|'email';label:string;value:string;sourceRefs:LayoutRef[];confidence:number};
 export type ResumeParsePlanV2 = {version:'resume-parse-plan-v2';fileId:string;sourceRevision:string;
   anchors:LayoutAnchor[];identityFields:IdentityField[];nonContentRefs:(LayoutRef & {reason:'heading'|'decoration'|'duplicate'})[]};
+export type StructureFailureCode = 'MODEL_TIMEOUT'|'MODEL_UNAVAILABLE'|'INVALID_PROPOSAL'|'INPUT_LIMIT';
+export type ResumeParsePlanV3 = Omit<ResumeParsePlanV2,'version'> & {version:'resume-parse-plan-v3';
+  planning:{method:'model'|'rules-fallback';reasonCode:StructureFailureCode|null}};
 type SourceBlock = PdfBlock & {sourceType:'pdf'|'ocr';ocrConfidence:number|null;sourceRefs:LayoutRef[]};
 export type ResumeSourceV3 = Metadata & {version:'resume-source-v3';blocks:SourceBlock[]};
 
@@ -220,6 +224,21 @@ export function validateResumeParsePlanV2(raw:unknown,layout:ResumeLayoutV1):Res
   return structuredClone(checkPlan(raw,validateResumeLayout(layout)));
 }
 
+export function validateResumeParsePlanV3(raw:unknown,layout:ResumeLayoutV1):ResumeParsePlanV3 {
+  structure(raw,planSchemaV3);
+  const plan = raw as ResumeParsePlanV3;
+  requireValid(plan.planning.reasonCode === null || ['MODEL_TIMEOUT','MODEL_UNAVAILABLE','INVALID_PROPOSAL','INPUT_LIMIT'].includes(plan.planning.reasonCode));
+  requireValid(plan.planning.method === 'model' ? plan.planning.reasonCode === null : plan.planning.reasonCode !== null);
+  const {planning, ...rest} = plan;
+  checkPlan({...rest,version:'resume-parse-plan-v2'},validateResumeLayout(layout));
+  return structuredClone(plan);
+}
+
+export function validateResumeParsePlan(raw:unknown,layout:ResumeLayoutV1):ResumeParsePlanV2|ResumeParsePlanV3 {
+  return (raw as {version?:string})?.version === 'resume-parse-plan-v3'
+    ? validateResumeParsePlanV3(raw,layout) : validateResumeParsePlanV2(raw,layout);
+}
+
 export function validateResumeSourceV3(raw:unknown):ResumeSourceV3 {
   structure(raw,sourceSchema);
   const source = raw as ResumeSourceV3;
@@ -246,9 +265,9 @@ export function validateResumeSourceV3(raw:unknown):ResumeSourceV3 {
   return structuredClone(source);
 }
 
-export function materializeResumeSource(input:ResumeLayoutV1, rawPlan:ResumeParsePlanV2):ResumeSourceV3 {
+export function materializeResumeSource(input:ResumeLayoutV1, rawPlan:ResumeParsePlanV2|ResumeParsePlanV3):ResumeSourceV3 {
   const layout = validateResumeLayout(input);
-  const plan = checkPlan(rawPlan,layout);
+  const plan = validateResumeParsePlan(rawPlan,layout);
   const spans = new Map(layout.spans.map((s,index) => [s.spanId,{s,index,chars:Array.from(s.text)}]));
   const blocks:SourceBlock[] = [];
   const orders = new Map<number,number>();

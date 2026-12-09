@@ -2,6 +2,8 @@ import { leaseWaitMs } from "../queue-notifications.mjs";
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { resumeError } from '../../../../../packages/storage/src/resumes/files.mjs';
 import { planFromLayout } from '../../lib/resumeLayout.ts';
+import { prepareResumeStructure, compileResumeStructure } from '../../lib/resumeStructure.ts';
+import { isSemanticWorkflow } from '../../../../../packages/storage/src/resumes/canonical.mjs';
 import { planFromPdf, planFromPages } from '../resume-plan.mjs';
 export async function handleInternalResumeAgentRoutes({
   req,
@@ -46,12 +48,30 @@ export async function handleInternalResumeAgentRoutes({
     res.end(bytes);
     return true;
   }
+  if (action === 'structure-input' && req.method === 'POST') {
+    const layout = await bodyJson(req, 8 * 1024 * 1024);
+    const prepare = validatedLayout => {
+      try { return prepareResumeStructure(validatedLayout); }
+      catch (error) {
+        if (error.message === 'SOURCE_LIMIT') throw resumeError(413, 'SOURCE_LIMIT');
+        throw resumeError(error.message === 'INPUT_LIMIT' ? 413 : 400,
+          error.message === 'INPUT_LIMIT' ? 'INPUT_LIMIT' : 'INVALID_LAYOUT_PLAN');
+      }
+    };
+    sendJson(res, 200, await queue.structureInput(id, req.headers['x-agent-lease'], layout, prepare));
+    return true;
+  }
   if (action === 'layout-plan' && ['GET','POST'].includes(req.method)) {
-    const build = async () => {
-      const layout = await bodyJson(req, 8 * 1024 * 1024);
+    const build = async ({workflowVersion}) => {
+      const input = await bodyJson(req, 8 * 1024 * 1024);
       try {
-        return {layout, plan: planFromLayout(layout)};
-      } catch {
+        if (isSemanticWorkflow(workflowVersion)) {
+          const {layout,proposal,fallbackReason} = input ?? {};
+          return {layout, plan: compileResumeStructure(layout, proposal, {fallbackReason})};
+        }
+        return {layout:input, plan: planFromLayout(input)};
+      } catch (error) {
+        if (error.message === 'SOURCE_LIMIT') throw resumeError(413, 'SOURCE_LIMIT');
         throw resumeError(400, 'INVALID_LAYOUT_PLAN');
       }
     };

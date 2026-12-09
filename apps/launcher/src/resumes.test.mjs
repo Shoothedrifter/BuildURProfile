@@ -28,6 +28,11 @@ async function setup(t) {
  }),handler);
  return {root,db,repo,request,projectRequest,handler,advance:(ms=30*86400000)=>{time+=ms;}};
 }
+function useLegacyCanonicalPlan(t) {
+ const previous = process.env.RESUME_SEMANTIC_ENABLED;
+ process.env.RESUME_SEMANTIC_ENABLED = '0';
+ t.after(() => { if (previous === undefined) delete process.env.RESUME_SEMANTIC_ENABLED; else process.env.RESUME_SEMANTIC_ENABLED = previous; });
+}
 async function readyResume(t, configureDraft = () => {}) {
  const s=await setup(t),file=await(await s.request('upload','POST',pdf())).json();
  const parsed=await(await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'history'}))).json();
@@ -42,6 +47,208 @@ async function readyResume(t, configureDraft = () => {}) {
  await s.repo.queue.complete(task.id,task.leaseToken,source,draft);
  return {...s,resumeId:parsed.resumeId};
 }
+
+test('semantic queues default to versioned PDF and OCR tasks while queued canonical tasks keep their old contract', async t => {
+ const s = await setup(t);
+ const saved = [process.env.RESUME_CANONICAL_ENABLED, process.env.RESUME_SEMANTIC_ENABLED];
+ t.after(() => {
+  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED'].entries()) {
+   if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
+  }
+ });
+ process.env.RESUME_CANONICAL_ENABLED = '1';
+ process.env.RESUME_SEMANTIC_ENABLED = '0';
+ const oldFile = await (await s.request('upload','POST',pdf())).json();
+ const oldParse = await (await s.request('parse','POST',JSON.stringify({fileId:oldFile.fileId,idempotencyKey:'old-canonical'}))).json();
+ delete process.env.RESUME_SEMANTIC_ENABLED;
+ const newFile = await (await s.request('upload','POST',pdf())).json();
+ const newParse = await (await s.request('parse','POST',JSON.stringify({fileId:newFile.fileId,idempotencyKey:'semantic-pdf'}))).json();
+ const ocrFile = await (await s.request('upload','POST',pdf(1,false))).json();
+ const ocrParse = await (await s.request('parse','POST',JSON.stringify({fileId:ocrFile.fileId,idempotencyKey:'semantic-ocr',ocrRequested:true}))).json();
+ const old = await s.repo.queue.lease('old-worker',{supportedResumeWorkflows:['resume-parse-v6','resume-parse-v7']});
+ assert.equal(old.resumeId,oldParse.resumeId);
+ assert.equal(old.workflowVersion,'resume-parse-v6');
+ assert.equal(await s.repo.queue.lease('old-worker',{supportedResumeWorkflows:['resume-parse-v6','resume-parse-v7']}),null);
+ const pdfTask = await s.repo.queue.lease('semantic-worker',{supportedResumeWorkflows:['resume-parse-v8','resume-parse-v9']});
+ const ocrTask = await s.repo.queue.lease('semantic-worker',{supportedResumeWorkflows:['resume-parse-v8','resume-parse-v9']});
+ assert.equal(pdfTask.resumeId,newParse.resumeId);
+ assert.equal(pdfTask.workflowVersion,'resume-parse-v8');
+ assert.deepEqual(pdfTask.ocrPages,[]);
+ assert.equal(ocrTask.resumeId,ocrParse.resumeId);
+ assert.equal(ocrTask.workflowVersion,'resume-parse-v9');
+ assert.deepEqual(ocrTask.ocrPages,[1]);
+});
+
+async function semanticHttpSetup(t, {ocr = false} = {}) {
+ const s = await setup(t);
+ const saved = [process.env.RESUME_CANONICAL_ENABLED,process.env.RESUME_SEMANTIC_ENABLED];
+ process.env.RESUME_CANONICAL_ENABLED = '1';
+ process.env.RESUME_SEMANTIC_ENABLED = '1';
+ t.after(() => {
+  for (const [index,key] of ['RESUME_CANONICAL_ENABLED','RESUME_SEMANTIC_ENABLED'].entries()) {
+   if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
+  }
+ });
+ const token = 's'.repeat(64);
+ const handler = createRequestHandler({db:s.db,service:{},resumeRepository:s.repo,agentToken:token,secret:Buffer.alloc(32,7)});
+ const internal = (path, method, lease, body, auth = token) => dispatchWebRequest(new Request('http://test/_internal/agent/resume-tasks/'+path,
+  {method,headers:{authorization:'Bearer '+auth,'content-type':'application/json','x-agent-lease':lease ?? ''},
+   ...(body === undefined ? {} : {body:JSON.stringify(body)})}),handler);
+ const bytes = pdf(1,!ocr);
+ const file = await (await s.request('upload','POST',bytes)).json();
+ const parsed = await (await s.request('parse','POST',JSON.stringify({fileId:file.fileId,idempotencyKey:'semantic-http',ocrRequested:ocr}))).json();
+ const caps = {workerId:'semantic-worker',supportedResumeWorkflows:['resume-parse-v8','resume-parse-v9']};
+ const task = await (await internal('lease','POST',null,caps)).json();
+ const {createHash} = await import('node:crypto');
+ const lines = [
+  ['檀晓',270,20,70,24], ['示例省 | (+86) 138-0000-0000 | sample@example.test',140,65,420,12],
+  ['教育背景',30,110,100,16], ['示例大学 本科',30,145,180,12],
+  ['荣誉奖项',30,190,100,16], ['• 2024 年国家奖学金',30,225,250,12], ['补充：合成说明。',30,265,220,12]
+ ];
+ const layout = {version:'resume-layout-v1',extractionVersion:'canonical-layout-v1',fileId:file.fileId,
+  documentHash:createHash('sha256').update(bytes).digest('hex'),sourceRevision:'b'.repeat(64),
+  uploadedAt:task.uploadedAt,expiresAt:task.expiresAt,pageCount:1,pages:[{page:1,width:600,height:850}],
+  spans:lines.map(([text,x,y,width,size],i)=>({spanId:'s'+i,page:1,bbox:[x,y,x+width,y+size],fontSize:size,bold:size>=16,
+   text,sourceType:ocr?'ocr':'pdf',ocrConfidence:ocr?.85:null})),rules:[]};
+ return {...s,internal,file,parsed,task,caps,layout};
+}
+
+test('semantic HTTP prepares private model input without persisting a provisional plan and freezes fallback on retry', async t => {
+ const s = await semanticHttpSetup(t);
+ let {task} = s;
+ const inputPath = task.id+'/structure-input', planPath = task.id+'/layout-plan';
+ const prepare = (layout, lease = task.leaseToken, auth) => s.internal(inputPath,'POST',lease,layout,auth);
+ const post = body => s.internal(planPath,'POST',task.leaseToken,body);
+ assert.equal((await prepare(s.layout,task.leaseToken,'invalid-token')).status,403);
+ assert.equal((await prepare(s.layout,'invalid-lease')).status,409);
+ assert.equal((await prepare({...s.layout,fileId:'other-file'})).status,400);
+ assert.equal((await prepare({...s.layout,documentHash:'0'.repeat(64)})).status,400);
+ const mixed = structuredClone(s.layout);
+ mixed.spans[0].sourceType='ocr';mixed.spans[0].ocrConfidence=.8;
+ assert.equal((await prepare(mixed)).status,400,'native tasks cannot introduce OCR evidence');
+ const prepared = await prepare(s.layout);
+ assert.equal(prepared.status,200);
+ const input = await prepared.json();
+ assert.equal(input.version,'resume-structure-input-v1');
+ assert.ok(input.units.length>0);
+ assert.ok(!JSON.stringify(input).includes('sample@example.test'),'contact values are not sent to the structure model');
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+ assert.equal((await post(s.layout)).status,400,'v8 refuses the legacy raw-layout protocol');
+ const response = await post({layout:s.layout,proposal:null,fallbackReason:'MODEL_TIMEOUT'});
+ assert.equal(response.status,200);
+ const bundle = await response.json();
+ assert.equal(bundle.plan.version,'resume-parse-plan-v3');
+ assert.deepEqual(bundle.plan.planning,{method:'rules-fallback',reasonCode:'MODEL_TIMEOUT'});
+ assert.ok(bundle.plan.anchors.filter(a=>a.kind!=='basicInfo').every(a=>a.needsReview));
+ assert.deepEqual(await (await post({layout:s.layout,proposal:null,fallbackReason:'MODEL_UNAVAILABLE'})).json(),bundle);
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,1);
+ const changed = structuredClone(s.layout);changed.spans[0].text+='!';
+ assert.equal((await post({layout:changed,proposal:null})).status,400);
+ s.advance(31000);
+ assert.equal((await prepare(s.layout)).status,409);
+ await s.request(s.parsed.resumeId+'/status');s.advance(1100);
+ task=await (await s.internal('lease','POST',null,s.caps)).json();
+ assert.deepEqual(await (await s.internal(planPath,'GET',task.leaseToken)).json(),bundle);
+ await s.request(s.parsed.resumeId+'/cancel','POST','{}');
+ assert.equal((await prepare(s.layout)).status,409);
+});
+
+test('semantic HTTP accepts validated model groups and completion cannot reclassify or invent identity', async t => {
+ const s = await semanticHttpSetup(t);
+ const {task,layout} = s;
+ const prepared = await s.internal(task.id+'/structure-input','POST',task.leaseToken,layout);
+ assert.equal(prepared.status,200);
+ const input = await prepared.json();
+ const unit = text => input.units.find(u=>u.text.includes(text));
+ const proposal = {version:'resume-structure-proposal-v1',entries:[
+  {kind:'education',unitIds:[unit('示例大学').unitId]},
+  {kind:'awards',unitIds:[unit('国家奖学金').unitId]}
+ ],identity:['name','email','phone'].flatMap(key=>{
+  const candidate=input.units.find(u=>u.identityKeys.includes(key));
+  return candidate?[{key,unitIds:[candidate.unitId]}]:[];
+ })};
+ const response=await s.internal(task.id+'/layout-plan','POST',task.leaseToken,{layout,proposal});
+ assert.equal(response.status,200);
+ const bundle=await response.json();
+ assert.deepEqual(bundle.plan.planning,{method:'model',reasonCode:null});
+ assert.deepEqual(bundle.plan.identityFields.map(f=>f.key).sort(),['email','name','phone']);
+ const {materializeResumeSource}=await import('../../../packages/contracts/src/resume-layout.ts');
+ const source=materializeResumeSource(layout,bundle.plan);
+ const draft=JSON.parse(readFileSync('packages/contracts/fixtures/resume-draft.v1.json'));
+ Object.assign(draft,{fileId:layout.fileId,resumeId:s.parsed.resumeId,revision:1});
+ for(const section of draft.sections)section.items=[];
+ let cursor=0;
+ for(const anchor of bundle.plan.anchors){
+  const blocks=source.blocks.slice(cursor,cursor+anchor.sourceRefs.length);cursor+=blocks.length;
+  const section=draft.sections.find(s=>s.kind===anchor.kind);
+  const facts=bundle.plan.identityFields.filter(f=>f.sourceRefs.every(r=>anchor.sourceRefs.some(a=>a.spanId===r.spanId&&a.start<=r.start&&a.end>=r.end)))
+   .map(({key,label,value})=>({key,label,value,included:false}));
+  section.items.push({itemId:anchor.anchorId,order:section.items.length,title:'合成条目',details:'',
+   sourceText:blocks.map(b=>b.text).join('\n'),sourceBlockIds:blocks.map(b=>b.blockId),facts,
+   included:false,origin:'agent',confidence:1,segmentationConfidence:1,needsReview:anchor.needsReview});
+ }
+ const complete=()=>s.repo.queue.complete(task.id,task.leaseToken,source,draft);
+ const education=draft.sections.find(s=>s.kind==='education'), awards=draft.sections.find(s=>s.kind==='awards');
+ const item=education.items.pop();awards.items.push({...item,order:awards.items.length});
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ awards.items.pop();education.items.push(item);
+ const other=draft.sections.find(s=>s.kind==='other'),projects=draft.sections.find(s=>s.kind==='projects');
+ assert.ok(other.items.length>0,'unassigned ordinary sources remain visible for review');
+ const unresolved=other.items.pop();projects.items.push({...unresolved,order:0});
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ projects.items.pop();other.items.push(unresolved);
+ const basic=draft.sections.find(s=>s.kind==='basicInfo'), owner=basic.items.find(i=>i.facts.some(f=>f.key==='name'));
+ const name=owner.facts.find(f=>f.key==='name');name.value='伪造姓名';
+ await assert.rejects(complete(),{errorCode:'INVALID_DRAFT'});
+ name.value='檀晓';
+ assert.deepEqual(await complete(),{ok:true});
+ const stored=(await(await s.request(s.parsed.resumeId)).json()).draft;
+ assert.ok(stored.sections.find(s=>s.kind==='basicInfo').items.flatMap(i=>i.facts).every(f=>f.included));
+});
+
+test('semantic OCR preserves only uploaded-page OCR evidence in structure preparation and final snapshot', async t => {
+ const s=await semanticHttpSetup(t,{ocr:true});
+ assert.equal(s.task.workflowVersion,'resume-parse-v9');
+ assert.deepEqual(s.task.ocrPages,[1]);
+ const prepared=await s.internal(s.task.id+'/structure-input','POST',s.task.leaseToken,s.layout);
+ assert.equal(prepared.status,200);
+ const response=await s.internal(s.task.id+'/layout-plan','POST',s.task.leaseToken,{layout:s.layout,proposal:null,fallbackReason:'MODEL_UNAVAILABLE'});
+ assert.equal(response.status,200);
+ const bundle=await response.json();
+ assert.equal(bundle.plan.version,'resume-parse-plan-v3');
+ assert.ok(bundle.layout.spans.every(s=>s.sourceType==='ocr'&&s.ocrConfidence===.85));
+});
+
+test('semantic input preparation rechecks the active lease before exposing prepared text', async t => {
+ const s=await semanticHttpSetup(t);
+ await assert.rejects(s.repo.queue.structureInput(s.task.id,s.task.leaseToken,s.layout,async()=>{
+  s.advance(31000);
+  return {version:'resume-structure-input-v1',units:[]};
+ }),{errorCode:'LEASE_LOST'});
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+});
+
+test('semantic source capacity is a private nontruncating 413 distinct from model input limits', async t => {
+ const s=await semanticHttpSetup(t);
+ const layout=structuredClone(s.layout),base=layout.spans[0];
+ layout.spans=[{...base,spanId:'heading',text:'项目经历',bbox:[30,8,130,20],fontSize:12},
+  ...Array.from({length:5001},(_,i)=>({...base,spanId:'body'+i,text:'合成正文',
+   bbox:[30,22+i*.15,130,22+i*.15+.1],fontSize:.1}))];
+ for(const [action,body]of [['structure-input',layout],['layout-plan',{layout,proposal:null,fallbackReason:'INPUT_LIMIT'}]]){
+  const response=await s.internal(s.task.id+'/'+action,'POST',s.task.leaseToken,body);
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).errorCode,'SOURCE_LIMIT');
+ }
+ assert.equal((await s.db.prepare('SELECT COUNT(*) n FROM resume_layout_snapshots').get()).n,0);
+ // Removing one substantive span restores representability without changing
+ // the exact source-block contract or treating a heading as body evidence.
+ layout.spans.pop();
+ const response=await s.internal(s.task.id+'/layout-plan','POST',s.task.leaseToken,{layout,proposal:null,fallbackReason:'INPUT_LIMIT'});
+ assert.equal(response.status,200);
+ const bundle=await response.json();
+ assert.equal(bundle.plan.anchors.reduce((sum,a)=>sum+a.sourceRefs.length,0),5000);
+ assert.equal(bundle.plan.nonContentRefs.length,1);
+});
 
 test('first completion shows nonempty modules and later saves keep the chosen order and visibility', async t => {
  const s = await readyResume(t, draft => {
@@ -856,6 +1063,7 @@ test('competing PostgreSQL recovery and stale writers preserve the active lease'
 });
 
 test('canonical HTTP snapshot binds lease and immutable PDF metadata', async t => {
+ useLegacyCanonicalPlan(t);
  const s = await setup(t);
  const previous = process.env.RESUME_CANONICAL_ENABLED;
  process.env.RESUME_CANONICAL_ENABLED = '1';
@@ -894,6 +1102,8 @@ test('canonical HTTP snapshot binds lease and immutable PDF metadata', async t =
  assert.equal((await get(task.leaseToken)).status,404);
  assert.equal((await post({...layout,documentHash:'0'.repeat(64)})).status,400);
  assert.equal((await post({...layout,fileId:'other-file'})).status,400);
+ assert.equal((await internal(task.id+'/structure-input','POST',task.leaseToken,layout)).status,400);
+ assert.equal((await post({layout,proposal:null,fallbackReason:'MODEL_TIMEOUT'})).status,400,'v6 keeps its original body contract');
 
  const consuming = Promise.withResolvers();
  const sendBody = Promise.withResolvers();
@@ -940,6 +1150,7 @@ test('canonical HTTP snapshot binds lease and immutable PDF metadata', async t =
 });
 
 test('canonical snapshot waits for the file lock before taking the resume lock and rechecks the lease', async t => {
+ useLegacyCanonicalPlan(t);
  const s = await setup(t);
  const dbB = await openDatabase({schema:s.db.schema,cleanup:false});
  t.after(() => dbB.close());
@@ -984,6 +1195,7 @@ test('canonical snapshot waits for the file lock before taking the resume lock a
 });
 
 test('canonical completion rejects confidence beyond the immutable OCR evidence', async t => {
+ useLegacyCanonicalPlan(t);
  const s = await setup(t);
  const prior = process.env.RESUME_CANONICAL_ENABLED;
  process.env.RESUME_CANONICAL_ENABLED = '1';
@@ -1024,6 +1236,7 @@ test('canonical completion rejects confidence beyond the immutable OCR evidence'
 
 for (const firstCanonical of [false,true]) for (const mode of ['overwrite','fillEmpty']) {
  test(`canonical history ${firstCanonical?'new to old':'old to new'} ${mode}`, async t => {
+  useLegacyCanonicalPlan(t);
   const previous = process.env.RESUME_CANONICAL_ENABLED;
   t.after(() => { if (previous === undefined) delete process.env.RESUME_CANONICAL_ENABLED; else process.env.RESUME_CANONICAL_ENABLED = previous; });
   const s = await setup(t);

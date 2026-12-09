@@ -1,0 +1,1710 @@
+{
+  "version": "resume-semantic-acceptance-v1",
+  "cases": [
+    {
+      "id": "unlabelled-header-rare-surname",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              270,
+              25,
+              330,
+              49
+            ],
+            "fontSize": 24,
+            "bold": false,
+            "text": "檀晓",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              145,
+              65,
+              545,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "示例省 | (+86) 138-0000-0000 | demo@example.test",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              110,
+              140,
+              122
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              260,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例大学 本科",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "样例大学 本科"
+            ]
+          }
+        ],
+        "identity": {
+          "name": "檀晓",
+          "phone": "(+86) 138-0000-0000",
+          "email": "demo@example.test"
+        },
+        "ordinaryExcludes": [
+          "檀晓",
+          "138-0000-0000",
+          "demo@example.test"
+        ]
+      },
+      "proposalSpans": [
+        [
+          "s3"
+        ]
+      ]
+    },
+    {
+      "id": "independent-award-inside-education",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              460,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例大学 本科 2021.09-2025.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              340,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 2024 年获得国家奖学金",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              140,
+              140,
+              152
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              175,
+              250,
+              187
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "检索平台（负责人）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s5",
+            "page": 1,
+            "bbox": [
+              30,
+              210,
+              250,
+              222
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 完成接口开发。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "样例大学 本科"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "2024 年获得国家奖学金"
+            ]
+          },
+          {
+            "kind": "projects",
+            "contains": [
+              "检索平台",
+              "完成接口开发"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1"
+        ],
+        [
+          "s2"
+        ],
+        [
+          "s4",
+          "s5"
+        ]
+      ]
+    },
+    {
+      "id": "project-award-remains-project-result",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              270,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "检索平台（负责人）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              410,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "成果：该项目获得创新竞赛一等奖。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "projects",
+            "contains": [
+              "检索平台",
+              "成果：该项目获得创新竞赛一等奖。"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1",
+          "s2"
+        ]
+      ]
+    },
+    {
+      "id": "internship-synonym-and-multiple-projects",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "科研经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              330,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "测量实验 2023.01-2023.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              280,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 完成实验验证。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              140,
+              140,
+              152
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "实习经验",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              175,
+              520,
+              187
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例科技 | 算法实习生 2024.01-2024.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s5",
+            "page": 1,
+            "bbox": [
+              30,
+              210,
+              310,
+              222
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目一：文本识别部署",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s6",
+            "page": 1,
+            "bbox": [
+              30,
+              245,
+              310,
+              257
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 搭建数据处理链路。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s7",
+            "page": 1,
+            "bbox": [
+              30,
+              280,
+              310,
+              292
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目二：质量评估",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s8",
+            "page": 1,
+            "bbox": [
+              30,
+              315,
+              310,
+              327
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 编写评估工具。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "projects",
+            "contains": [
+              "测量实验",
+              "完成实验验证"
+            ]
+          },
+          {
+            "kind": "workExperience",
+            "contains": [
+              "样例科技",
+              "文本识别部署",
+              "质量评估"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1",
+          "s2"
+        ],
+        [
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ]
+      ]
+    },
+    {
+      "id": "single-span-mixed-education-and-award",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              530,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例大学 本科；2024 年国家奖学金",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "样例大学 本科"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "2024 年国家奖学金"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": null
+    },
+    {
+      "id": "two-columns-cross-page-continuation",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 2,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          },
+          {
+            "page": 2,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "姓名：𠮷晓",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              60,
+              210,
+              72
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "邮箱：owner@example.test",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              245,
+              25,
+              355,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              245,
+              60,
+              525,
+              72
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "检索平台（负责人）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              245,
+              100,
+              545,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 完成服务端开发。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s5",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              140,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s6",
+            "page": 1,
+            "bbox": [
+              30,
+              180,
+              210,
+              192
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例大学 本科",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s7",
+            "page": 2,
+            "bbox": [
+              245,
+              30,
+              545,
+              42
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 完成性能优化。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s8",
+            "page": 2,
+            "bbox": [
+              245,
+              90,
+              525,
+              102
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "交通平台（负责人）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s9",
+            "page": 2,
+            "bbox": [
+              245,
+              130,
+              545,
+              142
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "• 完成可视化。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "样例大学 本科"
+            ]
+          },
+          {
+            "kind": "projects",
+            "contains": [
+              "检索平台",
+              "完成服务端开发",
+              "完成性能优化"
+            ]
+          },
+          {
+            "kind": "projects",
+            "contains": [
+              "交通平台",
+              "完成可视化"
+            ]
+          }
+        ],
+        "identity": {
+          "name": "𠮷晓",
+          "email": "owner@example.test"
+        },
+        "ordinaryExcludes": [
+          "𠮷晓",
+          "owner@example.test"
+        ]
+      },
+      "proposalSpans": [
+        [
+          "s6"
+        ],
+        [
+          "s3",
+          "s4",
+          "s7"
+        ],
+        [
+          "s8",
+          "s9"
+        ]
+      ]
+    },
+    {
+      "id": "project-contact-not-author",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "项目经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              310,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "通知平台（负责人）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              480,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "测试收件人：colleague@example.test",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              135,
+              480,
+              147
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "联系人：张示例，电话：139-0000-0000",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "projects",
+            "contains": [
+              "通知平台",
+              "colleague@example.test",
+              "张示例"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1",
+          "s2",
+          "s3"
+        ]
+      ]
+    },
+    {
+      "id": "unrecognised-content-is-not-discarded",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "个人信息",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              230,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "姓名：Jane Doe",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              310,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "电话：+44 (20) 1234-5678",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              150,
+              230,
+              162
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "志愿服务记录",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              185,
+              350,
+              197
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "在社区协助组织科普活动。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "campusExperience",
+            "contains": [
+              "志愿服务记录",
+              "在社区协助组织科普活动"
+            ]
+          }
+        ],
+        "identity": {
+          "name": "Jane Doe",
+          "phone": "+44 (20) 1234-5678"
+        },
+        "ordinaryExcludes": [
+          "Jane Doe",
+          "1234-5678"
+        ]
+      },
+      "proposalSpans": [
+        [
+          "s3",
+          "s4"
+        ]
+      ]
+    },
+    {
+      "id": "broad-research-competition-record-ownership",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "科研与竞赛",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              550,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "环境传感实验 | 2023.03-2023.08",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              100,
+              550,
+              112
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "独立设计采集电路并完成实验验证。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              550,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "2024 年全国大学生数据分析挑战赛 | 省级二等奖",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              190,
+              550,
+              202
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "2024 年高校英语演讲比赛 | 校级一等奖",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "projects",
+            "contains": [
+              "环境传感实验",
+              "设计采集电路"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "数据分析挑战赛",
+              "省级二等奖"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "英语演讲比赛",
+              "校级一等奖"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1",
+          "s2"
+        ],
+        [
+          "s3"
+        ],
+        [
+          "s4"
+        ]
+      ]
+    },
+    {
+      "id": "skills-with-independent-honors",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "专业技能",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              550,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "英语 CET-6，熟练使用 Python、Figma 与 Tableau。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              105,
+              550,
+              117
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "个人荣誉：2024 年国家奖学金",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              550,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "竞赛获奖：2023 年省级统计建模比赛二等奖",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "skills",
+            "contains": [
+              "英语 CET-6",
+              "Python、Figma 与 Tableau"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "2024 年国家奖学金"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "省级统计建模比赛二等奖"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1"
+        ],
+        [
+          "s2"
+        ],
+        [
+          "s3"
+        ]
+      ]
+    },
+    {
+      "id": "exchange-semester-without-degree",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              550,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "示例理工大学 | 本科 | 2021.09—2025.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              105,
+              550,
+              117
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "海外交换学期 | 2023.09—2024.01",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              550,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "北岸大学（学期交流）",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              185,
+              550,
+              197
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "修读人机交互、可视化课程，完成课程学分。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "示例理工大学",
+              "本科"
+            ]
+          },
+          {
+            "kind": "education",
+            "contains": [
+              "海外交换学期",
+              "北岸大学",
+              "人机交互"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1"
+        ],
+        [
+          "s2",
+          "s3",
+          "s4"
+        ]
+      ]
+    },
+    {
+      "id": "campus-distinct-role-placements",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              550,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "校园经历",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              550,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "社团联合会 | 宣传部部长 | 2022.09—2023.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s2",
+            "page": 1,
+            "bbox": [
+              30,
+              105,
+              550,
+              117
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "组织迎新宣传与技能工作坊。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s3",
+            "page": 1,
+            "bbox": [
+              30,
+              145,
+              550,
+              157
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "志愿者协会 | 活动统筹 | 2023.09—2024.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s4",
+            "page": 1,
+            "bbox": [
+              30,
+              185,
+              550,
+              197
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "统筹支教与无障碍服务。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s5",
+            "page": 1,
+            "bbox": [
+              30,
+              225,
+              550,
+              237
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "研究生会 | 学术部干事 | 2024.09—2025.06",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s6",
+            "page": 1,
+            "bbox": [
+              30,
+              265,
+              550,
+              277
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "协调学术讲座与跨校交流。",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "campusExperience",
+            "contains": [
+              "社团联合会",
+              "宣传部部长",
+              "迎新宣传"
+            ]
+          },
+          {
+            "kind": "campusExperience",
+            "contains": [
+              "志愿者协会",
+              "活动统筹",
+              "无障碍服务"
+            ]
+          },
+          {
+            "kind": "campusExperience",
+            "contains": [
+              "研究生会",
+              "学术部干事",
+              "学术讲座"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": [
+        [
+          "s1",
+          "s2"
+        ],
+        [
+          "s3",
+          "s4"
+        ],
+        [
+          "s5",
+          "s6"
+        ]
+      ]
+    },
+    {
+      "id": "single-span-without-delimiters",
+      "layout": {
+        "version": "resume-layout-v1",
+        "extractionVersion": "canonical-layout-v1",
+        "fileId": "semantic-test",
+        "documentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "uploadedAt": "2026-01-01T00:00:00Z",
+        "expiresAt": "2026-01-31T00:00:00Z",
+        "pageCount": 1,
+        "pages": [
+          {
+            "page": 1,
+            "width": 600,
+            "height": 850
+          }
+        ],
+        "spans": [
+          {
+            "spanId": "s0",
+            "page": 1,
+            "bbox": [
+              30,
+              25,
+              140,
+              37
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "教育背景",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          },
+          {
+            "spanId": "s1",
+            "page": 1,
+            "bbox": [
+              30,
+              65,
+              530,
+              77
+            ],
+            "fontSize": 12,
+            "bold": false,
+            "text": "样例大学 本科 GPA3.9 获得国家奖学金",
+            "sourceType": "pdf",
+            "ocrConfidence": null
+          }
+        ],
+        "rules": []
+      },
+      "expected": {
+        "items": [
+          {
+            "kind": "education",
+            "contains": [
+              "样例大学 本科 GPA3.9"
+            ]
+          },
+          {
+            "kind": "awards",
+            "contains": [
+              "获得国家奖学金"
+            ]
+          }
+        ],
+        "identity": {},
+        "ordinaryExcludes": []
+      },
+      "proposalSpans": null,
+      "proposalFragments": [
+        [
+          {
+            "spanId": "s1",
+            "quote": "样例大学 本科 GPA3.9"
+          }
+        ],
+        [
+          {
+            "spanId": "s1",
+            "quote": "获得国家奖学金"
+          }
+        ]
+      ]
+    }
+  ]
+}

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 from hashlib import sha256
+import logging
+import time
 from typing import Any, TypedDict
 
 import httpx
@@ -16,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from buildurprofile_agent.contracts import RESUME_MODULE_MAPPING, validate_resume_draft
 from buildurprofile_agent.layout_contracts import identity_facts, materialize_anchors, materialize_source, validate_layout_plan
 from buildurprofile_agent.layout_unicode import WHITE_SPACE, normalize_evidence
-from buildurprofile_agent.providers.text_model import ResumeTextModelError
+from buildurprofile_agent.providers.text_model import FormattedOutputError, ResumeTextModelError
 from buildurprofile_agent.skills.canonical_layout import ExtractionError, extract_resume_layout
 from buildurprofile_agent.skills.anchored_formatter import align_anchors, make_anchored_draft
 from buildurprofile_agent.skills.pdf_layout import extract_pdf_source
@@ -24,12 +26,14 @@ from buildurprofile_agent.skills.ocr import OcrError, ocr_pdf_pages
 from buildurprofile_agent.skills.registry import SkillRegistry, default_registry
 from buildurprofile_agent.transport.node_api import (
     CANONICAL_RESUME_WORKFLOWS, CancelRequested, HIGHLIGHT_RESUME_WORKFLOWS, OCR_RESUME_WORKFLOWS,
-    LeaseLost, RESUME_WORKFLOWS, ResumeParseTask,
+    LeaseLost, RESUME_WORKFLOWS, SEMANTIC_RESUME_WORKFLOWS, ResumeParseTask, StructureInputLimit, SourceCapacityError,
 )
 
 
 NODES = ("validate_source", "extract_layout", "classify_sections", "map_design_modules",
          "format_items", "verify_evidence", "complete_draft")
+SEMANTIC_TOTAL_BUDGET_SECONDS = 120.0
+log = logging.getLogger(__name__)
 EXTRACTION_ERROR_CODES = frozenset({
     "PARSE_FAILED", "PDF_NO_TEXT", "OCR_UNAVAILABLE", "OCR_LANGUAGE_MISSING", "OCR_TIMEOUT", "OCR_NO_TEXT", "OCR_FAILED",
 })
@@ -48,6 +52,10 @@ class ResumeParseFailure(ValueError):
 
 
 def resume_parse_failure(error: Exception) -> ResumeParseFailure:
+    if isinstance(error, ResumeParseFailure):
+        return error
+    if isinstance(error, SourceCapacityError):
+        return ResumeParseFailure("PARSE_FAILED", reason="SOURCE_LIMIT")
     if isinstance(error, (OcrError, ExtractionError)) and error.code in EXTRACTION_ERROR_CODES:
         return ResumeParseFailure(error.code, retryable=error.code == "OCR_TIMEOUT")
     if isinstance(error, ResumeTextModelError):
@@ -105,6 +113,7 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
     run = ResumeParseRun()
     private: dict[str, Any] = {}
     canonical = task.workflow_version in CANONICAL_RESUME_WORKFLOWS
+    semantic = task.workflow_version in SEMANTIC_RESUME_WORKFLOWS
     uses_ocr = task.workflow_version in OCR_RESUME_WORKFLOWS
 
     async def progress(stage: str, count: int) -> dict:
@@ -152,32 +161,50 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
             raise ValueError("PARSE_FAILED: PDF page count mismatch")
         return {"stage": "extract_layout"}
 
+    def apply_bundle(bundle):
+        layout = bundle["layout"]
+        if (layout["fileId"], layout["documentHash"], layout["pageCount"], layout["uploadedAt"],
+            layout["expiresAt"]) != (task.file_id, private.pop("hash"), task.page_count,
+                                      task.uploaded_at, task.expires_at):
+            raise ValueError("INVALID_LAYOUT_PLAN")
+        expected_version = "resume-parse-plan-v3" if semantic else "resume-parse-plan-v2"
+        if bundle["plan"].get("version") != expected_version:
+            raise ValueError("INVALID_LAYOUT_PLAN")
+        plan = validate_layout_plan(layout, bundle["plan"])
+        run.source = materialize_source(layout, plan)
+        private["anchors"] = materialize_anchors(layout, plan)
+        facts = {}
+        for field, fact in zip(plan.identityFields, identity_facts(plan)):
+            owner = next(a for a in plan.anchors if all(
+                any(r.spanId == f.spanId and r.start <= f.start and r.end >= f.end for r in a.sourceRefs)
+                for f in field.sourceRefs))
+            if fact["key"] == "email":
+                fact["value"] = WHITE_SPACE.sub("", normalize_evidence(fact["value"]))
+            facts.setdefault(owner.anchorId, []).append(fact)
+        private["facts"] = facts
+
     async def classify_sections(_: ResumeParseState) -> dict:
         await progress("classify_sections", 20)
         if canonical:
+            if semantic:
+                private["deadline"] = time.monotonic() + SEMANTIC_TOTAL_BUDGET_SECONDS
             bundle = private.pop("bundle", None)
             if bundle is None:
                 layout = private.pop("layout")
+                if semantic:
+                    private["pending_layout"] = layout
+                    try:
+                        async with asyncio.timeout(max(0, private["deadline"] - time.monotonic())):
+                            private["structure_input"] = await client.resume_structure_input(task, layout)
+                    except StructureInputLimit:
+                        private["structure_decision"] = {"proposal": None, "fallbackReason": "INPUT_LIMIT"}
+                    except TimeoutError:
+                        private["structure_decision"] = {"proposal": None, "fallbackReason": "MODEL_TIMEOUT"}
+                    return {"stage": "classify_sections"}
                 bundle = await client.resume_layout_plan(task, layout)
                 if bundle["layout"] != layout:
                     raise ValueError("INVALID_LAYOUT_PLAN")
-            layout = bundle["layout"]
-            if (layout["fileId"], layout["documentHash"], layout["pageCount"], layout["uploadedAt"],
-                layout["expiresAt"]) != (task.file_id, private.pop("hash"), task.page_count,
-                                          task.uploaded_at, task.expires_at):
-                raise ValueError("INVALID_LAYOUT_PLAN")
-            plan = validate_layout_plan(layout, bundle["plan"])
-            run.source = materialize_source(layout, plan)
-            private["anchors"] = materialize_anchors(layout, plan)
-            facts = {}
-            for field, fact in zip(plan.identityFields, identity_facts(plan)):
-                owner = next(a for a in plan.anchors if all(
-                    any(r.spanId == f.spanId and r.start <= f.start and r.end >= f.end for r in a.sourceRefs)
-                    for f in field.sourceRefs))
-                if fact["key"] == "email":
-                    fact["value"] = WHITE_SPACE.sub("", normalize_evidence(fact["value"]))
-                facts.setdefault(owner.anchorId, []).append(fact)
-            private["facts"] = facts
+            apply_bundle(bundle)
         else:
             if uses_ocr:
                 pages = ["\n".join(b.text for b in run.source.blocks if b.page == page)
@@ -188,6 +215,38 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
             private["anchors"] = align_anchors(run.source, plan)
         return {"stage": "classify_sections"}
 
+    async def structure_items(_: ResumeParseState) -> dict:
+        await progress("structure_items", 35)
+        layout = private.pop("pending_layout", None)
+        if layout is not None:
+            descriptor = registry.describe("resume.structure.v1")
+            try:
+                decision = private.pop("structure_decision", None)
+                if decision is None:
+                    remaining = private["deadline"] - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError()
+                    async with asyncio.timeout(remaining):
+                        decision = await registry.run("resume.structure.v1", {"structureInput": private.pop("structure_input")},
+                            grants={"text_model": model}, expected_version=descriptor["version"])
+            except (CancelRequested, LeaseLost):
+                raise
+            except TimeoutError:
+                decision = {"proposal": None, "fallbackReason": "MODEL_TIMEOUT"}
+            except ResumeTextModelError as error:
+                decision = {"proposal": None, "fallbackReason": "MODEL_TIMEOUT" if error.reason == "REQUEST_TIMEOUT" else "MODEL_UNAVAILABLE"}
+            except (ValueError, KeyError, TypeError):
+                decision = {"proposal": None, "fallbackReason": "INVALID_PROPOSAL"}
+            # Persisting the validated fallback is a required private protocol
+            # operation, bounded by the HTTP client rather than a spent model
+            # budget. No further model call starts after that budget expires.
+            bundle = await client.resume_layout_plan(task, layout, proposal=decision["proposal"],
+                                                      fallback_reason=decision["fallbackReason"])
+            if bundle["layout"] != layout:
+                raise ValueError("INVALID_LAYOUT_PLAN")
+            apply_bundle(bundle)
+        return {"stage": "structure_items"}
+
     async def map_design_modules(_: ResumeParseState) -> dict:
         await progress("map_design_modules", 45)
         if len(RESUME_MODULE_MAPPING) != 10:
@@ -196,11 +255,29 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
 
     async def format_items(_: ResumeParseState) -> dict:
         await progress("format_items", 50)
-        skill_id = "resume.format.v3" if canonical else "resume.format.v2" if uses_ocr else "resume.format.v1"
+        skill_id = "resume.format.v4" if semantic else "resume.format.v3" if canonical else "resume.format.v2" if uses_ocr else "resume.format.v1"
         descriptor = registry.describe(skill_id)
-        private["formatted"] = await registry.run(skill_id, {"source": run.source,
-            "anchors": private["anchors"]}, grants={"text_model": model},
-            expected_version=descriptor["version"])
+        async def format_current():
+            return await registry.run(skill_id, {"source": run.source, "anchors": private["anchors"]},
+                grants={"text_model": model}, expected_version=descriptor["version"])
+        if semantic:
+            try:
+                remaining = private.pop("deadline") - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                async with asyncio.timeout(remaining):
+                    private["formatted"] = await format_current()
+            except (ResumeTextModelError, FormattedOutputError, TimeoutError):
+                # Source and contract failures remain fatal; only failed model
+                # formatting degrades to a reviewable draft with exact source.
+                # Cancellation and lease loss deliberately bypass this branch.
+                log.warning("node=format_items code=FORMAT_FALLBACK")
+                private["formatted"] = [dict(anchorId=a["anchorId"], kind=a["kind"],
+                    title="基本信息" if a["kind"] == "basicInfo" else "待核对原文",
+                    details="" if a["kind"] == "basicInfo" else a["text"], confidence=.5)
+                    for a in private["anchors"]]
+        else:
+            private["formatted"] = await format_current()
         return {"stage": "format_items"}
 
     async def verify_evidence(_: ResumeParseState) -> dict:
@@ -220,12 +297,16 @@ def build_resume_parse_graph(task: ResumeParseTask, client: Any, model: Any,
              "classify_sections": classify_sections, "map_design_modules": map_design_modules,
              "format_items": format_items, "verify_evidence": verify_evidence,
              "complete_draft": complete_draft}
+    node_order = NODES
+    if semantic:
+        nodes["structure_items"] = structure_items
+        node_order = NODES[:3] + ("structure_items",) + NODES[3:]
     graph = StateGraph(ResumeParseState)
     for name, handler in nodes.items():
         graph.add_node(name, checkpoint_safe_node(handler))
-    graph.add_edge(START, NODES[0])
-    for current, following in zip(NODES, NODES[1:]):
+    graph.add_edge(START, node_order[0])
+    for current, following in zip(node_order, node_order[1:]):
         graph.add_edge(current, following)
-    graph.add_edge(NODES[-1], END)
+    graph.add_edge(node_order[-1], END)
     run.graph = graph.compile(checkpointer=checkpointer)
     return run

@@ -45,7 +45,7 @@ function runtimeSourceVersion() {
   const root = resolveRepoRoot();
   const version = createHash("sha256");
   // Development only: inspect code metadata, never environment files or private assets.
-  for (const directory of ["apps/web/src/server", "packages/storage/src", "packages/contracts/src", "packages/skills/src"]) {
+  for (const directory of ["apps/web/src/server", "apps/web/src/lib", "packages/storage/src", "packages/contracts/src", "packages/contracts/schema", "packages/skills/src"]) {
     const base = join(root, directory);
     for (const file of readdirSync(base, { recursive: true }).sort()) {
       if (!/\.(?:mjs|ts|json)$/.test(file) || /\.test\./.test(file)) continue;

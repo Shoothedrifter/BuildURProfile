@@ -159,6 +159,21 @@ const labelSpace = String.raw`\p{White_Space}`;
 const labelNames = Object.keys(labels).sort((a, b) => b.length - a.length).map(s => [...s].join(`${labelSpace}*`)).join("|");
 const labelPrefix = new RegExp(`^${labelSpace}*(${labelNames})${labelSpace}*(?:[:：]|(?=${labelSpace}|$))`, "u");
 const inlineLabel = new RegExp(`(?:${labelNames})${labelSpace}*[:：]`, "gu");
+// Keep separators in the owning source range, outside the field value. Use
+// these same intervals for corroboration and extraction so metadata before
+// a contact cannot hide that contact from the preamble's name detection.
+function inlineFields(text: string) {
+  const prefix = labelPrefix.exec(text);
+  if (!prefix) return [];
+  const starts = [0, ...Array.from(text.matchAll(inlineLabel), m => m.index!)
+    .filter(n => n > prefix[0].length - 1)];
+  if (starts.length < 2) return [];
+  return starts.map((start, i) => {
+    const end = starts[i + 1] ?? text.length;
+    const separator = i + 1 < starts.length ? /[\p{White_Space}|｜,，;；]+$/u.exec(text.slice(start, end)) : null;
+    return { start, end, valueEnd: end - (separator?.[0].length ?? 0) };
+  });
+}
 const nameShape = /^(?:[\p{Script=Han}]{2,5}|[A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+){1,3})$/u;
 // Unlabeled display names need corroboration. This intentionally limited
 // romanization vocabulary only affects inference; explicitly labeled names
@@ -197,11 +212,11 @@ function romanizedName(han: string, latin: string): boolean {
   }
   return matches(given, syllables);
 }
-const phoneShape = /^\+?[\d() -]+$/;
+const phoneShape = /^(?:\(\+\d{1,3}\)|\+)?[\d() -]+$/;
 const barePhone = /^(?:\+?86)?1[3-9]\d{9}$/;
 const emailShape = /^[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 const addressToken = /^[^@\p{White_Space}:：<>，；;]+@[^@\p{White_Space}:：<>，；;]+\.[^@.\p{White_Space}:：<>，；;]+$/u;
-const phoneToken = String.raw`(?:\+?86[ -]*)?1[3-9]\d[ -]*\d{4}[ -]*\d{4}`;
+const phoneToken = String.raw`(?:(?:\+?86|\(\+?86\))[ -]*)?1[3-9]\d[ -]*\d{4}[ -]*\d{4}`;
 const emailToken = String.raw`[A-Za-z0-9_.%+'-]+\s*@\s*[A-Za-z0-9-]+(?:\s*\.\s*[A-Za-z0-9-]+)+`;
 const twoContacts = new RegExp(`^\\s*(?:(${phoneToken})([\\s|｜,，]+)(${emailToken})|(${emailToken})([\\s|｜,，]+)(${phoneToken}))\\s*$`, "u");
 const projectRole = /[（(][^（）(),，。；]{0,40}(?:负责人|队长|组长|成员|主程|开发者|设计师|工程师|贡献者|实习生)[）)]$/u;
@@ -216,13 +231,16 @@ function contactLabel(text: string) {
   const key = labels[compact(match[1])];
   return key === "email" || key === "phone" || key === "name" ? key : undefined;
 }
-function hasIdentityEvidence(text: string) {
-  const prefix = labelPrefix.exec(text), value = text.slice(prefix?.[0].length ?? 0).trim();
+function hasIdentityEvidence(text: string): boolean {
+  const fields = inlineFields(text);
+  if (fields.length) return fields.some(({ start, valueEnd }) => hasIdentityEvidence(text.slice(start, valueEnd)));
+  const prefix = labelPrefix.exec(text), value = text.slice(prefix?.[0].length ?? 0)
+    .replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
   if (!value) return false;
   const key = prefix && labels[compact(prefix[1])];
   const normalized = compact(value);
   if (key === "name") return nameShape.test(normalizeEvidence(value));
-  if (key === "phone") return /^\+?[0-9]{3,20}$/.test(normalized.replace(/[()-]/g, ""));
+  if (key === "phone") return phoneShape.test(normalized) && /^\+?[0-9]{3,20}$/.test(normalized.replace(/[()-]/g, ""));
   if (key === "email") return emailShape.test(normalized) && comparableEmail(normalized);
   return !key && (emailShape.test(value) && comparableEmail(value) || barePhone.test(normalized.replace(/[()-]/g, "")) || twoContacts.test(value));
 }
@@ -363,10 +381,12 @@ export function planFromLayout(raw: unknown): ResumeParsePlanV2 {
         group = [...group, ...groups[++i]]; rawText = textOf(group);
       }
       const groupPieces = group.map(piece);
-      const boundaries = Array.from(rawText.matchAll(inlineLabel), m => m.index!);
-      if (prefix && boundaries.length > 1) {
-        const starts = [0, ...boundaries.filter(n => n > prefix.index + prefix[0].length - 1)];
-        for (const [j, start] of starts.entries()) identity(slicePieces(groupPieces, start, starts[j + 1] ?? rawText.length));
+      const fields = inlineFields(rawText);
+      if (fields.length) {
+        for (const { start, end, valueEnd } of fields) {
+          const owner = anchor("basicInfo", slicePieces(groupPieces, start, end));
+          identity(slicePieces(groupPieces, start, valueEnd), false, owner);
+        }
         continue;
       }
       const prominent = nearContact && !forceOther && group[0].fontSize >= em * 1.45 &&

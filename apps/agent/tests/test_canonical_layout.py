@@ -39,6 +39,48 @@ def test_golden_cross_page_ranges_unicode_and_optional_identity(golden):
     assert api.validate_layout_plan(layout, plan).identityFields == []
 
 
+@pytest.mark.parametrize("body_count", [5000, 5001])
+def test_dense_layout_source_capacity_counts_retained_ranges_not_headings(golden, body_count):
+    api = contract_api()
+    layout = golden["layout"]
+    layout["pageCount"] = (body_count + 300) // 300
+    layout["pages"] = [
+        dict(page=i + 1, width=600, height=900)
+        for i in range(layout["pageCount"])
+    ]
+    layout["rules"] = []
+    prototype = layout["spans"][0]
+    layout["spans"] = [
+        dict(prototype, spanId=f"dense{i}", page=i // 300 + 1,
+             text="项目经历" if i == 0 else "合成正文", fontSize=2,
+             bbox=[30, 20 + (i % 300) * 2, 330, 22 + (i % 300) * 2])
+        for i in range(body_count + 1)
+    ]
+    api.ResumeLayoutV1.model_validate(layout)
+    refs = [dict(spanId=f"dense{i}", start=0, end=4) for i in range(1, body_count + 1)]
+    plan = dict(
+        version="resume-parse-plan-v3", fileId=layout["fileId"],
+        sourceRevision=layout["sourceRevision"], identityFields=[],
+        nonContentRefs=[dict(spanId="dense0", start=0, end=4, reason="heading")],
+        planning=dict(method="rules-fallback", reasonCode="INPUT_LIMIT"),
+        anchors=[
+            dict(anchorId=f"a{i // 450}", kind="other", sourceRefs=refs[i:i + 450],
+                 needsReview=True)
+            for i in range(0, len(refs), 450)
+        ],
+    )
+    if body_count == 5000:
+        source = api.materialize_source(layout, plan)
+        assert len(source.blocks) == 5000
+        assert "".join(b.text for b in source.blocks) == "合成正文" * 5000
+        assert len({b.sourceRefs[0].spanId for b in source.blocks}) == 5000
+    else:
+        # A plan cannot turn 5001 retained ranges into <=5000 exact, single-ref
+        # source blocks. Preserve this rejection instead of truncating evidence.
+        with pytest.raises(ValueError, match="^INVALID_LAYOUT_PLAN$"):
+            api.materialize_source(layout, plan)
+
+
 @pytest.mark.parametrize(
     "attack", ["hole", "overlap", "out-of-range", "forged", "wrong-owner", "revision"]
 )

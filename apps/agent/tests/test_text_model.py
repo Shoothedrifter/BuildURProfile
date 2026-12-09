@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import httpx
-from openai import APITimeoutError
+from openai import APITimeoutError, APIStatusError
 
 from buildurprofile_agent.providers import text_model
 
@@ -59,6 +59,69 @@ async def test_non_qwen3_candidate_omits_enable_thinking():
     await model.generate_json("resume_format_v1", {"type": "object"}, "p")
     kwargs = client.chat.completions.create.call_args.kwargs
     assert "extra_body" not in kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("candidate", ["deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3-8B", "Qwen/Qwen2.5-7B-Instruct"])
+async def test_siliconflow_structure_requests_use_only_the_structure_schema_profile(candidate):
+    client = chat_client('{"version":"resume-structure-proposal-v1","entries":[],"identity":[]}')
+    model = OpenAIResumeTextModel(provider="siliconflow", model=candidate, client=client)
+    schema = {"type":"object", "properties":{"kind":{"enum":["education","awards"]},
+              "unitId":{"enum":["structure_schema_marker_u1","structure_schema_marker_u2"]}}, "additionalProperties":False}
+    await model.generate_json("resume_structure_v1", schema, "synthetic evidence IDs only")
+    kwargs = client.chat.completions.create.call_args.kwargs
+    assert kwargs["response_format"] == {"type":"json_schema", "json_schema":{
+        "name":"resume_structure_v1", "strict":True, "schema":schema}}
+    assert kwargs["max_tokens"] == 8192
+    assert kwargs["temperature"] == 0
+    assert kwargs["extra_body"] == {"enable_thinking":False}
+    assert "structure_schema_marker" not in kwargs["messages"][0]["content"]
+    assert "untrusted data" in kwargs["messages"][0]["content"]
+    # The same candidate still follows the old formatter profile afterward.
+    await model.generate_json("resume_format_v1", schema, "synthetic formatting")
+    legacy = client.chat.completions.create.call_args.kwargs
+    assert legacy["response_format"] == {"type":"json_object"}
+    assert "temperature" not in legacy
+    assert "max_tokens" not in legacy
+    assert legacy.get("extra_body") == ({"enable_thinking":False} if "qwen3" in candidate.lower() else None)
+    assert "structure_schema_marker" in legacy["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,reason", [(400,"REQUEST_INVALID"),(404,"MODEL_OR_ENDPOINT")])
+async def test_unsupported_structure_schema_keeps_safe_error_code_and_immediately_tries_next_candidate(status, reason):
+    schema = {"type":"object", "properties":{"unitId":{"enum":["u1","u2"]}}}
+    first_client = chat_client('{}')
+    response = httpx.Response(status, request=httpx.Request('POST','https://model.example.test'))
+    first_client.chat.completions.create.side_effect = APIStatusError(
+        "synthetic schema is unsupported", response=response, body={"error":"synthetic"})
+    first = OpenAIResumeTextModel(provider='siliconflow',model='unsupported-schema',client=first_client)
+    with pytest.raises(ResumeTextModelError) as error:
+        await first.generate_json('resume_structure_v1',schema,'synthetic source')
+    assert error.value.reason == reason and not error.value.retryable
+    first_client.chat.completions.create.reset_mock()
+    second_client = chat_client('{"unitId":"u1"}')
+    second = OpenAIResumeTextModel(provider='siliconflow',model='Qwen/Qwen3-8B',client=second_client)
+    result = await FallbackTextModel([first,second]).generate_json('resume_structure_v1',schema,'synthetic source')
+    assert result == {"unitId":"u1"}
+    first_client.chat.completions.create.assert_awaited_once()
+    second_client.chat.completions.create.assert_awaited_once()
+    assert second_client.chat.completions.create.call_args.kwargs['response_format']['type'] == 'json_schema'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai","zai"])
+async def test_structure_profile_does_not_change_other_provider_requests(provider):
+    response = AsyncMock(return_value=SimpleNamespace(output_text='{}'))
+    client = SimpleNamespace(responses=SimpleNamespace(create=response))
+    model = OpenAIResumeTextModel(provider=provider,model='synthetic-model',client=client)
+    schema = {"type":"object"}
+    assert await model.generate_json('resume_structure_v1',schema,'synthetic source') == {}
+    kwargs = response.call_args.kwargs
+    expected = {"type":"json_object"} if provider=='zai' else {
+        "type":"json_schema","name":"resume_structure_v1","strict":True,"schema":schema}
+    assert kwargs['text']['format'] == expected and kwargs['store'] is False
+    assert 'extra_body' not in kwargs and 'max_tokens' not in kwargs and 'temperature' not in kwargs
 
 
 class SequenceModel:
@@ -158,6 +221,96 @@ async def test_run_with_fallback_does_not_resample_failed_candidate():
 
     assert await FallbackTextModel([flaky, second]).run_with_fallback(attempt) == {"v": 2}
     assert seen == [flaky, second]
+
+
+@pytest.mark.asyncio
+async def test_operation_budget_reaches_healthy_backup_before_the_short_stage_deadline():
+    import asyncio
+    first_cancelled = asyncio.Event()
+    calls = []
+    class Hanging:
+        async def generate_json(self, *args):
+            calls.append("first")
+            try: await asyncio.Event().wait()
+            finally: first_cancelled.set()
+    class Healthy:
+        async def generate_json(self, *args): calls.append("second"); return {"ok": True}
+    async def attempt(candidate): return await candidate.generate_json("n", {}, "p")
+    result = await asyncio.wait_for(FallbackTextModel([Hanging(), Healthy()]).run_with_fallback(attempt, timeout_seconds=.08), .2)
+    assert result == {"ok":True} and calls == ["first", "second"] and first_cancelled.is_set()
+
+
+@pytest.mark.asyncio
+async def test_candidate_minimum_rescues_slow_healthy_backup_without_changing_default_slices():
+    class SlightlySlowFailure:
+        async def generate_json(self, *args):
+            await asyncio.sleep(.03)
+            raise ResumeTextModelError(reason="MODEL_OR_ENDPOINT")
+    class Healthy:
+        async def generate_json(self, *args):
+            await asyncio.sleep(.13)
+            return {"ok":True}
+    async def attempt(candidate): return await candidate.generate_json('synthetic',{},'p')
+    def chain(): return FallbackTextModel([SlightlySlowFailure(),Healthy(),
+        SequenceModel({},[ResumeTextModelError(reason='MODEL_OR_ENDPOINT')])])
+    with pytest.raises(ResumeTextModelError):
+        await chain().run_with_fallback(attempt,timeout_seconds=.24)
+    assert await chain().run_with_fallback(attempt,timeout_seconds=.24,min_candidate_timeout_seconds=.16) == {"ok":True}
+
+
+@pytest.mark.asyncio
+async def test_candidate_minimum_cannot_extend_the_overall_operation_deadline():
+    cancelled=[]
+    class Hanging:
+        async def generate_json(self,*args):
+            try: await asyncio.Event().wait()
+            finally: cancelled.append(self)
+    models=[Hanging(),Hanging(),Hanging()]
+    async def attempt(candidate):return await candidate.generate_json('synthetic',{},'p')
+    started=asyncio.get_running_loop().time()
+    with pytest.raises(ResumeTextModelError) as error:
+        await asyncio.wait_for(FallbackTextModel(models).run_with_fallback(
+            attempt,timeout_seconds=.09,min_candidate_timeout_seconds=.08),.3)
+    assert error.value.reason=='REQUEST_TIMEOUT'
+    assert asyncio.get_running_loop().time()-started<.25
+    assert cancelled and all(model in models for model in cancelled)
+
+
+@pytest.mark.asyncio
+async def test_external_cancellation_with_candidate_minimum_never_calls_backup():
+    started,cancelled=asyncio.Event(),asyncio.Event()
+    class Hanging:
+        async def generate_json(self,*args):
+            started.set()
+            try:await asyncio.Event().wait()
+            finally:cancelled.set()
+    backup=SequenceModel({'ok':True},[])
+    async def attempt(candidate):return await candidate.generate_json('synthetic',{},'p')
+    pending=asyncio.create_task(FallbackTextModel([Hanging(),backup]).run_with_fallback(
+        attempt,timeout_seconds=.2,min_candidate_timeout_seconds=.15))
+    await started.wait();pending.cancel()
+    with pytest.raises(asyncio.CancelledError):await pending
+    assert cancelled.is_set() and backup.calls==0
+
+
+@pytest.mark.asyncio
+async def test_single_candidate_accepts_minimum_but_uses_its_full_operation_budget():
+    model=OpenAIResumeTextModel(provider='siliconflow',model='synthetic',api_key='synthetic-key')
+    async def attempt(candidate):await asyncio.sleep(.045);return {'ok':True}
+    assert await model.run_with_fallback(attempt,timeout_seconds=.09,min_candidate_timeout_seconds=.01)=={'ok':True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('minimum',[-1,float('inf'),float('nan'),'30',True])
+async def test_invalid_candidate_minimum_is_rejected_before_calling_provider(minimum):
+    called=[]
+    async def attempt(candidate):called.append(candidate);return {}
+    for model in [FallbackTextModel([SequenceModel({},[])]),
+                  OpenAIResumeTextModel(provider='siliconflow',model='synthetic',api_key='synthetic-key')]:
+        with pytest.raises(ResumeTextModelError) as error:
+            await model.run_with_fallback(attempt,timeout_seconds=.1,min_candidate_timeout_seconds=minimum)
+        assert error.value.reason=='CONFIG_INVALID'
+    assert called==[]
 
 
 @pytest.mark.asyncio

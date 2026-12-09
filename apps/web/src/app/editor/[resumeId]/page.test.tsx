@@ -65,6 +65,20 @@ async function openFirstProject(draft: unknown, { strict = true }: { strict?: bo
 // 第一次保存草稿时，项目经历第一条的实际落盘内容
 const savedProject = () => vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0];
 
+it("shows semantic review warnings even when source extraction confidence is high", async () => {
+  const entry = await openFirstProject(draftWithSource({confidence:1,segmentationConfidence:1,needsReview:true}));
+  expect(within(entry).getByText(/模块归属或条目划分需核对/)).toBeInTheDocument();
+  expect(within(entry).queryByText(/分类\s*100%|拆条\s*100%/)).toBeNull();
+});
+
+it("presents source-only fallback as editable original text without an empty AI suggestion", async () => {
+  const entry = await openFirstProject(draftWithSource({details:SOURCE,confidence:.5,needsReview:true}));
+  expect(within(entry).getByLabelText("呈现内容（可编辑）")).toHaveValue(SOURCE);
+  expect(within(entry).queryByText("AI 建议")).toBeNull();
+  expect(within(entry).getByText(/AI 识别置信度较低/)).toBeInTheDocument();
+  expect(within(entry).queryByText(/分类\s*50%|拆条\s*100%/)).toBeNull();
+});
+
 // jsdom 挂在 window 上的虚拟控制台（私有）：只用到接手 jsdomError 所需的三个方法
 type VirtualConsole = {
   listeners(event: string): ((error: Error) => void)[];

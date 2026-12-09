@@ -204,6 +204,76 @@ it("orders and splits inline labeled ranges even when a non-BMP value precedes a
   expect(p.identityFields.find(f => f.key === "phone")!.sourceRefs).toEqual([{ spanId: "s1", start: 9, end: 20 }]);
   expect(contents(l, p, "basicInfo").join("")).toBe(l.spans[1].text);
 });
+it.each([" | ", "｜", " ", "；", ", "])("reads a centered name above inline metadata and contacts separated by %s", separator => {
+  const contacts = ["年龄：23", "电话：(+86) 138-0000-0000", "邮箱：sample@example.test"].join(separator);
+  const l = layout([["林晓宁", 270, 40, 60, 20], ["个人作品集", 35, 70, 70],
+  [contacts, 180, 70, 375, 9], ["教育背景", 30, 100, 100], ["样例大学 本科", 30, 130, 180],
+  ["项目经历", 30, 180, 100], ["通知系统 2024.03-2024.06", 30, 210, 270],
+  ["• 为 teammate@example.test 配置通知。", 30, 240, 350]]);
+  const p = planFromLayout(l);
+  expect(Object.fromEntries(p.identityFields.map(f => [f.key, f.value]))).toEqual({
+    name: "林晓宁", phone: "(+86) 138-0000-0000", email: "sample@example.test"
+  });
+  for (const f of p.identityFields) {
+    const owner = p.anchors.find(a => f.sourceRefs.every(r => a.sourceRefs.some(o => o.spanId === r.spanId && o.start <= r.start && o.end >= r.end)));
+    expect(owner).toMatchObject({ kind: "basicInfo", needsReview: false });
+    expect(f.sourceRefs.map(r => Array.from(l.spans.find(s => s.spanId === r.spanId)!.text).slice(r.start, r.end).join("")).join("")).toBe(f.value);
+  }
+  expect(contents(l, p, "other").join("")).toBe("个人作品集");
+  expect(contents(l, p, "education")).toEqual(["样例大学 本科"]);
+  expect(contents(l, p, "projects")[0]).toContain("teammate@example.test");
+  expect(contents(l, p, "basicInfo").join("")).toBe("林晓宁" + contacts);
+});
+it.each(["电话：(+86) 138-0000-0000", "邮箱：sample@example.test"])("corroborates a name with one inline contact after metadata (%s)", contact => {
+  const l = layout([["林晓宁", 270, 40, 60, 20], ["年龄：23 | " + contact, 150, 70, 400, 9],
+  ["教育背景", 30, 100, 100], ["样例大学 本科", 30, 130, 180]]);
+  const p = planFromLayout(l);
+  expect(p.identityFields.map(f => f.key)).toEqual(["name", contact.startsWith("邮箱") ? "email" : "phone"]);
+  expect(contents(l, p, "other")).toEqual([]);
+});
+it("keeps inline project contacts in their source item without publishing identity", () => {
+  const l = layout([["项目经历", 30, 40, 110], ["通知系统 2024.03-2024.06", 30, 70, 300],
+  ["姓名：林晓宁 | 电话：(+86) 138-0000-0000 | 邮箱：sample@example.test", 30, 100, 530]]);
+  const p = planFromLayout(l);
+  expect(p.identityFields).toEqual([]);
+  expect(contents(l, p, "projects")[0]).toContain(l.spans[2].text);
+  expect(contents(l, p, "basicInfo")).toEqual([]);
+});
+it("retains conflicting inline identities privately without hiding independently valid contacts", () => {
+  const l = layout([["个人信息", 30, 40, 110], ["姓名：𠮷宁 | 邮箱：one@example.test", 30, 70, 360],
+  ["姓名：林晓宁 | 电话：(+86) 138-0000-0000 | 邮箱：two@example.test", 30, 100, 530]]);
+  const p = planFromLayout(l);
+  expect(p.identityFields.map(f => f.key)).toEqual(["phone"]);
+  expect(contents(l, p, "other")).toEqual([]);
+  expect(contents(l, p, "basicInfo").join("")).toBe(l.spans[1].text + l.spans[2].text);
+});
+it("preserves scalar offsets across split inline values and separator spans", () => {
+  const l = layout([["个人信息", 30, 40, 110], ["姓名：𠮷", 30, 70, 45], ["宁 | 电话：", 75, 70, 70],
+  ["(+86) 138-0000-0000", 145, 70, 150], [" | 邮箱：sample@example.test", 295, 70, 250]]);
+  const p = planFromLayout(l);
+  expect(p.identityFields.find(f => f.key === "name")).toMatchObject({ value: "𠮷宁", sourceRefs: [
+    { spanId: "s1", start: 3, end: 4 }, { spanId: "s2", start: 0, end: 1 }
+  ] });
+  expect(p.identityFields.find(f => f.key === "phone")?.value).toBe("(+86) 138-0000-0000");
+  expect(contents(l, p, "basicInfo").join("")).toBe(l.spans.slice(1).map(s => s.text).join(""));
+  const py = process.env.PYTHON ?? resolve(existsSync("apps/agent/.venv/bin/python") ? "apps/agent/.venv/bin/python" : "apps/agent/.venv/Scripts/python.exe");
+  const python = spawnSync(py, ["-c", [
+    "import json,sys", "from buildurprofile_agent.layout_contracts import validate_layout_plan,identity_facts",
+    "l,p=json.load(sys.stdin)", "p=validate_layout_plan(l,p)", "print(json.dumps(identity_facts(p),ensure_ascii=False))"
+  ].join("\n")], { input: JSON.stringify([l, p]), encoding: "utf8", env: { ...process.env, PYTHONPATH: resolve("apps/agent/src") } });
+  expect(python.status, python.stderr).toBe(0);
+  expect(JSON.parse(python.stdout)).toEqual(p.identityFields.map(f => ({ key: f.key, label: f.label, value: f.value, included: false })));
+});
+it("reads an unlabeled phone with a parenthesized country code beside an email", () => {
+  const l = layout([["个人信息", 30, 40, 110], ["(+86) 138-0000-0000 | sample@example.test", 30, 70, 450]]);
+  const p = planFromLayout(l);
+  expect(Object.fromEntries(p.identityFields.map(f => [f.key, f.value]))).toEqual({ phone: "(+86) 138-0000-0000", email: "sample@example.test" });
+});
+it.each(["电话：12+345", "邮箱：bad@example.test\uFEFF", "电话：(+86) abc"])("does not use malformed inline contact %s to corroborate a display name", contact => {
+  const l = layout([["林晓宁", 270, 40, 60, 20], ["年龄：23 | " + contact, 150, 70, 400, 9],
+  ["教育背景", 30, 100, 100], ["样例大学 本科", 30, 130, 180]]);
+  expect(planFromLayout(l).identityFields).toEqual([]);
+});
 it("starts a second research record with a standalone date after a past dated record", () => {
   const l = layout([["科研经历", 30, 45, 105, 18], ["光学项目 2023.03-2023.06", 30, 90, 295], ["• 组织光学实验", 30, 125, 280],
   ["2024.03 - 2024.06", 30, 185, 200], ["• 负责采集数据", 30, 212, 280], ["• 完成分析", 30, 240, 280]]);
