@@ -9,7 +9,7 @@ import draftFixture from "../../../../packages/contracts/fixtures/resume-draft.v
 afterEach(() => vi.unstubAllGlobals());
 
 it.each(['cyber-creator-v1', 'pixel-world-v1', 'warm-macaron-v1'] as const)(
-  'keeps confirmed links visible in every public module of an offline %s portfolio', async templateId => {
+  'keeps confirmed links accessible in every public module of an offline %s portfolio', async templateId => {
     const { buildStaticHtml } = await import('../server/export.mjs');
     const { templateToConfig } = await import('../../../../packages/skills/src/mapping');
     const draft = normalizeResumeDraft(draftFixture);
@@ -31,6 +31,13 @@ it.each(['cyber-creator-v1', 'pixel-world-v1', 'warm-macaron-v1'] as const)(
       for (const kind of kinds) {
         const link = doc.querySelector<HTMLAnchorElement>(`a[href="https://example.test/${kind}"]`)!;
         expect(link, `${templateId}: ${kind}`).not.toBeNull();
+        const drawer = link.closest<HTMLDetailsElement>('details.macaron-supplement');
+        if (drawer) {
+          expect(templateId).toBe('warm-macaron-v1');
+          expect(drawer.open).toBe(false);
+          drawer.querySelector('summary')!.click();
+          expect(drawer.open).toBe(true);
+        }
         expect(link.closest('details:not([open]), dialog:not([open])')).toBeNull();
         expect(link.textContent).toContain(`材料-${kind}`);
         expect(link.target).toBe('_blank');

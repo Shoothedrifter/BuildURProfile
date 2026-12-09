@@ -778,6 +778,32 @@ describe("showcase builder", () => {
     }
   });
 
+  it.each(["success", "failure"] as const)(
+    "keeps the selected sample open when a late generation recovery finishes with %s", async (outcome) => {
+      type Recovered = Awaited<ReturnType<typeof generationApi.resumeGeneration>>;
+      let finish!: (value: Recovered) => void;
+      let fail!: (reason: Error) => void;
+      const recovery = new Promise<Recovered>((resolve, reject) => { finish = resolve; fail = reject; });
+      vi.mocked(generationApi.resumeGeneration).mockImplementation(() => recovery);
+      render(<App />, { reactStrictMode: true });
+      expect(generationApi.resumeGeneration).toHaveBeenCalled();
+
+      // 从无锚点首页滚动进入样例：后台恢复已开始，点击样例后才返回结果。
+      fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
+      expect(window.location.hash).toBe("");
+      expect(screen.getByTestId("warm-macaron-page")).toBeInTheDocument();
+      await act(async () => {
+        if (outcome === "success") finish({ config: rawConfig as DesignConfig });
+        else fail(new Error("合成的恢复失败"));
+        await recovery.catch(() => {});
+      });
+
+      // 用布尔值断言，避免失败时输出样例中较大的 PDF data URL。
+      expect(Boolean(screen.queryByTestId("warm-macaron-page"))).toBe(true);
+      expect(Boolean(document.querySelector(".proof-demo-page"))).toBe(true);
+    }
+  );
+
   it.each([
     ["#features", "不是套模板，而是重新组织你的故事。"],
     ["#design", "同一份经历，你的表达。"],

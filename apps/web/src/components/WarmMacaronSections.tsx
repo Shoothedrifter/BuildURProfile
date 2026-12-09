@@ -46,37 +46,29 @@ function MacaronEntry({ card, index, sectionId, onOpenProject, onOpenShowcase }:
   </article>;
 }
 
-/** 补充材料按条目保留来源；没有材料时整栏省略，正文自然扩展为全宽。 */
-function SectionContent({ section, resolveResumeImage, onOpenImage, onOpenProject, onOpenShowcase }: {
-  section: WarmMacaronSection;
-} & Pick<Props, "resolveResumeImage" | "onOpenImage" | "onOpenProject" | "onOpenShowcase">) {
-  const linked = section.cards.filter(card => card.links.length > 0);
-  const noted = section.cards.filter(card => card.supplementText);
-  const pictured = section.cards.filter(card => card.images.length > 0);
-  const hasSide = linked.length > 0 || noted.length > 0 || pictured.length > 0;
-  return <div className="macaron-content-grid" data-has-side={hasSide || undefined}>
-    <div className="macaron-panel macaron-resume-panel">
-      <div className="macaron-entries">
-        {section.cards.map((card, index) => <MacaronEntry key={card.itemId} card={card} index={index}
-          sectionId={section.id} onOpenProject={onOpenProject} onOpenShowcase={onOpenShowcase} />)}
-      </div>
-    </div>
-    {hasSide && <div className="macaron-side">
-      {linked.length > 0 && <aside className="macaron-panel" aria-label="相关链接">
-        <div className="macaron-material-groups">{linked.map(card => <div key={card.itemId}>
-          {card.title && <p className="macaron-material-context">{card.title}</p>}
-          <PortfolioLinks links={card.links} />
-        </div>)}</div>
-      </aside>}
-      {noted.length > 0 && <aside className="macaron-panel" aria-label="补充说明">
-        <div className="macaron-material-groups">{noted.map(card => <div className="macaron-note" key={card.itemId}>
-          {card.title && <p className="macaron-material-context">{card.title}</p>}
-          <p>{card.supplementText}</p>
-        </div>)}</div>
-      </aside>}
-      {pictured.length > 0 && <aside className="macaron-panel macaron-gallery-panel" aria-label="图片">
-        <div className="macaron-material-groups">{pictured.map(card => <div key={card.itemId}>
-          {card.title && <p className="macaron-material-context">{card.title}</p>}
+/** 每条经历独立收纳补充材料，默认收起；图片、说明与链接保持条目归属。 */
+function MacaronSupplement({ card, resolveResumeImage, onOpenImage }: {
+  card: WarmMacaronCard;
+} & Pick<Props, "resolveResumeImage" | "onOpenImage">) {
+  const types = [card.images.length > 0 && "IMAGE", card.supplementText && "NOTE", card.links.length > 0 && "LINK"].filter(Boolean);
+  if (!types.length) return null;
+  const count = card.images.length + (card.supplementText ? 1 : 0) + card.links.length;
+  const label = `${card.title || "条目"}的补充材料`;
+  return <aside className="macaron-side" aria-label={label}>
+    <details className="macaron-panel macaron-supplement" data-item-id={card.itemId}>
+      <summary className="macaron-supplement-toggle" aria-label={label}>
+        <span className="macaron-supplement-heading">
+          <span className="macaron-supplement-title">补充材料</span>
+          <span className="macaron-supplement-types" aria-hidden="true">{types.join(" · ")}</span>
+        </span>
+        <span className="macaron-supplement-count">{count} 项材料</span>
+        <svg className="macaron-supplement-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </summary>
+      <div className="macaron-supplement-body">
+        {card.images.length > 0 && <div className="macaron-supplement-group">
+          <h4 className="macaron-material-label">图片</h4>
           <div className="macaron-supp-gallery">{card.images.map((image, index) => {
             const src = resolveResumeImage(image.imageId);
             const alt = macaronImageAlt(image.caption, card.title);
@@ -86,9 +78,33 @@ function SectionContent({ section, resolveResumeImage, onOpenImage, onOpenProjec
               {image.caption.trim() && <figcaption>{image.caption}</figcaption>}
             </figure>;
           })}</div>
-        </div>)}</div>
-      </aside>}
-    </div>}
+        </div>}
+        {card.supplementText && <div className="macaron-supplement-group">
+          <h4 className="macaron-material-label">文字说明</h4>
+          <div className="macaron-note"><p>{card.supplementText}</p></div>
+        </div>}
+        {card.links.length > 0 && <div className="macaron-supplement-group">
+          <h4 className="macaron-material-label">相关链接</h4>
+          <PortfolioLinks links={card.links} />
+        </div>}
+      </div>
+    </details>
+  </aside>;
+}
+
+/** 同一模块的主栏对齐；整栏没有材料时正文自然扩展为全宽。 */
+function SectionContent({ section, resolveResumeImage, onOpenImage, onOpenProject, onOpenShowcase }: {
+  section: WarmMacaronSection;
+} & Pick<Props, "resolveResumeImage" | "onOpenImage" | "onOpenProject" | "onOpenShowcase">) {
+  const hasSide = section.cards.some(card => card.links.length > 0 || card.supplementText || card.images.length > 0);
+  return <div className="macaron-content-list">
+    {section.cards.map((card, index) => <div key={card.itemId} className="macaron-content-grid" data-has-side={hasSide || undefined}>
+      <div className="macaron-panel macaron-resume-panel">
+        <MacaronEntry card={card} index={index} sectionId={section.id}
+          onOpenProject={onOpenProject} onOpenShowcase={onOpenShowcase} />
+      </div>
+      <MacaronSupplement card={card} resolveResumeImage={resolveResumeImage} onOpenImage={onOpenImage} />
+    </div>)}
   </div>;
 }
 

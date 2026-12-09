@@ -40,6 +40,23 @@ describe("sample showcase", () => {
     expect(resolveSampleImage("user-upload")).toBe("/api/showcase-media/user-upload");
   });
 
+  it("provides supplement examples for all seven portfolio content modules", () => {
+    const kinds = ["education", "workExperience", "projects", "awards", "campusExperience", "skills", "other"];
+    for (const { id } of demoTemplates) {
+      const sections = createDemoShowcaseConfig(id).content.resume.sections;
+      for (const kind of kinds) {
+        const entries = sections.find(section => section.kind === kind)!.items;
+        for (const entry of entries) {
+          expect(entry.supplement.text.trim(), `${id}: ${entry.itemId}`).not.toBe("");
+          expect(entry.supplement.images.length, `${id}: ${entry.itemId}`).toBeGreaterThan(0);
+        }
+      }
+      for (const kind of ["awards", "skills", "other"]) {
+        expect(sections.find(section => section.kind === kind)!.items.some(entry => entry.supplement.links.length > 0)).toBe(true);
+      }
+    }
+  });
+
   // 像素模板的技能工具箱一条技能占一个格子：只有一格时没有可切换的内容，每格都要带说明与材料
   it("fills the skill toolbox with several named skills", () => {
     const skills = createDemoShowcaseConfig("pixel-world-v1").content.resume.sections.find(section => section.kind === "skills");

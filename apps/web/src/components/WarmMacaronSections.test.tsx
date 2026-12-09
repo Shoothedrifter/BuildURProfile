@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { StrictMode, type ReactNode } from "react";
+import { fireEvent, render as renderComponent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { DesignConfigV4, PresentationHighlight, ResumeContent, ResumeFact, ResumeModuleKindV2, StructuredResumeV3 } from "../../../../packages/contracts/src/config";
 import { resumeDisplayContent } from "../../../../packages/contracts/src/resume-v2.mjs";
@@ -9,6 +10,18 @@ import { WarmMacaronPage } from "./WarmMacaronPage";
 
 type Item = StructuredResumeV3["sections"][number]["items"][number];
 type Section = StructuredResumeV3["sections"][number];
+
+function render(ui: ReactNode) {
+  return renderComponent(<StrictMode>{ui}</StrictMode>);
+}
+
+function supplementOf(title: string): HTMLElement {
+  return screen.getByRole("complementary", { name: `${title || "条目"}的补充材料` });
+}
+
+function toggleSupplement(panel: HTMLElement) {
+  fireEvent.click(panel.querySelector("summary")!);
+}
 
 function item(itemId: string, title: string, details = "", facts: readonly ResumeFact[] = [], overrides: Partial<Item> = {}): Item {
   return { itemId, order: 0, title, details, facts, supplement: { text: "", links: [], images: [] }, ...overrides };
@@ -114,6 +127,7 @@ it("shows every supplement image in order with captions and resolved lightbox so
   const model = makeModel();
   render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} onOpenImage={onOpenImage} />);
   const work = document.getElementById("workExperience")!;
+  toggleSupplement(supplementOf("内容平台设计组"));
   expect(Array.from(work.querySelectorAll("img")).map(img => img.getAttribute("src"))).toEqual([
     "/media/img-work-1", "/media/img-work-2", "/media/img-work-3"
   ]);
@@ -123,28 +137,73 @@ it("shows every supplement image in order with captions and resolved lightbox so
   expect(model.sections.find(section => section.id === "workExperience")!.cards[0].images).toHaveLength(3);
 });
 
-it("shows supplementary text and safe links for all modules with their entry context", () => {
-  const model = makeModel([section("education", 0, [item("edu", "合成大学", "设计专业", [], {
-    supplement: { text: "参与跨学科实验课程。", links: [
-      { label: "课程作品", url: "https://example.test/course" },
-      { label: "恶意链接", url: "javascript:alert(1)" }
-    ], images: [] }
-  })])]);
-  render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} />);
-  const note = screen.getByText("参与跨学科实验课程。").closest("aside")!;
-  expect(within(note).getByText("合成大学")).toBeVisible();
-  expect(screen.getByRole("link", { name: /课程作品/ })).toHaveAttribute("href", "https://example.test/course");
-  expect(screen.queryByRole("link", { name: /恶意链接/ })).toBeNull();
-});
+it.each(["education", "workExperience", "projects", "awards", "campusExperience", "skills", "other"] as const)(
+  "keeps every material type usable in the %s module drawer", kind => {
+    const title = `${kind} 合成条目`;
+    const note = `${kind} 的补充说明`;
+    const onOpenImage = vi.fn();
+    const model = makeModel([section(kind, 0, [item(`${kind}-materials`, title, "这段正文独立于补充材料。", [], {
+      supplement: { text: note, links: [
+        { label: "材料链接", url: `https://example.test/${kind}` },
+        { label: "恶意链接", url: "javascript:alert(1)" }
+      ], images: [
+        { imageId: `${kind}-first`, caption: "第一张材料图片" },
+        { imageId: `${kind}-second`, caption: "第二张材料图片" }
+      ] }
+    })])]);
+    render(<WarmMacaronSections model={model} resolveResumeImage={resolveImage} onOpenImage={onOpenImage} />);
 
-it("omits empty supplement panels and gives text-only modules the full content area", () => {
+    const entry = cardOf(title);
+    const panel = supplementOf(title);
+    const drawer = panel.querySelector("details")!;
+    expect(entry.closest(".macaron-content-grid")).toContainElement(panel);
+    expect(drawer).not.toHaveAttribute("open");
+    expect(within(panel).getByText(note)).not.toBeVisible();
+    expect(within(entry).queryByText(note)).toBeNull();
+    expect(within(entry).queryByRole("img")).toBeNull();
+    expect(within(entry).queryByRole("link")).toBeNull();
+
+    toggleSupplement(panel);
+    expect(drawer).toHaveAttribute("open");
+    expect(within(panel).getByText(note)).toBeVisible();
+    expect(within(panel).getAllByRole("img").map(image => image.getAttribute("src"))).toEqual([
+      `/media/${kind}-first`, `/media/${kind}-second`
+    ]);
+    expect(within(panel).getByText("第一张材料图片", { selector: "figcaption" })).toBeVisible();
+    expect(within(panel).getByText("第二张材料图片", { selector: "figcaption" })).toBeVisible();
+    const link = within(panel).getByRole("link", { name: "材料链接" });
+    expect(link).toHaveAttribute("href", `https://example.test/${kind}`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("link", { name: "恶意链接" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "第二张材料图片" }));
+    expect(onOpenImage).toHaveBeenCalledWith(`/media/${kind}-second`, "第二张材料图片");
+
+    toggleSupplement(panel);
+    expect(drawer).not.toHaveAttribute("open");
+    expect(within(panel).getByText(note)).not.toBeVisible();
+    expect(link).not.toBeVisible();
+    expect(within(panel).getByRole("img", { name: "第一张材料图片" })).not.toBeVisible();
+    expect(within(entry).getByText("这段正文独立于补充材料。")).toBeVisible();
+  }
+);
+
+it.each([
+  { name: "empty materials", links: [] },
+  { name: "only unsafe links", links: [{ label: "恶意链接", url: "javascript:alert(1)" }] }
+])("omits the drawer for $name and gives text-only modules the full content area", ({ links }) => {
   render(<WarmMacaronSections model={makeModel([section("workExperience", 0, [
-    item("work", "独立设计工作室", "负责品牌视觉。")
+    item("work", "独立设计工作室", "负责品牌视觉。", [], {
+      supplement: { text: " \n ", links, images: [] }
+    })
   ])])} resolveResumeImage={resolveImage} />);
   expect(screen.getByText("负责品牌视觉。")).toBeVisible();
   expect(document.querySelector(".macaron-side")).toBeNull();
+  expect(document.querySelector("details")).toBeNull();
+  expect(document.querySelector(".macaron-content-grid")).not.toHaveAttribute("data-has-side");
   expect(document.querySelector("img")).toBeNull();
   expect(screen.queryByText("选填")).toBeNull();
+  expect(screen.queryByText("待补充")).toBeNull();
 });
 
 it("preserves project details and multi-image carousel actions", () => {
@@ -170,6 +229,7 @@ it("keeps stable image names and renders passive figures without a lightbox call
   render(<WarmMacaronSections model={makeModel([section("other", 0, [item("image", "", "展示图片", [], {
     supplement: { text: "", links: [], images: [{ imageId: "plain", caption: "" }] }
   })])])} resolveResumeImage={resolveImage} />);
+  toggleSupplement(supplementOf(""));
   expect(screen.getByRole("img", { name: "作品图片" })).toHaveAttribute("src", "/media/plain");
   expect(screen.getByRole("img").closest("button")).toBeNull();
 });
@@ -186,5 +246,54 @@ it("falls back to the URL when an author leaves a supplementary link unnamed", (
   render(<WarmMacaronSections model={makeModel([section("other", 0, [item("link", "相关阅读", "", [], {
     supplement: { text: "", links: [{ label: "", url: "https://example.test/notes" }], images: [] }
   })])])} resolveResumeImage={resolveImage} />);
+  toggleSupplement(supplementOf("相关阅读"));
   expect(screen.getByRole("link", { name: "https://example.test/notes" })).toHaveAttribute("href", "https://example.test/notes");
+});
+
+
+it("keeps each entry's materials in an independent drawer that starts closed", () => {
+  render(<WarmMacaronSections model={makeModel([section("education", 0, [
+    item("first", "第一段学习经历", "第一段正文", [], { supplement: {
+      text: "第一段补充说明", links: [{ label: "第一段课程", url: "https://example.test/first" }],
+      images: [{ imageId: "first-image", caption: "第一段作品" }]
+    } }),
+    item("second", "第二段学习经历", "第二段正文", [], { order: 1, supplement: {
+      text: "第二段补充说明", links: [{ label: "第二段课程", url: "https://example.test/second" }],
+      images: [{ imageId: "second-image", caption: "第二段作品" }]
+    } })
+  ])])} resolveResumeImage={resolveImage} />);
+
+  const first = supplementOf("第一段学习经历");
+  const second = supplementOf("第二段学习经历");
+  const firstDrawer = first.querySelector("details")!;
+  const secondDrawer = second.querySelector("details")!;
+  expect(cardOf("第一段学习经历").closest(".macaron-content-grid")).toContainElement(first);
+  expect(cardOf("第二段学习经历").closest(".macaron-content-grid")).toContainElement(second);
+  expect(firstDrawer).not.toHaveAttribute("open");
+  expect(secondDrawer).not.toHaveAttribute("open");
+  expect(within(first).getByRole("img", { name: "第一段作品" })).not.toBeVisible();
+  expect(within(second).getByRole("link", { name: "第二段课程" })).not.toBeVisible();
+  expect(within(first).queryByText("第二段补充说明")).toBeNull();
+  expect(within(second).queryByText("第一段补充说明")).toBeNull();
+
+  toggleSupplement(first);
+  expect(firstDrawer).toHaveAttribute("open");
+  expect(secondDrawer).not.toHaveAttribute("open");
+  expect(within(first).getByText("第一段补充说明")).toBeVisible();
+  expect(within(first).getByRole("img", { name: "第一段作品" })).toHaveAttribute("src", "/media/first-image");
+  expect(within(first).getByRole("link", { name: "第一段课程" })).toHaveAttribute("href", "https://example.test/first");
+  expect(within(second).getByText("第二段补充说明")).not.toBeVisible();
+
+  toggleSupplement(second);
+  expect(firstDrawer).toHaveAttribute("open");
+  expect(secondDrawer).toHaveAttribute("open");
+  expect(within(second).getByRole("img", { name: "第二段作品" })).toHaveAttribute("src", "/media/second-image");
+  expect(within(second).getByRole("link", { name: "第二段课程" })).toHaveAttribute("href", "https://example.test/second");
+
+  toggleSupplement(first);
+  expect(firstDrawer).not.toHaveAttribute("open");
+  expect(within(first).getByText("第一段补充说明")).not.toBeVisible();
+  expect(within(second).getByText("第二段补充说明")).toBeVisible();
+  expect(screen.getByText("第一段正文")).toBeVisible();
+  expect(screen.getByText("第二段正文")).toBeVisible();
 });

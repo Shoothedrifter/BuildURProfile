@@ -903,7 +903,11 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     generatingAvatar={generatingAvatar}
     pixelAvatarAvailability={pixelAvatarAvailability}
     pixelArtwork={pixelArtwork ?? null}
-    onPhaseChange={setPhase}
+    onPhaseChange={next => {
+      // 用户主动查看样例后，迟到的生成恢复结果不能覆盖当前页面。
+      if (next === "mock") generationVersion.current++;
+      setPhase(next);
+    }}
     onPhoto={onPhoto}
     onClearPhoto={clearPhoto}
     onSelectTemplate={setSelectedTemplate}
