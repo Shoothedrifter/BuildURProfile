@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { renderToString } from "react-dom/server";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ResumeUpload } from "./ResumeUpload";
@@ -151,6 +152,14 @@ it("下载超时后取消请求并恢复重试入口", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
   expect(screen.getByRole("alert")).toHaveTextContent("示例简历暂时无法载入");
   expect(screen.getByRole("button", { name: "使用示例简历 →" })).toBeEnabled();
+});
+
+it("首屏 HTML 不提前显示示例入口，恢复解析中任务时也不显示", async () => {
+  expect(renderToString(<ResumeUpload />)).not.toContain("proof-sample-title");
+  sessionStorage.setItem("burp-agent-resume-id", "previous-resume");
+  renderUpload();
+  await screen.findByText("提取文本…");
+  expect(screen.queryByRole("region", { name: "没有准备简历？先快速体验" })).not.toBeInTheDocument();
 });
 
 it("从已完成的草稿返回后仍可选用示例，创建独立的新上传", async () => {

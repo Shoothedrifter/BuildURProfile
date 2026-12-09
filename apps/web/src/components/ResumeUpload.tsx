@@ -79,6 +79,7 @@ export function ResumeUpload({ renderLayout }: {
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
+  const [sessionRestored, setSessionRestored] = useState(false);
   const [pages, setPages] = useState<number | null>(null);
   const [emptyPages, setEmptyPages] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -120,6 +121,7 @@ export function ResumeUpload({ renderLayout }: {
     const storedFileId = sessionStorage.getItem(savedFileKey);
     if (storedFileId) setFileId(storedFileId);
     if (id) setResumeId(id);
+    setSessionRestored(true);
   }, []);
 
   useEffect(() => {
@@ -331,7 +333,8 @@ export function ResumeUpload({ renderLayout }: {
   const validationFailed = Boolean(file && error && !fileId && !parsing && VALIDATION_CODES.has(errorCode));
   // 拖拽框可见：空态或校验失败态；解析中（含刷新恢复、没有本地文件的解析）不显示
   const dropZoneVisible = (!parsing && !file) || validationFailed;
-  const sampleVisible = !file && !busy && (!resumeId || Boolean(doneResumeId)) && (!fileId || Boolean(doneResumeId));
+  // 等待当前标签页的记录恢复，避免首屏短暂把旧任务当成空白上传。
+  const sampleVisible = sessionRestored && !file && !busy && (!resumeId || Boolean(doneResumeId)) && (!fileId || Boolean(doneResumeId));
   // 描述按是否仍在解析区分
   const heading = parsing || (error && fileId)
     ? { title: "正在整理你的经历…", description: parsing

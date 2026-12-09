@@ -267,7 +267,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   border: 1.5px solid var(--proof-line);
   border-radius: var(--proof-radius);
   box-shadow: var(--proof-shadow);
-  cursor: pointer;
   transition: background .15s ease, border-color .15s ease, transform .15s ease;
 }
 .proof-upload-card.has-file { background: #fffaf7; }
@@ -715,15 +714,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-footer button img { height: 40px; }
 
 /* 上传页 */
-.proof-upload-card { align-items: center; text-align: center; cursor: pointer; }
+.proof-upload-card { align-items: center; text-align: center; }
 .proof-upload-title { margin: 0; font-size: 20px; font-weight: 700; }
-.proof-upload-trigger { position: relative; display: inline-flex; }
-.proof-upload-trigger input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.proof-upload-trigger { display: inline-flex; cursor: pointer; }
+.proof-upload-input:disabled ~ .proof-upload-card .proof-upload-trigger { cursor: not-allowed; }
 /* 与页内主按钮（.workflow-ui .proof-button）等高，不再单独放大 */
-.proof-upload-button { display: inline-flex; align-items: center; justify-content: center; pointer-events: none;
+.proof-upload-button { display: inline-flex; align-items: center; justify-content: center;
   min-height: 42px; padding: 7px 14px; border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius);
   background: var(--proof-accent); font-size: 14px; font-weight: 700; }
-.proof-upload-trigger input:focus-visible + .proof-upload-button { outline: 3px solid #262626; outline-offset: 3px; }
 .proof-file-ready strong { display: block; }
 .proof-file-ready span { color: var(--proof-muted); font-size: 14px; }
 .proof-parse-card { display: grid; gap: 14px; padding: 20px; border: 1.5px solid var(--proof-line);
