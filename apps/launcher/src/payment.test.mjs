@@ -44,7 +44,7 @@ test("concurrent checkout reuses one pending order and a server price snapshot",
   assert.equal((await db.prepare("SELECT amount_fen FROM orders").get()).amount_fen, 199);
 });
 
-test("an owned v11 pixel IP can be exported while project persistence and hosted sharing stay default", async t => {
+test("an owned v11 pixel IP can be exported without implicitly changing an unsaved project", async t => {
   const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-delivery-"));
   t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
   const base = pixelConfig();

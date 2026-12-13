@@ -15,7 +15,7 @@ import { BuilderExperience } from "./components/BuilderExperience";
 import { GitHubPagesDialog } from "./components/GitHubPagesDialog";
 import { inlineConfigImages } from "./lib/export";
 import { githubPagesApi, paymentApi, submitAlipayForm } from "./lib/paymentApi";
-import { toPublishedConfig } from "./lib/publication";
+import { publicationSnapshot, toPublishedConfig } from "./lib/publication";
 import { generationApi } from "./lib/generationApi";
 import { preparePortrait, preloadPortraitImage } from "./lib/portrait";
 import { pixelAvatarUnavailableMessage, usePixelAvatarAvailability } from "./lib/usePixelAvatarAvailability";
@@ -66,6 +66,19 @@ function isRenderableConfig(value: DesignConfig | null | undefined): value is De
     Array.isArray(projects) && projects.every(project => project &&
       [project.id, project.index, project.title, project.category, project.year, project.description].every(isText) &&
       isTextList(project.tags) && (project.sourceText === undefined || isText(project.sourceText))));
+}
+
+/** Private pixel images cross the save boundary only by their server-validated asset ID. */
+function pixelProjectSave(config: DesignConfig, current: DesignConfig["heroArtwork"] | null) {
+  if (!("templateId" in config) || config.templateId !== "pixel-world-v1") return { config };
+  const artwork = current ?? config.heroArtwork;
+  if (!artwork) return { config };
+  if (artwork.assetUrl.startsWith("data:image/")) return { config: { ...config, heroArtwork: artwork } as DesignConfig };
+  const pixelAvatarAssetId = /^\/api\/hero-assets\/([a-f0-9-]{36})$/i.exec(artwork.assetUrl)?.[1];
+  if (!pixelAvatarAssetId) throw new Error("个人像素头像无法保存，请重新生成后重试。");
+  const base = { ...config };
+  delete base.heroArtwork;
+  return { config: base, pixelAvatarAssetId };
 }
 
 type ResultResume =
@@ -326,7 +339,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         if (project.pendingAction === "share") {
           const published = await paymentApi.publish(id);
           setShare({ id: published.token, url: published.url, expiresAt: published.expiresAt });
-          setShareSnapshot(JSON.stringify(project.config));
+          setShareSnapshot(publicationSnapshot(project.config));
         } else if (project.pendingAction === "export") {
           const download = await paymentApi.export(id);
           window.location.assign(download.url);
@@ -546,12 +559,14 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     const restoredId = restoredTaskId.current;
     savingProject.current = true;
     try {
-      const published = toPublishedConfig(await inlineConfigImages(previewConfig));
+      const selectedRole = pixelProjectSave(previewConfig, pixelArtwork);
+      const published = toPublishedConfig(await inlineConfigImages(selectedRole.config));
       let project: OwnedProject;
       if (sharedDraft && projectId && projectRevision != null && resultResumeKey) {
-        const result = await paymentApi.saveResumeProject(projectId, published, projectRevision, {
-          revision: sharedDraft.revision, ...(draftDirty ? { draft: normalizeEditorLinks(sharedDraft) } : {})
-        });
+        const resumeEdit = { revision: sharedDraft.revision, ...(draftDirty ? { draft: normalizeEditorLinks(sharedDraft) } : {}) };
+        const result = selectedRole.pixelAvatarAssetId
+          ? await paymentApi.saveResumeProject(projectId, published, projectRevision, resumeEdit, selectedRole.pixelAvatarAssetId)
+          : await paymentApi.saveResumeProject(projectId, published, projectRevision, resumeEdit);
         if (version === generationVersion.current) {
           setResultResume({ key: resultResumeKey, status: "ready", draft: result.draft, saved: result.draft });
           setAgentDraft(result.draft);
@@ -559,16 +574,29 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         project = result;
       } else {
         project = projectId && projectRevision != null
-          ? await paymentApi.updateProject(projectId, published, projectRevision)
-          : await paymentApi.createProject(published);
+          ? selectedRole.pixelAvatarAssetId
+            ? await paymentApi.updateProject(projectId, published, projectRevision, selectedRole.pixelAvatarAssetId)
+            : await paymentApi.updateProject(projectId, published, projectRevision)
+          : selectedRole.pixelAvatarAssetId
+            ? await paymentApi.createProject(published, undefined, selectedRole.pixelAvatarAssetId)
+            : await paymentApi.createProject(published);
         if (!projectId && restoredId) generationApi.clearSavedGeneration(restoredId);
       }
+      if (!isRenderableConfig(project.config)) throw new Error("保存的作品配置不完整，请重试。");
+      const persistedRole = "templateId" in project.config
+        && project.config.templateId === "pixel-world-v1" && project.config.heroArtwork
+        && /^data:image\/(?:png|webp);base64,/.test(project.config.heroArtwork.assetUrl);
+      const expectsPixelRole = selectedRole.pixelAvatarAssetId || ("templateId" in published
+        && published.templateId === "pixel-world-v1" && published.heroArtwork);
+      if (expectsPixelRole && !persistedRole) throw new Error("个人像素头像未能保存，请重试。");
       if (version === generationVersion.current) {
         setProjectId(project.id);
         setProjectRevision(project.revision);
         setProjectPaid(project.paid);
         setResultResumeId(project.resumeId ?? null);
-        setSavedConfig(generated);
+        setGenerated(project.config);
+        if (persistedRole) setPixelArtwork(null);
+        setSavedConfig(project.config);
         setLegacyContentEdited(false);
       }
       void paymentApi.projects().then(setProjects).catch(() => {});
@@ -626,12 +654,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         url: next.url.startsWith("http") ? next.url : `${window.location.origin}/#share=${next.token}`,
         expiresAt: next.expiresAt
       });
-      setShareSnapshot(JSON.stringify(config));
+      setShareSnapshot(publicationSnapshot(config));
       await syncShares(id);
     } else {
       let pixelAvatarAssetId: string | undefined;
-      if ("templateId" in config && config.templateId === "pixel-world-v1" && pixelArtwork) {
-        pixelAvatarAssetId = /^\/api\/hero-assets\/([a-f0-9-]{36})$/i.exec(pixelArtwork.assetUrl)?.[1];
+      if ("templateId" in config && config.templateId === "pixel-world-v1" && config.heroArtwork
+        && !config.heroArtwork.assetUrl.startsWith("data:image/")) {
+        pixelAvatarAssetId = /^\/api\/hero-assets\/([a-f0-9-]{36})$/i.exec(config.heroArtwork.assetUrl)?.[1];
         if (!pixelAvatarAssetId) throw new Error("个人像素头像无法导出，请重新生成后重试。");
       }
       const download = pixelAvatarAssetId ? await paymentApi.export(id, pixelAvatarAssetId) : await paymentApi.export(id);
@@ -662,13 +691,13 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     try {
       const project = await saveProject();
       if (action === "export") {
-        await deliver(project.id, action, previewConfig!);
+        await deliver(project.id, action, project.config);
         return;
       }
       const checked = !project.paid && project.pendingAmountFen ? await paymentApi.reconcile(project.id) : project;
       setProjectPaid(checked.paid);
       if (checked.paid) {
-        await deliver(project.id, action, previewConfig!);
+        await deliver(project.id, action, project.config);
       } else {
         const currentOffer = await paymentApi.offer();
         setOffer(currentOffer);
@@ -690,7 +719,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       const result = await paymentApi.checkout(project.id, paymentIntent);
       if (result.alreadyPaid) {
         setProjectPaid(true);
-        await deliver(project.id, paymentIntent, previewConfig!);
+        await deliver(project.id, paymentIntent, project.config);
       } else {
         if (result.amountYuan !== quotedAmountYuan) {
           setQuotedAmountYuan(result.amountYuan ?? null);
@@ -723,7 +752,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         setResultError("尚未检测到当前项目的有效权益，请先完成支付。");
         return;
       }
-      await deliver(checked.id, paymentIntent, previewConfig!);
+      await deliver(checked.id, paymentIntent, checked.config);
     } catch (cause) {
       setResultError(cause instanceof Error ? cause.message : "权益检查失败，请重试。");
     } finally {

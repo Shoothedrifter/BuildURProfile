@@ -15,6 +15,7 @@ import { resumeApi } from "../lib/resumeApi";
 import { EditorPanel, ResumeDraftContentEditor } from "./EditorPanel";
 import { ResultInspectorResizer, useResultInspectorWidth, StyleControlsResizer, useStyleControlsWidth } from "./SourceColumnResizer";
 import { openShowcasePreview } from "../lib/showcasePreview";
+import { publicationSnapshot } from "../lib/publication";
 import "./result-ui.css";
 import { pixelDefaultPortrait } from "./PixelWorldPage";
 import { PixelTemplatePreview } from "./PixelHero";
@@ -283,8 +284,8 @@ export function BuilderExperience(props: BuilderExperienceProps) {
   }
 
   const previewConfig = props.previewConfig === undefined ? generated : props.previewConfig;
-  const shareNeedsUpdate = Boolean(share && shareSnapshot !== JSON.stringify(previewConfig));
   const workbenchConfig = previewConfig && pixelResult && pixelArtwork ? { ...previewConfig, heroArtwork: pixelArtwork } : previewConfig;
+  const shareNeedsUpdate = Boolean(share && shareSnapshot !== publicationSnapshot(workbenchConfig));
   const sharedDraft = props.sharedDraft;
   const canChangeTemplate = Boolean(sharedDraft);
   const resolveImage = sharedDraft ? (imageId: string) => resumeApi.imageUrl(sharedDraft.resumeId, imageId) : undefined;
@@ -469,7 +470,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
               </div>}
             </div>
             <div className="result-inspector-footer">
-              {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
+              {pixelResult && <p className="proof-note">HTML 导出和正式分享均保留当前角色形象。</p>}
               {resultError && <p className="proof-inline-error" role="alert">{resultError}</p>}
               <div className="result-actions">
                 <ProofButton disabled={exporting || !workbenchConfig} onClick={() => props.onRequestDelivery("export")}>导出文件</ProofButton>
@@ -480,7 +481,7 @@ export function BuilderExperience(props: BuilderExperienceProps) {
           </> : <>
             <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
             {deliveryUnlocked && projectId && <ProjectRecoveryId key={projectId} projectId={projectId} />}
-            {pixelResult && <p className="proof-note">HTML 导出保留当前头像，正式分享使用默认角色。</p>}
+            {pixelResult && <p className="proof-note">HTML 导出和正式分享均保留当前角色形象。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>
               <p>拿到链接的人可以查看你选择公开的资料。分享链接有有效期，也可以提前撤销。</p>

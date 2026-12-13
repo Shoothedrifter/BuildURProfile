@@ -5,13 +5,13 @@ export class ServiceError extends Error {
   constructor(status, message) { super(message); this.name = "ServiceError"; this.status = status; }
 }
 
-export function assertDeliverableConfig(config, { pixelAvatarExport = false } = {}) {
+export function assertDeliverableConfig(config, { pixelAvatarExport = false, pixelAvatarDelivery = false } = {}) {
   if (config?.heroArtwork != null &&
       (config.templateId === "pixel-world-v1" || config.heroArtwork.styleId === "pixel-halfbody-v1")) {
-    if (pixelAvatarExport && config.templateId === "pixel-world-v1" &&
+    if ((pixelAvatarExport || pixelAvatarDelivery) && config.templateId === "pixel-world-v1" &&
         config.heroArtwork.styleId === "pixel-halfbody-v1" && !config.heroArtwork.cutoutAssetUrl &&
         /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(config.heroArtwork.assetUrl ?? "")) return;
-    throw new ServiceError(400, "个人像素头像请通过专用 HTML 导出入口交付；正式分享使用默认角色。");
+    throw new ServiceError(400, "个人像素头像需要通过有效的本人头像资产保存，请重新生成后重试。");
   }
 }
 
@@ -56,13 +56,13 @@ export function cleanStructuredResume(resume) {
   };
 }
 
-export function cleanConfig(config) {
+export function cleanConfig(config, { pixelAvatarDelivery = false } = {}) {
   if (!config || typeof config !== "object" || Array.isArray(config) ||
     !config.styleVector || !config.skin || !config.marquee || !config.stackedCards ||
     !config.content?.profile || !config.content?.expertise || !Array.isArray(config.content?.projects)) {
     throw new ServiceError(400, "Design Config 数据无效。");
   }
-  assertDeliverableConfig(config);
+  assertDeliverableConfig(config, { pixelAvatarDelivery });
   if (config.publicResume !== undefined && (!["pixel-world-v1", "cyber-creator-v1", "warm-macaron-v1"].includes(config.templateId) || !validPublicResume(config.publicResume))) throw new ServiceError(400, "公开简历必须是 10 MB 以内的 PDF 文件。");
   const text = (value) => typeof value === "string" ? value : "";
   const imageText = (value) => typeof value === "string" ? value : "";

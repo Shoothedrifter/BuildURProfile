@@ -42,10 +42,10 @@ async function publicProject(project, db, time) {
 export function createPaymentService(db, { gateway, paymentConfig, configurationError = null, now = () => Date.now(),
   resumeQueue = null, readResumeSource = null, readHeroPhotoAsset = null, readPixelAvatarAsset = null }) {
   const media=createResumeMediaStore({db,now});
-  // 仅将本人已完成的原创 v10 / v11 像素资产叠加到本次导出，不写入项目或分享快照。
+  // 从本人已完成的原创 v10 / v11 资产读取字节，供保存与导出内嵌。
   async function embedPixelAvatar(sessionId, config, assetId) {
     if (assetId == null) return config;
-    const unavailable = () => new ServiceError(400, "个人像素头像不可用或已过期，请重新生成后导出。");
+    const unavailable = () => new ServiceError(400, "个人像素头像不可用或已过期，请重新生成后保存或导出。");
     if (config.templateId !== "pixel-world-v1" || !readPixelAvatarAsset ||
         typeof assetId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(assetId)) throw unavailable();
     const asset = await db.prepare(`SELECT a.id FROM avatar_assets a JOIN generations g ON g.output_asset_id=a.id
@@ -59,6 +59,19 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     if (!["image/png", "image/webp"].includes(image.mime)) throw unavailable();
     return { ...config, heroArtwork: { assetUrl: `data:${image.mime};base64,${image.bytes.toString("base64")}`,
       styleId: "pixel-halfbody-v1", alt: "个人像素头像" } };
+  }
+  async function projectPixelAvatar(sessionId, config, assetId, existingConfig) {
+    if (assetId !== undefined) {
+      if (assetId === null) throw new ServiceError(400, "个人像素头像标识无效。");
+      return { config: await embedPixelAvatar(sessionId, config, assetId), trusted: true };
+    }
+    const artwork = config?.heroArtwork;
+    const pixel = artwork && (config.templateId === "pixel-world-v1" || artwork.styleId === "pixel-halfbody-v1");
+    // Only an exact copy of the server-saved portrait can be retained without
+    // a live asset. This allows later edits after the temporary asset expires.
+    const trusted = Boolean(pixel && existingConfig?.templateId === "pixel-world-v1" &&
+      isDeepStrictEqual(artwork, existingConfig.heroArtwork));
+    return { config, trusted };
   }
   // 保存时把暖调马卡龙的直出照片从会话内预览 URL 内嵌为 data URL（服务端权威，镜像 heroArtwork 的内嵌约束）。
   async function embedHeroPhoto(sessionId, config) {
@@ -97,9 +110,10 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     return project;
   }
   async function getProject(sessionId, projectId) { return await publicProject(await deliveryProject(sessionId, projectId), db, now()); }
-  async function createProject(sessionId, config, resumeId) {
+  async function createProject(sessionId, config, resumeId, { pixelAvatarAssetId } = {}) {
     return await transaction(db,async ()=>{
-    const id = randomUUID(), time = now(), json = cleanConfig(await attachOriginalResume({db,owner:sessionId,resumeId,config:await embedHeroPhoto(sessionId, config),readResumeSource,now}));
+    const portrait = await projectPixelAvatar(sessionId, config, pixelAvatarAssetId);
+    const id = randomUUID(), time = now(), json = cleanConfig(await attachOriginalResume({db,owner:sessionId,resumeId,config:await embedHeroPhoto(sessionId, portrait.config),readResumeSource,now}), {pixelAvatarDelivery:portrait.trusted});
     if (resumeId !== undefined && (typeof resumeId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(resumeId))) {
       throw new ServiceError(400, "简历标识无效。");
     }
@@ -121,7 +135,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
           const withPortrait = { ...savedBase, ...(heroArtwork || previousArtwork ? { heroArtwork: heroArtwork ?? previousArtwork } : {}),
             ...(heroPhoto || previousPhoto ? { heroPhoto: heroPhoto ?? previousPhoto } : {}) };
           await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
-            .run(cleanConfig(withPortrait), time, existing.id);
+            .run(cleanConfig(withPortrait, {pixelAvatarDelivery:portrait.trusted}), time, existing.id);
         }
         return getProject(sessionId, existing.id);
       }
@@ -132,7 +146,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     return await getProject(sessionId, id);
     });
   }
-  async function updateProject(sessionId, projectId, config, expectedRevision, resumeEdit) {
+  async function updateProject(sessionId, projectId, config, expectedRevision, resumeEdit, { pixelAvatarAssetId } = {}) {
     const save = async (draft) => {
       const existing = await ownedProject(db, sessionId, projectId, true);
       if (expectedRevision !== undefined && expectedRevision !== existing.revision)
@@ -149,7 +163,8 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
             ? "请填写姓名，以及邮箱或电话。" : message);
         }
       }
-      const json = cleanConfig(await embedHeroPhoto(sessionId, updated));
+      const portrait = await projectPixelAvatar(sessionId, updated, pixelAvatarAssetId, JSON.parse(existing.config_json));
+      const json = cleanConfig(await embedHeroPhoto(sessionId, portrait.config), {pixelAvatarDelivery:portrait.trusted});
       if (existing.config_json !== json) {
         await db.prepare("UPDATE projects SET config_json=?,revision=revision+1,updated_at=? WHERE id=?")
           .run(json, now(), projectId);
@@ -194,7 +209,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     if (action !== "share" && action !== "github-pages") throw new ServiceError(400, "仅发布需要结账，导出免费。");
     const order = await transaction(db, async () => {
       const project = await deliveryProject(sessionId, projectId, true);
-      assertDeliverableConfig(JSON.parse(project.config_json));
+      assertDeliverableConfig(JSON.parse(project.config_json), {pixelAvatarDelivery:true});
       if (await db.prepare("SELECT 1 FROM entitlements WHERE project_id=? AND status='ACTIVE'").get(projectId)) {
         await db.prepare("UPDATE projects SET pending_action=? WHERE id=?").run(action, projectId);
         return null;
@@ -312,7 +327,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   async function publish(sessionId, projectId) {
     try { return await transaction(db, async () => {
       const project = await deliveryProject(sessionId, projectId, true);
-      assertDeliverableConfig(JSON.parse(project.config_json));
+      assertDeliverableConfig(JSON.parse(project.config_json), {pixelAvatarDelivery:true});
       await requirePaid(db, projectId);
       const existing = await db.prepare("SELECT * FROM shares WHERE project_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1")
         .get(projectId, now());
@@ -338,7 +353,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
       throw new ServiceError(404, "分享链接已失效。");
     }
     const config = JSON.parse(record.config_json);
-    assertDeliverableConfig(config);
+    assertDeliverableConfig(config, {pixelAvatarDelivery:true});
     return { config, expiresAt: record.expires_at };
   }
   async function listShares(sessionId, projectId) {
@@ -356,7 +371,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   async function issueDownload(sessionId, projectId, { pixelAvatarAssetId } = {}) {
     const project = await deliveryProject(sessionId, projectId);
     const config = JSON.parse(project.config_json);
-    assertDeliverableConfig(config);
+    assertDeliverableConfig(config, {pixelAvatarDelivery:true});
     await embedPixelAvatar(sessionId, config, pixelAvatarAssetId);
     const value = token(), expiry = now() + DOWNLOAD_TTL;
     await db.prepare("INSERT INTO downloads(token,project_id,revision,expires_at) VALUES(?,?,?,?)")
@@ -372,7 +387,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     const record = await db.prepare("SELECT downloads.*,projects.config_json,projects.owner_session_id,projects.deleted_at FROM downloads JOIN projects ON projects.id=downloads.project_id WHERE downloads.token=?").get(value);
     if (!record || record.owner_session_id !== sessionId || record.deleted_at != null || record.expires_at <= now()) notFound();
     let config = JSON.parse(record.config_json);
-    assertDeliverableConfig(config);
+    assertDeliverableConfig(config, {pixelAvatarDelivery:true});
     config = await embedPixelAvatar(sessionId, config, pixelAvatarAssetId);
     assertDeliverableConfig(config, { pixelAvatarExport: true });
     return { projectId: record.project_id, config };

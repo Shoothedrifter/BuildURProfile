@@ -5,6 +5,7 @@ import type { CurrentTemplateId } from "../../../../packages/contracts/src/gener
 import { normalizeResumeDraft } from "../../../../packages/contracts/src/resume-draft";
 import resumeDraftFixture from "../../../../packages/contracts/fixtures/resume-draft.v1.json";
 import type { OwnedProject } from "../lib/paymentApi";
+import { publicationSnapshot } from "../lib/publication";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
 import { RESULT_INSPECTOR_WIDTH_KEY, SOURCE_PANEL_WIDTH_KEY } from "./SourceColumnResizer";
 import { BuilderExperience } from "./BuilderExperience";
@@ -119,6 +120,17 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
   const rerender = (next: Partial<typeof props>) => view.rerender(<BuilderExperience {...props} {...next} />);
   return { props, generate, rerender, unmount: view.unmount };
 }
+
+it("detects a changed personal pixel role even when the base project is unchanged", () => {
+  const artwork = { assetUrl: "data:image/png;base64,YQ==", styleId: "pixel-halfbody-v1", alt: "合成角色" };
+  const config = { ...createDemoShowcaseConfig("pixel-world-v1"), heroArtwork: artwork };
+  const { rerender } = renderStyleStep({ phase: "delivery", generated: config, projectId: "pixel-project",
+    projectPaid: true, restoredDelivery: true, share: { url: "/share/synthetic", id: "synthetic", expiresAt: Date.now() + 60_000 },
+    shareSnapshot: publicationSnapshot(config) });
+  expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+  rerender({ pixelArtwork: { ...artwork, assetUrl: "data:image/png;base64,Yg==" } });
+  expect(screen.getByText("预览已更新，请重新发布以同步当前版本。")).toBeVisible();
+});
 
 describe("BuilderExperience sample page", () => {
   // 打开样例、切换模板和返回首页都会滚动；jsdom 没有实现 scrollTo，桩掉以免打印未实现提示

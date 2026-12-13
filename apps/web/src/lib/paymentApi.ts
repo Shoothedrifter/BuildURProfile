@@ -25,10 +25,13 @@ export const paymentApi = {
   offer: () => request<Offer>("/api/offer"),
   projects: () => request<OwnedProject[]>("/api/projects"),
   project: (id: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`),
-  createProject: (config: DesignConfig, resumeId?: string) => request<OwnedProject>("/api/projects", "POST", { config, resumeId }),
-  updateProject: (id: string, config: DesignConfig, revision: number) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config, revision }),
-  saveResumeProject: (id: string, config: DesignConfig, revision: number, resumeEdit: { revision: number; draft?: ResumeDraftV2 }) =>
-    request<OwnedProject & { draft: ResumeDraftV2 }>(`/api/projects/${encodeURIComponent(id)}`, "PUT", { config, revision, resumeEdit }),
+  createProject: (config: DesignConfig, resumeId?: string, pixelAvatarAssetId?: string) => request<OwnedProject>("/api/projects", "POST",
+    { config, resumeId, ...(pixelAvatarAssetId === undefined ? {} : { pixelAvatarAssetId }) }),
+  updateProject: (id: string, config: DesignConfig, revision: number, pixelAvatarAssetId?: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}`, "PUT",
+    { config, revision, ...(pixelAvatarAssetId === undefined ? {} : { pixelAvatarAssetId }) }),
+  saveResumeProject: (id: string, config: DesignConfig, revision: number, resumeEdit: { revision: number; draft?: ResumeDraftV2 }, pixelAvatarAssetId?: string) =>
+    request<OwnedProject & { draft: ResumeDraftV2 }>(`/api/projects/${encodeURIComponent(id)}`, "PUT",
+      { config, revision, resumeEdit, ...(pixelAvatarAssetId === undefined ? {} : { pixelAvatarAssetId }) }),
   showRecoveryId: (id: string) => request<{ recoveryId: string }>(`/api/projects/${encodeURIComponent(id)}/recovery-id`, "POST"),
   // The old Cookie can disappear without the current tab being reloaded.
   restoreProject: (recoveryId: string) => request<OwnedProject>("/api/projects/restore", "POST", { recoveryId }, true),

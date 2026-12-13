@@ -3,7 +3,8 @@ import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignConfig, DesignConfigV4 } from "../../../packages/contracts/src/config";
-import { normalizeResumeDraft, projectConfirmedResumeV3 } from "../../../packages/contracts/src/resume-draft";
+import { normalizeResumeDraft, projectConfirmedResumeV3, withConfirmedResume } from "../../../packages/contracts/src/resume-draft";
+import { cleanConfig } from "../../../packages/contracts/src/validation.mjs";
 import App from "./App";
 import { ShowcasePage } from "./ShowcasePage";
 import rawConfig from "./demo/config.json";
@@ -121,9 +122,9 @@ beforeEach(() => {
     service: "正式托管分享与静态网站导出", shareDays: 7
   });
   const project = { id: "project-1", config: rawConfig as DesignConfig, revision: 1, paid: false, pendingAction: null, pendingAmountFen: null };
-  vi.mocked(paymentApi.createProject).mockReset().mockResolvedValue(project);
+  vi.mocked(paymentApi.createProject).mockReset().mockImplementation(async config => ({ ...project, config }));
   vi.mocked(paymentApi.project).mockReset().mockResolvedValue(project);
-  vi.mocked(paymentApi.updateProject).mockReset().mockResolvedValue({ ...project, revision: 2 });
+  vi.mocked(paymentApi.updateProject).mockReset().mockImplementation(async (_id, config) => ({ ...project, config, revision: 2 }));
   vi.mocked(paymentApi.saveResumeProject).mockReset().mockImplementation(async (id, config, revision, edit) => {
     const draft = edit.draft ?? normalizeResumeDraft(resumeDraftFixture);
     return { ...project, id, config, revision: revision + 1, resumeId: draft.resumeId,
@@ -1101,7 +1102,7 @@ describe("showcase builder", () => {
     }
   });
 
-  it("exports the current personalized pixel IP while saving the base project", async () => {
+  it("exports the saved personalized pixel IP without depending on its private asset", async () => {
     vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, blob: async () => new Blob(["<html></html>"]) } as Response);
@@ -1109,7 +1110,10 @@ describe("showcase builder", () => {
     URL.createObjectURL = vi.fn(() => "blob:export");
     URL.revokeObjectURL = vi.fn();
     try {
-      const { input } = await reachPixelStyle();
+      const { input, config } = await reachPixelStyle();
+      const durableConfig = { ...config, heroArtwork: { ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw=" } };
+      vi.mocked(paymentApi.createProject).mockResolvedValueOnce({ id: "project-1", config: durableConfig,
+        revision: 1, paid: false, pendingAction: null, pendingAmountFen: null });
       await choosePixelPhoto(input);
       fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
       await screen.findByTestId("pixel-world-page");
@@ -1118,13 +1122,179 @@ describe("showcase builder", () => {
       expect(screen.getByRole("img", { name: pixelArtwork.alt })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /导出文件/ }));
       await waitFor(() => expect(click).toHaveBeenCalled());
-      expect(paymentApi.export).toHaveBeenCalledWith("project-1", "12345678-1234-1234-1234-123456789012");
-      expect(vi.mocked(paymentApi.createProject).mock.calls[0][0]).not.toHaveProperty("heroArtwork");
+      expect(paymentApi.export).toHaveBeenCalledWith("project-1");
+      expect(paymentApi.createProject).toHaveBeenCalledWith(expect.not.objectContaining({ heroArtwork: expect.anything() }),
+        undefined, "12345678-1234-1234-1234-123456789012");
+      expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", durableConfig.heroArtwork.assetUrl);
       expect(paymentApi.checkout).not.toHaveBeenCalled();
     } finally {
       click.mockRestore(); fetchMock.mockRestore();
       URL.createObjectURL = createUrl; URL.revokeObjectURL = revokeUrl;
     }
+  });
+
+  it("persists the chosen pixel IP before sharing and uses that durable role for GitHub Pages", async () => {
+    vi.mocked(paymentApi.offer).mockResolvedValue({ configured: true, mode: "sandbox", priceFen: 199, priceYuan: "1.99",
+      service: "正式托管分享", shareDays: 7, githubPagesEnabled: true });
+    const { input, config } = await reachPixelStyle();
+    const durableConfig = { ...config, heroArtwork: { ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw=" } };
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
+    vi.mocked(paymentApi.createProject).mockResolvedValueOnce({ id: "pixel-paid", config: durableConfig,
+      revision: 1, paid: true, pendingAction: null, pendingAmountFen: null });
+    vi.mocked(paymentApi.updateProject).mockResolvedValueOnce({ id: "pixel-paid", config: durableConfig,
+      revision: 2, paid: true, pendingAction: null, pendingAmountFen: null });
+    vi.mocked(githubPagesApi.start).mockResolvedValueOnce({ authorizationUrl: null, deployment: { id: "pixel-deployment", projectId: "pixel-paid",
+      repo: "my-pixel-ip", revision: 2, stage: "authorizing", error: null, repoUrl: null, siteUrl: null } });
+    await choosePixelPhoto(input);
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    await screen.findByRole("img", { name: pixelArtwork.alt });
+    expect(screen.queryByText(/正式分享使用默认角色/)).not.toBeInTheDocument();
+    expect(screen.getByText("HTML 导出和正式分享均保留当前角色形象。")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+    await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("pixel-paid"));
+    expect(paymentApi.createProject).toHaveBeenCalledWith(expect.not.objectContaining({ heroArtwork: expect.anything() }),
+      undefined, "12345678-1234-1234-1234-123456789012");
+    await waitFor(() => expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", durableConfig.heroArtwork.assetUrl));
+    expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+    expect(paymentApi.checkout).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "部署到 GitHub Pages" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "部署到 GitHub Pages" }));
+    expect(dialog.getByText("发布的作品会保留当前角色形象。")).toBeVisible();
+    fireEvent.change(dialog.getByLabelText("新仓库名称"), { target: { value: "my-pixel-ip" } });
+    fireEvent.click(dialog.getByRole("checkbox"));
+    fireEvent.click(dialog.getByRole("button", { name: "前往 GitHub 授权" }));
+    await waitFor(() => expect(githubPagesApi.start).toHaveBeenCalledWith("pixel-paid", {
+      revision: 2, repo: "my-pixel-ip", confirmed: true, deploymentId: undefined
+    }));
+    expect(paymentApi.updateProject).toHaveBeenCalledWith("pixel-paid", expect.objectContaining({ heroArtwork: durableConfig.heroArtwork }), 1);
+    expect(generationApi.generateAvatar).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["private", "embedded"] as const)("keeps a restored %s pixel role when saving the project again", async source => {
+    const artwork = { ...pixelArtwork, ...(source === "embedded" ? { assetUrl: "data:image/png;base64,cGVyc29uYWw=" } : {}) };
+    const config = { ...rawConfig, templateId: "pixel-world-v1", heroArtwork: artwork } as DesignConfig;
+    const durableConfig = { ...config, heroArtwork: { ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw=" } };
+    vi.mocked(generationApi.resumeGeneration).mockResolvedValue({ config, projectId: "restored-pixel", projectRevision: 4 });
+    vi.mocked(paymentApi.updateProject).mockResolvedValueOnce({ id: "restored-pixel", config: durableConfig,
+      revision: 5, paid: false, pendingAction: null, pendingAmountFen: null });
+    render(<App />, { reactStrictMode: true });
+    await screen.findByRole("img", { name: pixelArtwork.alt });
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    if (source === "private") {
+      await waitFor(() => expect(paymentApi.updateProject).toHaveBeenCalledWith("restored-pixel",
+        expect.not.objectContaining({ heroArtwork: expect.anything() }), 4, "12345678-1234-1234-1234-123456789012"));
+    } else {
+      await waitFor(() => expect(paymentApi.updateProject).toHaveBeenCalledWith("restored-pixel",
+        expect.objectContaining({ heroArtwork: artwork }), 4));
+    }
+    await waitFor(() => expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", durableConfig.heroArtwork.assetUrl));
+    expect(generationApi.generateAvatar).not.toHaveBeenCalled();
+  });
+
+  it("saves the selected IP with its linked resume before checking payment", async () => {
+    const { input, config } = await reachPixelStyle();
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft: savedDraft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    vi.mocked(generationApi.generatePortfolio).mockReset().mockResolvedValue({ config, projectId: "linked-pixel",
+      projectRevision: 1, resumeId: savedDraft.resumeId });
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
+    vi.mocked(paymentApi.saveResumeProject).mockImplementationOnce(async (id, base, revision, edit) => ({
+      id, config: { ...base, heroArtwork: { ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw=" } },
+      revision: revision + 1, paid: false, pendingAction: null, pendingAmountFen: null, resumeId: savedDraft.resumeId,
+      draft: { ...savedDraft, revision: edit.revision }
+    }));
+    await choosePixelPhoto(input);
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    await screen.findByRole("img", { name: pixelArtwork.alt });
+    fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+    await screen.findByRole("heading", { name: "解锁当前项目" });
+    expect(paymentApi.saveResumeProject).toHaveBeenCalledWith("linked-pixel", expect.not.objectContaining({ heroArtwork: expect.anything() }),
+      1, { revision: 1 }, "12345678-1234-1234-1234-123456789012");
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+    expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", "data:image/png;base64,cGVyc29uYWw=");
+  });
+
+  it("publishes the saved personalized role after a payment return without its old private asset", async () => {
+    window.history.replaceState(null, "", "/payment/return?project_id=pixel-return");
+    const config = { ...rawConfig, templateId: "pixel-world-v1", heroArtwork: {
+      ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw="
+    } } as DesignConfig;
+    vi.mocked(paymentApi.reconcile).mockResolvedValueOnce({ id: "pixel-return", config, revision: 2,
+      paid: true, pendingAction: "share", pendingAmountFen: null });
+    try {
+      render(<App />, { reactStrictMode: true });
+      await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("pixel-return"));
+      await screen.findByDisplayValue(`http://localhost:3000/#share=${"a".repeat(43)}`);
+      expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+      expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", config.heroArtwork!.assetUrl);
+      expect(generationApi.generateAvatar).not.toHaveBeenCalled();
+      expect(paymentApi.checkout).not.toHaveBeenCalled();
+      expect(screen.queryByText(/正式分享使用默认角色/)).not.toBeInTheDocument();
+    } finally { window.history.replaceState(null, "", "/"); }
+  });
+
+  it("refuses to save an invalid private pixel asset instead of publishing a default role", async () => {
+    const { input } = await reachPixelStyle();
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce({ ...pixelArtwork, assetUrl: "/api/hero-assets/not-an-asset" });
+    await choosePixelPhoto(input);
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    await screen.findByTestId("pixel-world-page");
+    fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("个人像素头像无法保存");
+    expect(paymentApi.createProject).not.toHaveBeenCalled();
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+  });
+
+  it("keeps publishing blocked if a save response omits the selected personal role", async () => {
+    const { input, config } = await reachPixelStyle();
+    vi.mocked(generationApi.generateAvatar).mockResolvedValueOnce(pixelArtwork);
+    vi.mocked(paymentApi.createProject).mockResolvedValueOnce({ id: "missing-role", config,
+      revision: 1, paid: true, pendingAction: null, pendingAmountFen: null });
+    await choosePixelPhoto(input);
+    fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
+    await screen.findByRole("img", { name: pixelArtwork.alt });
+    fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("个人像素头像未能保存");
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+  });
+
+  it("compares a linked resume share by content after the server normalizes config keys", async () => {
+    const config = { ...rawConfig, templateId: "pixel-world-v1", content: projectConfirmedResumeV3(savedDraft),
+      heroArtwork: { ...pixelArtwork, assetUrl: "data:image/png;base64,cGVyc29uYWw=" } } as DesignConfig;
+    vi.mocked(generationApi.resumeGeneration).mockResolvedValue({ config, projectId: "canonical-pixel",
+      projectRevision: 1, resumeId: savedDraft.resumeId });
+    vi.mocked(resumeApi.read).mockResolvedValue({ draft: savedDraft, revision: 1, expiresAt: "2026-12-09T00:00:00Z" });
+    vi.mocked(paymentApi.saveResumeProject).mockImplementationOnce(async (id, submitted, revision) => ({ id,
+      config: JSON.parse(cleanConfig(withConfirmedResume(submitted, savedDraft), { pixelAvatarDelivery: true })) as DesignConfig, revision: revision + 1,
+      paid: true, pendingAction: null, pendingAmountFen: null, resumeId: savedDraft.resumeId, draft: savedDraft }));
+    render(<App />, { reactStrictMode: true });
+    await screen.findByRole("textbox", { name: "姓名" });
+    fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+    await screen.findByDisplayValue(`http://localhost:3000/#share=${"a".repeat(43)}`);
+    expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+  });
+
+  it.each(["cyber-creator-v1", "warm-macaron-v1"] as const)("keeps a %s image synchronized after saving it inline for sharing", async templateId => {
+    const portrait = { assetUrl: pixelArtwork.assetUrl, styleId: "cyber-lofi-print-v1", alt: "合成个人肖像" };
+    const config = { ...rawConfig, templateId, content: projectConfirmedResumeV3(savedDraft),
+      ...(templateId === "cyber-creator-v1" ? { heroArtwork: portrait } : { heroPhoto: { assetUrl: portrait.assetUrl, alt: portrait.alt } }) } as DesignConfigV4;
+    vi.mocked(paymentApi.createProject).mockImplementationOnce(async submitted => ({ id: "canonical-image",
+      config: JSON.parse(cleanConfig(submitted)) as DesignConfig, revision: 1,
+      paid: true, pendingAction: null, pendingAmountFen: null }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true,
+      blob: async () => new Blob(["portrait"], { type: "image/png" }) } as Response);
+    try {
+      await restoreLegacyPreview(config);
+      fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+      fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
+      await screen.findByDisplayValue(`http://localhost:3000/#share=${"a".repeat(43)}`);
+      expect(screen.getByRole("img", { name: portrait.alt })).toHaveAttribute("src", "data:image/png;base64,cG9ydHJhaXQ=");
+      expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+    } finally { fetchMock.mockRestore(); }
   });
 
   it("shows the GitHub Pages action only after the project is unlocked and published", async () => {

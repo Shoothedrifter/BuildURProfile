@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { openTestDatabase as openDatabase } from "./postgres-test-db.mjs";
 import { createPaymentService } from "../../web/src/server/service.mjs";
+import { createGenerationService } from "../../web/src/server/generations.mjs";
 import { createRequestHandler, dispatchWebRequest } from "../../web/src/server/http.mjs";
 import { githubPagesConfig } from "../../web/src/server/github-pages.mjs";
 
@@ -185,6 +188,51 @@ test("paid project publishes only after the expected GH build and HTML are publi
   assert.equal((await db.prepare("SELECT count(*) AS count FROM shares").get()).count, 0);
   assert.equal((await db.prepare("SELECT count(*) AS count FROM orders").get()).count, 1);
   assert.equal((await db.prepare("SELECT status FROM orders WHERE out_trade_no=?").get(order.outTradeNo)).status, "PAID");
+});
+
+test("GitHub Pages uploads the saved personal pixel avatar after its temporary source has been purged", async t => {
+  const { db, remote, owner, project, prepare, pay, status, advance } = await fixture(t);
+  const assetRoot = mkdtempSync(join(tmpdir(), "burp-pixel-github-"));
+  t.after(() => rmSync(assetRoot, { recursive: true, force: true }));
+  let generationTime = 1_000_000;
+  const generation = createGenerationService({ db, assetRoot, minPixels: 1, pixelAvatarEnabled: true, now: () => generationTime });
+  const sessionId = (await db.prepare("SELECT owner_session_id FROM projects WHERE id=?").get(project.id)).owner_session_id;
+  const { expected: { config } } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
+  for (const section of config.content.resume.sections) for (const item of section.items) item.supplement.images = [];
+  const base = { ...config, templateId: "pixel-world-v1" };
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl3AAAASUVORK5CYII=";
+  const dataUrl = `data:image/png;base64,${image}`;
+  const portrait = await generation.savePortrait(sessionId, dataUrl);
+  const task = await generation.enqueue(sessionId, { config: base, portraitAssetId: portrait.id, idempotencyKey: "pixel-github-delivery" });
+  const lease = await generation.leaseNext({ supportsPixelWorld: true, supportsPixelLayeredHairAvatar: true, supportsPixelClothingAvatar: true });
+  const assetId = await generation.storeOutput(task.id, { bytes: Buffer.from(image, "base64"), mime: "image/png" }, lease.lease_token);
+  assert.equal(await generation.complete(task.id, { config: base, leaseToken: lease.lease_token }), true);
+  const writer = createPaymentService(db, { gateway: {}, paymentConfig: merchant, now: () => generationTime,
+    readPixelAvatarAsset: (owner, id) => generation.readArtworkAsset(owner, id) });
+  const saved = await writer.updateProject(sessionId, project.id, base, project.revision, undefined, { pixelAvatarAssetId: assetId });
+  assert.equal(saved.config.heroArtwork.assetUrl, dataUrl);
+  project.revision = saved.revision;
+  const asset = await db.prepare("SELECT path FROM avatar_assets WHERE id=?").get(assetId);
+  const expired = 8 * 86400000;
+  generationTime += expired;
+  advance(expired);
+  assert.ok(await generation.purgeExpired() >= 2);
+  assert.equal(existsSync(asset.path), false);
+  await assert.rejects(() => generation.readArtworkAsset(sessionId, assetId), { status: 404 });
+  // The handler's original payment service has no avatar reader. Both its
+  // checkout and GitHub deployment must therefore consume saved project bytes.
+  await pay();
+  const deployment = await prepare();
+  const response = await owner(deployment.callbackPath + "&code=synthetic-code");
+  assert.equal(response.status, 303);
+  const html = remote.files.get("index.html").toString();
+  assert.ok(html.includes(dataUrl));
+  assert.ok(!html.includes(`/api/hero-assets/${assetId}`));
+  const defaultArt = readFileSync("apps/web/public/pixel-world-base.svg").toString("base64");
+  assert.ok(!html.includes(`data:image/svg+xml;base64,${defaultArt}`));
+  remote.build = { commit: commitSha, status: "built" };
+  remote.site = remote.files.get("index.html");
+  assert.equal((await status(deployment.id)).siteUrl, siteUrl);
 });
 
 test("a waiting project recovers from a Pages build 404 using the current GitHub deployment", async t => {

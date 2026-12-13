@@ -60,7 +60,7 @@ export function createGitHubPagesService({ db, service, config, renderHtml, fetc
     const project = await service.getProject(sessionId, projectId);
     if (!project.paid) throw new DeployError(402, "请先解锁当前项目的发布资格。");
     if (project.revision !== revision) throw new DeployError(409, "作品版本已变化，请确认当前版本后重新发起部署。");
-    assertDeliverableConfig(project.config);
+    assertDeliverableConfig(project.config, {pixelAvatarDelivery:true});
     return project;
   }
 

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { paymentApi, submitAlipayForm } from "./paymentApi";
 import { generationApi } from "./generationApi";
+import config from "../demo/config.json";
+import type { DesignConfig } from "../../../../packages/contracts/src/config";
 
 afterEach(() => {
   document.querySelectorAll("form[data-test-payment]").forEach((form) => form.remove());
@@ -24,6 +26,28 @@ it("shares initial session creation across project and generation requests, then
   expect(sessions).toBe(1);
   expect(await paymentApi.restoreProject("fixture-credential")).toMatchObject({ id: "restored" });
   expect(sessions).toBe(2);
+});
+
+it("sends the chosen pixel asset with project saves while keeping default saves unchanged", async () => {
+  const requests: { method?: string; body: Record<string, unknown>; headers?: HeadersInit }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/session") return Response.json({ csrfToken: "test-csrf" });
+    requests.push({ method: init?.method, body: JSON.parse(String(init?.body)), headers: init?.headers });
+    return Response.json({ id: "project" });
+  }));
+  const assetId = "12345678-1234-1234-1234-123456789012";
+  const base = config as DesignConfig;
+  await paymentApi.createProject(base, undefined, assetId);
+  await paymentApi.updateProject("project", base, 1, assetId);
+  await paymentApi.saveResumeProject("project", base, 2, { revision: 3 }, assetId);
+  await paymentApi.createProject(base);
+  expect(requests.map(entry => entry.body.pixelAvatarAssetId)).toEqual([assetId, assetId, assetId, undefined]);
+  expect(requests[3].body).not.toHaveProperty("pixelAvatarAssetId");
+  expect(requests[2].body.resumeEdit).toEqual({ revision: 3 });
+  for (const entry of requests) {
+    expect(entry.headers).toHaveProperty("x-csrf-token");
+    expect(entry.headers).toHaveProperty("content-type", "application/json");
+  }
 });
 
 describe("Alipay form handoff", () => {

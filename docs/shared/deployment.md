@@ -82,7 +82,7 @@ Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上�
 
 1. 在 Compose 的 `.env.api` 或本地根 `.env` 设置 `PIXEL_AVATAR_ENABLED=1`。这是 Web 服务端开关，默认关闭；不区分监听地址、支付环境或构建模式。旧 `AVATAR_DEMO_ENABLED` 不再读取。此开关只控制像素头像。
 2. 只在 Agent 的 `.env.agent` 中配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，确保 Agent 能访问 Cloudflare Workers AI。生产部署使用现有 Compose 项目名执行上文的更新命令；仅改环境变量时也需重建对应容器，不要删除卷。
-3. 用有效会话检查 `GET /api/avatar-styles`：始终返回 `cyber-lofi-print-v1`，开启时额外返回 `pixel-halfbody-v1`。再用获准传输的合成肖像完成一次像素头像生成，检查预览与单文件 HTML 及正式分享的默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
+3. 用有效会话检查 `GET /api/avatar-styles`：始终返回 `cyber-lofi-print-v1`，开启时额外返回 `pixel-halfbody-v1`。再用获准传输的合成肖像完成一次像素头像生成，检查保存后重新打开、正式分享、GitHub Pages 和单文件 HTML 均保留同一个人角色，临时资产到期清理后仍可交付；未选择照片时检查默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
 
 ### GitHub Pages 授权与验收
 

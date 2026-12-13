@@ -56,4 +56,4 @@
 - 检查分享 `#share=…`、7 天过期/撤销、免费导出包断网打开、刷新与重启后资格持久化；未付费发布请求必须被拒绝。
 - 本项目不实现退款接口或退款后台。支付宝技能的默认接口清单包含退款和退款查询，用户明确排除此范围，因此该清单不能标记为完整通过。订单记录保留供人工核对。
 
-单文件 HTML 导出免费；导出文件包含当前作品和已嵌入的肖像。像素世界风可在 `POST /api/projects/:id/export` 传查询参数 `pixelAvatarAssetId`；返回的下载 URL 保留该参数。签发与下载均核验项目所有权和头像归属、成功状态、有效期以及 `python-agent-v10` 或 `python-agent-v11`、`pixel-halfbody-v1` 来源，随后内嵌 PNG/WebP。无参数则导出默认角色。个人像素头像不写入项目或正式分享，过期或不合规资产明确报错，不静默降级。
+单文件 HTML 导出免费；导出文件包含当前作品和已嵌入的肖像。像素世界风可在 `POST /api/projects/:id/export` 传查询参数 `pixelAvatarAssetId`；返回的下载 URL 保留该参数。签发与下载均核验项目所有权和头像归属、成功状态、有效期以及 `python-agent-v10` 或 `python-agent-v11`、`pixel-halfbody-v1` 来源，随后内嵌 PNG/WebP。无参数则导出项目已保存的角色。`POST /api/projects` 与 `PUT /api/projects/:id` 接受可选 JSON 字段 `pixelAvatarAssetId`，按上述来源和有效期要求核验后将成图内嵌到项目。正式分享和 GitHub Pages 沿用该已保存副本；临时资产清理不影响已保存角色。未经核验的客户端像素头像 data URL 不允许新建或替换，后续编辑可原样保留已保存副本。失效的新资产明确报错，不静默降级。
