@@ -55,7 +55,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   const [expiresAt, setExpiresAt] = useState("");
   const [parseWarnings, setParseWarnings] = useState<ParseWarnings>();
   const [candidateFeedback, setCandidateFeedback] = useState("");
-  const [blocksById, setBlocksById] = useState<Record<string, { blockId: string; page: number; text: string }>>({});
   const uploading = useRef(false);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -169,12 +168,6 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
         .catch(()=>{}).finally(()=>{if(active)setLocalReady(true);});
       else setLocalReady(true);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "草稿读取失败。"); });
-    // PDF 来源块只供「作品集成果」核对来源：拉取失败时静默降级为不显示，不阻塞编辑
-    void resumeApi.blocks(resumeId).then((result) => {
-      if (!active) return;
-      setBlocksById(Object.fromEntries(result.blocks.map(({ blockId, page, text }) =>
-        [blockId, { blockId, page, text }])));
-    }).catch(() => { /* 来源不可用即不显示 PDF 来源 */ });
     return () => { active = false; };
   }, [resumeId, reloadKey]);
 
@@ -605,11 +598,9 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
               values={Object.fromEntries([...identity].map(([key, entry]) => [key, entry.fact.value]))}
               onEdit={updateBasicInfo} />
               : [...section.items].sort((a,b)=>a.order-b.order).map((item, index) => <EntryCard key={item.itemId} kind={section.kind}
-              label={labels[section.kind]} item={item} index={index} total={section.items.length} visible={section.visible}
+              label={labels[section.kind]} item={item} index={index} total={section.items.length}
               canAddFacts={section.kind === "jobIntent"}
               moduleOptions={moduleOptions}
-              sourceExcerpt={item.sourceBlockIds.map((id) => blocksById[id])
-                .filter(Boolean)}
               onPatchItem={(patch) => patchItem(section.kind, item.itemId, patch)}
               onSuggestion={(action) => chooseSuggestion(section.kind, item.itemId, action)}
               canUndoSuggestion={suggestionUndo.current.has(item.itemId)}

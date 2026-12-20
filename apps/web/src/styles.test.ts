@@ -282,13 +282,13 @@ it("条形图数值列按内容定宽且不折行", () => {
 });
 
 // 条目卡片的原文对照块已删除：跳页按钮样式与「当前定位条目」的左侧橙线一并删除；
-// 作品集成果面板的 PDF 来源摘录仍复用 .proof-entry-source 这组类名，必须保留
-it("drops the PDF jump button and active entry outline but keeps the highlight source excerpt", () => {
+// 作品集成果面板也已整体删除（成果由解析自动识别并直接进作品集）：面板、PDF 来源摘录与成果行的样式一并删除
+it("drops the PDF jump button, the active entry outline and the highlight panel styles", () => {
   expect(workflowSource).not.toMatch(/button\.proof-entry-source-head/);
   expect(workflowSource).not.toMatch(/\.proof-confirm-entry\[data-active\]/);
-  expect(workflowSource).toMatch(/\n\.workflow-ui \.proof-entry-source\s*\{[^}]*\}/);
-  expect(cssSource).not.toMatch(/\.proof-entry-source-page/);
-  expect(cssSource).toMatch(/\n\.proof-entry-source-text\s*\{[^}]*\}/);
+  expect(workflowSource).not.toMatch(/\.proof-entry-source/);
+  expect(cssSource).not.toMatch(/\.proof-entry-source/);
+  expect(cssSource).not.toMatch(/\.proof-highlight/);
 });
 
 // 风格页的「展示方向」分段控件已删除：生成固定按默认方向，连体按钮组的样式一并清掉

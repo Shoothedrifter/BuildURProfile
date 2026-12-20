@@ -364,13 +364,6 @@
   background: #fffaf5;
 }
 
-/* PDF 来源摘录：条目卡片的原文对照块已删除，这组类名现在只出现在「作品集成果」面板的来源证据里 */
-.workflow-ui .proof-entry-source {
-  background: #fff1e6;
-  border-left-color: var(--workflow-orange);
-  overflow-wrap: anywhere;
-}
-
 /* AI 建议卡（editor.html .suggest）：包住条目的「内容」框，橙色虚线 + 浅橙底；三态容器结构相同，只换文案 */
 .workflow-ui .proof-suggest {
   display: grid;

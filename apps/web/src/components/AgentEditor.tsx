@@ -3,7 +3,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import { ProofButton, ProofCard } from "./BuilderChrome";
-import { EntryHighlights } from "./EntryHighlights";
 import { SuggestionCard } from "./SuggestionCard";
 import { isLengthySource, suggestionState, useSourceBlocker } from "../lib/resumeSuggestion";
 import type { SuggestionAction } from "../lib/resumeSuggestion";
@@ -238,7 +237,7 @@ function EntryMoveControl({ label, options, onMove }: {
 }
 
 // 单条经历条目：模块开启即展示，保留低置信度警示、内容编辑、补充、排序与删除；原文只看右栏 PDF，卡片内不再逐条摘录
-export function EntryCard({ kind, label, item, index, total, visible, canAddFacts, moduleOptions, sourceExcerpt,
+export function EntryCard({ kind, label, item, index, total, canAddFacts, moduleOptions,
   onPatchItem, onPatchFactValue, onIncludeFact, onAddFact, onPatchFactLabel,
   onUploadImage, onRemoveImage, imageUrl, onMoveUp, onMoveDown, onRequestRemove, onMoveTo,
   onSplit, onMerge, onDragStart, onDrop, imageError, uploadingItemId, onSuggestion, canUndoSuggestion, invalidLink }: {
@@ -247,11 +246,8 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
   item: ResumeDraftItemV2;
   index: number;
   total: number;
-  visible: boolean;
   canAddFacts: boolean;
   moduleOptions: { kind: ResumeModuleKind; label: string }[];
-  // 来源块只供「作品集成果」核对 PDF 来源；条目卡片自身不再显示原文摘录
-  sourceExcerpt?: { blockId: string; page: number; text: string }[];
   onPatchItem: (patch: Partial<ResumeDraftItem>) => void;
   // AI 建议卡的按钮：接受 / 保留（改用）原文 / 撤销，由页面改写条目
   onSuggestion: (action: SuggestionAction) => void;
@@ -366,9 +362,6 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
       <ProofButton variant="quiet" onClick={() => {setAddingFact(false);setFactLabel("");setFactValue("");setFactError("");}}>取消添加</ProofButton>
     </fieldset>}
     {factError && <p className="proof-inline-error" role="alert">{factError}</p>}
-    {kind !== "awards" && (kind === "campusExperience" || Boolean(item.presentationHighlights?.length)) && <EntryHighlights kind={kind} item={item}
-      visible={visible} sourceExcerpt={sourceExcerpt}
-      onChange={(presentationHighlights) => onPatchItem({ presentationHighlights })} />}
     <details className="proof-supplement-disclosure" ref={supplementDetails}>
       <summary className="proof-supplement-head">补充内容（单击以收缩/展开）</summary>
       <div className="proof-supplement-body">
@@ -427,9 +420,6 @@ export function EntryCard({ kind, label, item, index, total, visible, canAddFact
       </div>
     </details>
     {imageError && <p className="proof-inline-error" role="alert">{imageError}</p>}
-    {kind !== "awards" && Boolean(item.presentationHighlights?.length) && <p className="proof-microcopy">
-      移动到其他模块后，请按新模块重新核对成果。
-    </p>}
   </article>;
 }
 

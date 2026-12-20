@@ -9,9 +9,6 @@ export type ResumeVersion = { revision:number; createdAt:number };
 export type ResumeCandidate = {taskId:string;resumeId:string;status:string;stage?:string|null;progress?:number;
   errorCode?:string|null;mode:'overwrite'|'fillEmpty';baseRevision:number;appliedRevision?:number|null;parseWarnings?:ParseWarnings;
   preview?:{kind:string;items:{itemId:string;title:string;details:string;facts:{key:string;label:string;value:string}[]}[]}[]|null};
-// PDF 来源块摘录（服务端已裁剪：仅 blockId/page/readingOrder/text）；解析页只用于核对「作品集成果」的来源，不再逐条展示
-export type SourceBlockExcerpt = { blockId: string; page: number; readingOrder: number; text: string };
-export type SourceBlocks = { blocks: SourceBlockExcerpt[] };
 
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, { method, credentials: "same-origin",
@@ -87,9 +84,6 @@ export const resumeApi = {
   },
   restore(resumeId:string,expectedRevision:number,targetRevision:number):Promise<{draft:ResumeDraftV2;revision:number}>{
     return request(`/api/resumes/${encodeURIComponent(resumeId)}/restore`,'POST',{expectedRevision,targetRevision});
-  },
-  blocks(resumeId: string): Promise<SourceBlocks> {
-    return request(`/api/resumes/${encodeURIComponent(resumeId)}/blocks`);
   },
   // 条目补充图片：按文件声明类型原样上传，服务端返回 imageId 供草稿引用
   async uploadImage(resumeId: string, file: File, itemId?: string): Promise<{ imageId: string }> {
