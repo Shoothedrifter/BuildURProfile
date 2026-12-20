@@ -74,7 +74,7 @@ it("keeps the retention notice before uploading, then queues Agent parse", async
   const view = render(<ResumeUpload />);
   expect(within(screen.getByRole("region", { name: "上传须知" })).getByText(/私有原件与草稿保留 30 天/)).toBeVisible();
   expect(screen.queryByText(/本机 OCR 只在你主动选择后处理无文字页/)).not.toBeInTheDocument();
-  expect(screen.getByText("仅 PDF · 单次 1 个文件")).toBeInTheDocument();
+  expect(screen.getByText("每次仅支持上传一份 PDF 简历。")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/选择或拖入 PDF 简历/), {
     target: { files: [new File(["%PDF-synthetic"], "synthetic.pdf", { type: "application/pdf" })] }
   });
@@ -158,11 +158,11 @@ it("shows upload requirements and data disclosures together", () => {
   const view = render(<ResumeUpload />);
   const rules = screen.getByRole("region", { name: "上传须知" });
   expect(within(rules).getAllByRole("listitem")).toHaveLength(6);
-  expect(within(rules).getByText("仅 PDF · 单次 1 个文件")).toBeVisible();
-  expect(within(rules).getByText("大小 ≤ 10MB · 页数 1–6 页")).toBeVisible();
-  expect(within(rules).getByText("不支持加密文件，选中后即时提示")).toBeVisible();
+  expect(within(rules).getByText("每次仅支持上传一份 PDF 简历。")).toBeVisible();
+  expect(within(rules).getByText("文件大小不超过 10 MB，页数为 1–6 页。")).toBeVisible();
+  expect(within(rules).getByText("暂不支持加密文件，请先解除密码保护。")).toBeVisible();
   expect(within(rules).getByText("私有原件与草稿保留 30 天，到期自动删除。")).toBeVisible();
-  expect(within(rules).getByText("作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。")).toBeVisible();
+  expect(within(rules).getByText("作品集将附上原简历，请确认个人信息适合公开。")).toBeVisible();
   expect(screen.queryByText("查看数据与保留说明")).not.toBeInTheDocument();
   // 框内文案
   expect(screen.getByText("或按 Enter 选择文件")).toBeInTheDocument();
@@ -764,9 +764,9 @@ it("discloses external page-image parsing before upload", () => {
   const view = render(<ResumeUpload />);
   expect(screen.queryByText(/模型供应商处理/)).toBeNull();
   const notice = screen.getByRole("region", { name: "上传须知" });
-  expect(notice.textContent).toContain("整页图像及必要文字会发送给外部解析服务");
+  expect(within(notice).getAllByRole("listitem").every(item => item.textContent.endsWith("。"))).toBe(true);
   expect(notice.textContent).not.toMatch(/本机 OCR|供应商|网站附件独立|HR 可直接下载|随时提前删除/);
-  expect(notice.textContent).toContain("整页图像及必要文字会发送给外部解析服务");
+  expect(notice.textContent).toContain("整页图像及必要文字将发送至外部解析服务。");
   expect(notice.textContent).not.toMatch(/OpenAI|智谱|硅基流动/);
   view.unmount();
 });

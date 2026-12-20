@@ -142,8 +142,8 @@ export type BuilderExperienceProps = {
   projectId: string | null;
   projectPaid: boolean;
   isTouch: boolean;
-  share: { id: string; url: string; expiresAt: number } | null;
-  savedShares: Array<{ id: string; url: string; expiresAt: number }>;
+  share: { id: string; url: string; expiresAt: number | null; updated?: boolean } | null;
+  savedShares: Array<{ id: string; url: string; expiresAt: number | null }>;
   projects: readonly OwnedProject[];
   offer: Offer | null;
   quotedAmountYuan: string | null;
@@ -484,8 +484,10 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             {pixelResult && <p className="proof-note">HTML 导出和正式分享均保留当前角色形象。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>
-              <p>拿到链接的人可以查看你选择公开的资料。分享链接有有效期，也可以提前撤销。</p>
-              <p>当前项目一次付款解锁发布与分享；同一项目更新无需重复付款。</p>
+              <p>任何获得链接的人都可以查看你的作品集。分享前，请确认展示内容及所附简历适合公开。</p>
+              <p>{deliveryUnlocked
+                ? "当前项目已解锁长期分享。更新发布后，原链接将展示最新内容，你也可以随时撤销分享。"
+                : "当前项目一次付费即可解锁长期分享。后续更新沿用原链接，无需重复付费，也可随时撤销。"}</p>
               <div className="proof-unlock-actions">
                 <ProofButton variant="primary" disabled={exporting} onClick={() => { setPublishConfirmed(true); props.onConfirmPublish(); }}>确认并发布</ProofButton>
                 <ProofButton disabled={exporting} onClick={returnToEditor}>暂不分享，返回预览</ProofButton>
@@ -493,9 +495,9 @@ export function BuilderExperience(props: BuilderExperienceProps) {
             </ProofCard> : !deliveryUnlocked && !share &&
             <ProofCard className="proof-unlock-card">
               <h2>{projectId ? "解锁当前项目" : "保存当前作品"}</h2>
-              <p>单项目一次付费 · {offer?.shareDays ?? 7} 天分享链接</p>
+              <p>单项目一次付费 · {offer?.shareDays == null ? "长期分享" : `${offer.shareDays} 天分享链接`}</p>
               <strong className="proof-price">{quotedAmountYuan || offer?.priceYuan ? `¥${quotedAmountYuan ?? offer?.priceYuan}` : "服务端尚未配置价格"}</strong>
-              <p>{offer?.service || "一次付款解锁当前项目的发布与分享，静态网站导出免费。"}</p>
+              <p>{offer?.service || "一次付费解锁当前项目的发布与分享，后续更新无需重复付费。"}</p>
               {offer?.mode === "sandbox" && <p className="proof-note">沙箱测试：普通支付宝无法支付沙箱订单，请使用对应沙箱买家账号。</p>}
               {offer?.configurationError && <p className="proof-inline-error" role="alert">支付配置：{offer.configurationError}</p>}
               {!projectId && !exporting && <ProofButton onClick={props.onConfirmPublish}>重试保存并检查权益</ProofButton>}
@@ -514,23 +516,25 @@ export function BuilderExperience(props: BuilderExperienceProps) {
                   <ProofButton onClick={props.onConfirmPublish}>重试发布分享链接</ProofButton>}
               </ProofCard>}
               {share && <ProofCard className="proof-share-card">
-                <div><strong>正式链接已创建</strong><span>有效至 {new Date(share.expiresAt).toLocaleString("zh-CN")}</span></div>
-                <p>任何接收者可免费访问有效链接。到期或撤销后失效。</p>
-                {shareNeedsUpdate && <p className="proof-warning">预览已更新，请重新发布以同步当前版本。</p>}
+                <div><strong role="status">{share.updated ? "已更新公开内容，分享链接保持不变。" : "正式链接已创建"}</strong>
+                  <span>{share.expiresAt == null ? "长期有效 · 可随时撤销" : `有效至 ${new Date(share.expiresAt).toLocaleString("zh-CN")}`}</span>
+                </div>
+                <p>任何获得链接的人均可免费访问。更新发布后，原链接将展示最新内容。</p>
+                {shareNeedsUpdate && <p className="proof-warning">预览已更新，重新发布后将同步至原链接。</p>}
                 <label className="proof-field"><span>分享链接</span><input readOnly value={share.url} onFocus={(event) => event.currentTarget.select()} /></label>
                 <div className="proof-share-actions">
                   <a href={share.url} target="_blank" rel="noopener noreferrer">在新标签页打开 →</a>
                   <ProofButton variant="quiet" onClick={props.onCopyShare}>复制链接</ProofButton>
                   <ProofButton variant="quiet" onClick={props.onRemoveShare}>撤销链接</ProofButton>
-                  {shareNeedsUpdate && <ProofButton disabled={exporting} onClick={props.onConfirmPublish}>更新分享链接</ProofButton>}
+                  {shareNeedsUpdate && <ProofButton disabled={exporting} onClick={props.onConfirmPublish}>更新发布内容</ProofButton>}
                 </div>
                 {props.onGitHubPages && <ProofButton disabled={exporting} onClick={props.onGitHubPages}>部署到 GitHub Pages</ProofButton>}
               </ProofCard>}
               {savedShares.length > 0 && <ProofCard as="section" className="proof-saved-shares">
                 <h2>已发布链接</h2>
-                <ul>{savedShares.map((saved) => <li key={saved.id}><div><strong>{saved.id.slice(0, 12)}…</strong><span>有效至 {new Date(saved.expiresAt).toLocaleString("zh-CN")}</span></div>
+                <ul>{savedShares.map((saved) => <li key={saved.id}><div><strong>{saved.id.slice(0, 12)}…</strong><span>{saved.expiresAt == null ? "长期有效" : `有效至 ${new Date(saved.expiresAt).toLocaleString("zh-CN")}`}</span></div>
                   <a href={saved.url} target="_blank" rel="noopener noreferrer">打开分享 →</a>
-                  <ProofButton variant="quiet" aria-label={`删除分享 ${saved.id}`} onClick={() => props.onRemoveSavedShare(saved.id)}>删除</ProofButton></li>)}</ul>
+                  <ProofButton variant="quiet" aria-label={`撤销分享 ${saved.id}`} onClick={() => props.onRemoveSavedShare(saved.id)}>撤销</ProofButton></li>)}</ul>
               </ProofCard>}
               <div className="result-actions">
                 <ProofButton disabled={exporting} onClick={returnToEditor}>返回预览，继续编辑</ProofButton>

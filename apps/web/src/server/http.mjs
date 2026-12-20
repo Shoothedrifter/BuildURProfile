@@ -152,8 +152,8 @@ export function createRequestHandler({ db, service, generationService = null, re
         sendJson(res, 200, { configured: Boolean(paymentConfig), mode: paymentConfig?.mode ?? null,
           configurationError, priceFen: priceFen ?? null,
           priceYuan: priceFen ? (priceFen / 100).toFixed(2) : null,
-          service: "一次付款解锁当前项目的发布与分享，静态网站导出免费",
-          shareDays: 7, githubPagesEnabled: Boolean(githubPages) }); return;
+          service: "一次付费解锁当前项目的发布与分享，后续更新无需重复付费。",
+          shareDays: null, githubPagesEnabled: Boolean(githubPages) }); return;
       }
       // 像素字体子集：公开只读，分享页与预览共用，无会话数据。上限与组件端 GLYPH_LIMIT 一致。
       if (req.method === "GET" && url.pathname === "/api/pixel-font") {

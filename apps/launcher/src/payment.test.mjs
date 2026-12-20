@@ -426,17 +426,51 @@ test("query recovery checks an older closed order even after a newer pending che
     older.outTradeNo);
 });
 
-test("shares expire, can be revoked, and republishing replaces old links without another charge", async () => {
+test("concurrent publishing keeps a stable link until explicit revocation", async () => {
   const id = await setupProject(), order = await service.checkout("owner", id, "share");
   await service.notify(paidNotice(order));
-  const first = await service.publish("owner", id);
-  assert.equal((await service.publish("owner", id)).token, first.token);
-  time += 7 * 24 * 60 * 60 * 1000;
-  await assert.rejects(async () => await service.readShare(first.token), /已失效/);
+  const [first, retry] = await Promise.all([service.publish("owner", id), service.publish("owner", id)]);
+  assert.equal(first.token, retry.token);
+  assert.equal(first.expiresAt, null);
+  const start = time;
+  for (const days of [7, 30, 365]) {
+    time = start + days * 86400000;
+    assert.equal((await service.readShare(first.token)).expiresAt, null);
+    assert.deepEqual((await service.listShares("owner", id)).map(row => row.token), [first.token]);
+  }
+  await service.revokeShare("owner", id, first.token);
   const second = await service.publish("owner", id);
   assert.notEqual(second.token, first.token);
-  await service.revokeShare("owner", id, second.token);
-  await assert.rejects(async () => await service.readShare(second.token), /已失效/);
+  await assert.rejects(() => service.readShare(first.token), /已失效/);
+  assert.equal((await service.orderHistory("owner", id)).length, 1);
+});
+
+test("a legacy revocation at timestamp zero still disables the link", async () => {
+  const id = await setupProject();
+  await service.notify(paidNotice(await service.checkout("owner", id, "share")));
+  const first = await service.publish("owner", id);
+  await db.prepare("UPDATE shares SET revoked_at=0 WHERE token=?").run(first.token);
+  await assert.rejects(() => service.readShare(first.token), { status: 404 });
+  assert.deepEqual(await service.listShares("owner", id), []);
+});
+
+test("failed publication retains the live snapshot and an expired token is never reused", async () => {
+  const id = await setupProject(), order = await service.checkout("owner", id, "share");
+  await service.notify(paidNotice(order));
+  const { token } = await service.publish("owner", id);
+  const original = await service.readShare(token);
+  const changed = structuredClone(original.config);
+  changed.content.profile.name = "合成更新";
+  await service.updateProject("owner", id, changed);
+  await db.exec("ALTER TABLE shares ADD CONSTRAINT reject_update CHECK (revision=1)");
+  await assert.rejects(() => service.publish("owner", id), { code: "23514" });
+  assert.deepEqual(await service.readShare(token), original);
+  await db.exec("ALTER TABLE shares DROP CONSTRAINT reject_update");
+  await db.prepare("UPDATE shares SET expires_at=? WHERE token=?").run(time, token);
+  await assert.rejects(() => service.readShare(token), { status: 404 });
+  assert.deepEqual(await service.listShares("owner", id), []);
+  assert.notEqual((await service.publish("owner", id)).token, token);
+  await assert.rejects(() => service.readShare(token), { status: 404 });
 });
 
 test("owner and download session are enforced; another project is separately charged", async () => {
@@ -729,6 +763,13 @@ test("public resume survives project persistence and can be removed without chan
   await assert.rejects(() => service.getProject("other", project.id), {status:404});
   const html = buildStaticHtml((await service.getProject("owner", project.id)).config, "", "");
   assert.ok(html.includes(publicResume.dataUrl));
+  await service.notify(paidNotice(await service.checkout("owner", project.id, "share")));
+  const { token } = await service.publish("owner", project.id);
+  time += 365 * 86400000;
+  assert.deepEqual((await service.readShare(token)).config.publicResume, publicResume);
   await service.updateProject("owner", project.id, base);
   assert.equal((await service.getProject("owner", project.id)).config.publicResume, undefined);
+  assert.deepEqual((await service.readShare(token)).config.publicResume, publicResume);
+  assert.equal((await service.publish("owner", project.id)).token, token);
+  assert.equal((await service.readShare(token)).config.publicResume, undefined);
 });

@@ -127,8 +127,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [resumeReadAttempt, setResumeReadAttempt] = useState(0);
   const [legacyContentEdited, setLegacyContentEdited] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
-  const [share, setShare] = useState<{ id: string; url: string; expiresAt: number } | null>(null);
-  const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number }>>([]);
+  const [share, setShare] = useState<{ id: string; url: string; expiresAt: number | null; updated?: boolean } | null>(null);
+  const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number | null }>>([]);
   const [projects, setProjects] = useState<OwnedProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectRevision, setProjectRevision] = useState<number | null>(null);
@@ -338,7 +338,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       try {
         if (project.pendingAction === "share") {
           const published = await paymentApi.publish(id);
-          setShare({ id: published.token, url: published.url, expiresAt: published.expiresAt });
+          setShare({ id: published.token, url: published.url, expiresAt: published.expiresAt, updated: published.updated });
           setShareSnapshot(publicationSnapshot(project.config));
         } else if (project.pendingAction === "export") {
           const download = await paymentApi.export(id);
@@ -652,7 +652,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setShare({
         id: next.token,
         url: next.url.startsWith("http") ? next.url : `${window.location.origin}/#share=${next.token}`,
-        expiresAt: next.expiresAt
+        expiresAt: next.expiresAt, updated: next.updated
       });
       setShareSnapshot(publicationSnapshot(config));
       await syncShares(id);
@@ -834,7 +834,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       await syncShares(projectId);
       setResultError("");
     } catch (cause) {
-      setResultError(cause instanceof Error ? cause.message : "删除分享链接失败，请重试。");
+      setResultError(cause instanceof Error ? cause.message : "撤销分享链接失败，请重试。");
     }
   };
 
@@ -866,7 +866,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setError("");
       setResultError("");
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "删除分享链接失败，请重试。";
+      const message = cause instanceof Error ? cause.message : "撤销分享链接失败，请重试。";
       setError(message);
       setResultError(message);
     }
@@ -878,7 +878,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     return <div className="share-unavailable proof-share-unavailable">
       <div className="builder-brand"><span>b<span>u</span>.</span><strong>BUILD YOUR PROFILE</strong></div>
       <h1>分享链接已失效</h1>
-      <p>链接可能已过期或被发布者撤销。</p>
+      <p>该链接已失效，作品可能已被撤销分享或删除。</p>
       <button className="proof-button proof-button--primary" onClick={() => {
         window.history.replaceState(null, "", "/");
         setShareView({ requested: false, config: null, loading: false });

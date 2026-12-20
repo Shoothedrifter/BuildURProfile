@@ -179,3 +179,34 @@ test("workflow retirement fences old leases and preserves current tasks and save
     { id:"pending",status:"FAILED",draft_json:null }, { id:"ready",status:"SUCCEEDED",draft_json:"{}" }
   ]);
 });
+
+test("migration 008 extends only live shares without changing tokens or snapshots", async t => {
+  const schema = testSchema();
+  const db = openDatabase(testDatabaseUrl(), { schema });
+  t.after(async () => {
+    try { await db.exec('DROP SCHEMA "' + schema + '" CASCADE'); }
+    finally { await db.close(); }
+  });
+  await migrateDatabase(db, { through: 7 });
+  await db.exec(`
+    INSERT INTO sessions VALUES ('owner',1,9999999999999);
+    INSERT INTO projects(id,owner_session_id,config_json,created_at,updated_at,deleted_at)
+      SELECT id,'owner','{}',1,1,CASE WHEN id='deleted' THEN 2 END
+      FROM unnest(ARRAY['live','expired','revoked','deleted','inactive']) AS id;
+    INSERT INTO orders(out_trade_no,project_id,amount_fen,status,created_at,updated_at)
+      SELECT id,id,199,'PAID',1,1 FROM projects;
+    INSERT INTO entitlements(project_id,status,granted_by_order,granted_at)
+      SELECT id,CASE WHEN id='inactive' THEN 'REVOKED' ELSE 'ACTIVE' END,id,1 FROM projects;
+    INSERT INTO shares(token,project_id,revision,config_json,created_at,expires_at,revoked_at)
+      SELECT id,id,2,'{"saved":true}',1,CASE WHEN id='expired' THEN 2 ELSE 9999999999999 END,
+        CASE WHEN id='revoked' THEN 2 END FROM projects;
+  `);
+  await migrateDatabase(db);
+  await migrateDatabase(db);
+  const rows = await db.prepare("SELECT * FROM shares ORDER BY token").all();
+  assert.deepEqual(rows.map(row => [row.token, row.expires_at, row.revoked_at]), [
+    ["deleted", 9999999999999, null], ["expired", 2, null], ["inactive", 9999999999999, null],
+    ["live", null, null], ["revoked", 9999999999999, 2]
+  ]);
+  assert.ok(rows.every(row => row.revision === 2 && row.config_json === '{"saved":true}'));
+});

@@ -9,7 +9,6 @@ import { fenToYuan } from "./config.mjs";
 import { assertDeliverableConfig, ServiceError, cleanConfig } from "../../../../packages/contracts/src/validation.mjs";
 export { ServiceError, cleanConfig } from "../../../../packages/contracts/src/validation.mjs";
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 const DOWNLOAD_TTL = 15 * 60 * 1000;
 const PAID = new Set(["TRADE_SUCCESS", "TRADE_FINISHED"]);
 
@@ -329,17 +328,26 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
       const project = await deliveryProject(sessionId, projectId, true);
       assertDeliverableConfig(JSON.parse(project.config_json), {pixelAvatarDelivery:true});
       await requirePaid(db, projectId);
-      const existing = await db.prepare("SELECT * FROM shares WHERE project_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1")
-        .get(projectId, now());
-      if (existing?.revision === project.revision) return { token: existing.token, expiresAt: existing.expires_at };
-      await db.prepare("UPDATE shares SET revoked_at=? WHERE project_id=? AND revoked_at IS NULL").run(now(), projectId);
-      const value = token(), expiry = now() + WEEK;
-      await db.prepare("INSERT INTO shares(token,project_id,revision,config_json,created_at,expires_at) VALUES(?,?,?,?,?,?)")
-        .run(value, projectId, project.revision, project.config_json, now(), expiry);
+      // The project row is locked across publish, revoke and delete. Draft saves never touch this snapshot.
+      const time = now();
+      const existing = await db.prepare(`SELECT token,revision,expires_at FROM shares
+        WHERE project_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)
+        ORDER BY created_at DESC LIMIT 1`).get(projectId, time);
+      if (existing?.revision === project.revision && existing.expires_at === null) {
+        return { token: existing.token, expiresAt: null };
+      }
+      const value = existing?.token ?? token();
+      if (existing) {
+        await db.prepare("UPDATE shares SET revision=?,config_json=?,expires_at=NULL WHERE token=?")
+          .run(project.revision, project.config_json, value);
+      } else {
+        await db.prepare("INSERT INTO shares(token,project_id,revision,config_json,created_at,expires_at) VALUES(?,?,?,?,?,NULL)")
+          .run(value, projectId, project.revision, project.config_json, time);
+      }
       await db.prepare("INSERT INTO deliveries(project_id,kind,status,completed_at) VALUES(?,'share','DELIVERED',?) ON CONFLICT(project_id,kind) DO UPDATE SET status='DELIVERED',completed_at=excluded.completed_at,error=NULL")
         .run(projectId, now());
       await media.pruneProject(projectId);
-      return { token: value, expiresAt: expiry };
+      return { token: value, expiresAt: null, updated: Boolean(existing) };
     }); }
     catch (error) {
       // Record a failed delivery after the publication transaction has rolled back.
@@ -349,7 +357,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   }
   async function readShare(value) {
     const record = await db.prepare("SELECT shares.*,entitlements.status AS entitlement_status,projects.deleted_at FROM shares JOIN entitlements ON entitlements.project_id=shares.project_id JOIN projects ON projects.id=shares.project_id WHERE token=?").get(value);
-    if (!record || record.deleted_at != null || record.revoked_at || record.expires_at <= now() || record.entitlement_status !== "ACTIVE") {
+    if (!record || record.deleted_at != null || record.revoked_at != null || (record.expires_at != null && record.expires_at <= now()) || record.entitlement_status !== "ACTIVE") {
       throw new ServiceError(404, "分享链接已失效。");
     }
     const config = JSON.parse(record.config_json);
@@ -358,7 +366,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
   }
   async function listShares(sessionId, projectId) {
     await ownedProject(db, sessionId, projectId);
-    return await db.prepare("SELECT token,expires_at,revision FROM shares WHERE project_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC")
+    return await db.prepare("SELECT token,expires_at,revision FROM shares WHERE project_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC")
       .all(projectId, now());
   }
   async function revokeShare(sessionId, projectId, value) {

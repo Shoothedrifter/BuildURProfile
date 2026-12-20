@@ -3,8 +3,8 @@ import type { ResumeDraftV2 } from "../../../../packages/contracts/src/resume-dr
 import { csrfToken } from "./sessionApi";
 
 export type OwnedProject = { id: string; resumeId?: string; config: DesignConfig; revision: number; paid: boolean; pendingAction: "share" | "export" | "github-pages" | null; pendingAmountFen: number | null };
-export type Offer = { configured: boolean; mode: "sandbox" | "production" | null; configurationError?: string | null; priceFen: number | null; priceYuan: string | null; service: string; shareDays: number; githubPagesEnabled?: boolean };
-export type PublishedShare = { token: string; url: string; expiresAt: number };
+export type Offer = { configured: boolean; mode: "sandbox" | "production" | null; configurationError?: string | null; priceFen: number | null; priceYuan: string | null; service: string; shareDays: number | null; githubPagesEnabled?: boolean };
+export type PublishedShare = { token: string; url: string; expiresAt: number | null; updated?: boolean };
 
 async function request<T>(path: string, method = "GET", body?: unknown, refreshSession = false): Promise<T> {
   const csrf = await csrfToken(refreshSession);
@@ -40,11 +40,11 @@ export const paymentApi = {
     `/api/projects/${encodeURIComponent(id)}/checkout`, "POST", { action }),
   reconcile: (id: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}/reconcile`, "POST"),
   publish: (id: string) => request<PublishedShare>(`/api/projects/${encodeURIComponent(id)}/publish`, "POST"),
-  shares: (id: string) => request<Array<{ token: string; expires_at: number }>>(`/api/projects/${encodeURIComponent(id)}/shares`),
+  shares: (id: string) => request<Array<{ token: string; expires_at: number | null }>>(`/api/projects/${encodeURIComponent(id)}/shares`),
   revoke: (id: string, token: string) => request<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/shares/${encodeURIComponent(token)}`, "DELETE"),
   export: (id: string, pixelAvatarAssetId?: string) => request<{ url: string; expiresAt: number }>(
     `/api/projects/${encodeURIComponent(id)}/export${pixelAvatarAssetId ? `?pixelAvatarAssetId=${encodeURIComponent(pixelAvatarAssetId)}` : ""}`, "POST"),
-  readShare: (token: string) => request<{ config: DesignConfig; expiresAt: number }>(`/api/shares/${encodeURIComponent(token)}`)
+  readShare: (token: string) => request<{ config: DesignConfig; expiresAt: number | null }>(`/api/shares/${encodeURIComponent(token)}`)
 };
 
 export type GitHubDeployment = {

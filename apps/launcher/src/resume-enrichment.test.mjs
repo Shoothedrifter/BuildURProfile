@@ -368,7 +368,12 @@ test('HTTP synthetic flow retains PDF comparison and enforces signed share media
  assert.deepEqual(highlightStates(exportedConfig),highlightStates(result.config));
  await payments.revokeShare(owner,project.id,share.token);
  assert.equal((await request(`/api/shares/${share.token}/media/${imageId}`,'GET',undefined,{},true)).status,404);
- const newer=await payments.publish(owner,project.id);time+=8*86400000;
+ const newer=await payments.publish(owner,project.id);time+=365*86400000;
+ assert.notEqual(newer.token,share.token);
+ assert.equal((await request(`/api/shares/${newer.token}/media/${imageId}`,'GET',undefined,{},true)).status,200);
+ await payments.updateProject(owner,project.id,withoutImage);
+ assert.equal((await request(`/api/shares/${newer.token}/media/${imageId}`,'GET',undefined,{},true)).status,200);
+ assert.equal((await payments.publish(owner,project.id)).token,newer.token);
  assert.equal((await request(`/api/shares/${newer.token}/media/${imageId}`,'GET',undefined,{},true)).status,404);
  await payments.deleteProject(owner,project.id);
  assert.equal((await request(`/api/showcase-media/${imageId}`)).status,404);

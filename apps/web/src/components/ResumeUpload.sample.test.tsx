@@ -17,7 +17,7 @@ const sampleResponse = (bytes = pdfBytes): Response => ({
 }) as Response;
 const fetchSample = vi.fn<typeof fetch>();
 const renderUpload = () => render(<StrictMode><ResumeUpload /></StrictMode>);
-const selectSample = () => fireEvent.click(screen.getByRole("button", { name: "使用示例简历 →" }));
+const selectSample = () => fireEvent.click(screen.getByRole("button", { name: "使用示例简历" }));
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -38,11 +38,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("在上传区之前提供顶部示例入口，没有推荐标识，预览与选用共用同一份 PDF", () => {
+it("在右栏上传须知下方提供示例入口，没有推荐标识，预览与选用共用同一份 PDF", () => {
   renderUpload();
-  const entry = screen.getByRole("region", { name: "没有准备简历？先快速体验" });
-  const drop = screen.getByText(/将 PDF 拖到这里/);
-  expect(entry.compareDocumentPosition(drop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const entry = screen.getByRole("region", { name: "示例简历" });
+  const notice = within(screen.getByRole("complementary")).getByRole("region", { name: "上传须知" });
+  expect(notice.nextElementSibling).toBe(entry);
+  expect(within(entry).getByRole("button")).toHaveClass("proof-button--secondary");
   expect(screen.queryByText("推荐体验")).not.toBeInTheDocument();
   const preview = within(entry).getByRole("link", { name: /预览 PDF/ });
   expect(preview).toHaveAttribute("href", "/sample/resume-example.pdf");
@@ -68,13 +69,13 @@ it("选用示例后保留 PDF 字节并经现有预检，主动上传后才创�
     reader.readAsArrayBuffer(file);
   });
   expect(Array.from(new Uint8Array(bytes))).toEqual(Array.from(pdfBytes));
-  expect(screen.queryByRole("region", { name: "没有准备简历？先快速体验" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "示例简历" })).not.toBeInTheDocument();
   expect(resumeApi.upload).not.toHaveBeenCalled();
   expect(resumeApi.parse).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
   await waitFor(() => expect(resumeApi.parse).toHaveBeenCalledWith("sample-file", false));
   expect(resumeApi.upload).toHaveBeenCalledWith(file, expect.any(Function));
-  expect(screen.queryByRole("button", { name: "使用示例简历 →" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "使用示例简历" })).not.toBeInTheDocument();
 });
 
 it("示例同样等待预检，移除后恢复体验入口", async () => {
@@ -87,7 +88,7 @@ it("示例同样等待预检，移除后恢复体验入口", async () => {
   await act(async () => finishCheck({ pageCount: 1 }));
   expect(screen.getByRole("button", { name: "上传并解析简历 →" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "移除文件" }));
-  expect(screen.getByRole("button", { name: "使用示例简历 →" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "使用示例简历" })).toBeEnabled();
   expect(screen.queryByText("示例简历.pdf")).not.toBeInTheDocument();
 });
 
@@ -151,7 +152,7 @@ it("下载超时后取消请求并恢复重试入口", async () => {
   selectSample();
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
   expect(screen.getByRole("alert")).toHaveTextContent("示例简历暂时无法载入");
-  expect(screen.getByRole("button", { name: "使用示例简历 →" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "使用示例简历" })).toBeEnabled();
 });
 
 it("首屏 HTML 不提前显示示例入口，恢复解析中任务时也不显示", async () => {
@@ -159,7 +160,7 @@ it("首屏 HTML 不提前显示示例入口，恢复解析中任务时也不显�
   sessionStorage.setItem("burp-agent-resume-id", "previous-resume");
   renderUpload();
   await screen.findByText("提取文本…");
-  expect(screen.queryByRole("region", { name: "没有准备简历？先快速体验" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "示例简历" })).not.toBeInTheDocument();
 });
 
 it("从已完成的草稿返回后仍可选用示例，创建独立的新上传", async () => {

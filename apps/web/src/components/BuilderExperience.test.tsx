@@ -121,15 +121,27 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
   return { props, generate, rerender, unmount: view.unmount };
 }
 
+it("describes stable links for unlocked projects and renders undated saved links", () => {
+  const { rerender } = renderStyleStep({ phase: "delivery", projectId: "published", projectPaid: true,
+    generated: createDemoShowcaseConfig("warm-macaron-v1"),
+    savedShares: [{ id: "saved", url: "/#share=saved", expiresAt: null }] });
+  expect(screen.getByText(/当前项目已解锁长期分享/)).toBeVisible();
+  expect(screen.queryByText(/一次付费/)).not.toBeInTheDocument();
+  rerender({ restoredDelivery: true });
+  expect(screen.getByText("长期有效")).toBeVisible();
+  expect(screen.getByRole("button", { name: "撤销分享 saved" })).toBeVisible();
+  expect(screen.queryByText(/有效至|1970/)).not.toBeInTheDocument();
+});
+
 it("detects a changed personal pixel role even when the base project is unchanged", () => {
   const artwork = { assetUrl: "data:image/png;base64,YQ==", styleId: "pixel-halfbody-v1", alt: "合成角色" };
   const config = { ...createDemoShowcaseConfig("pixel-world-v1"), heroArtwork: artwork };
   const { rerender } = renderStyleStep({ phase: "delivery", generated: config, projectId: "pixel-project",
     projectPaid: true, restoredDelivery: true, share: { url: "/share/synthetic", id: "synthetic", expiresAt: Date.now() + 60_000 },
     shareSnapshot: publicationSnapshot(config) });
-  expect(screen.queryByText("预览已更新，请重新发布以同步当前版本。")).not.toBeInTheDocument();
+  expect(screen.queryByText("预览已更新，重新发布后将同步至原链接。")).not.toBeInTheDocument();
   rerender({ pixelArtwork: { ...artwork, assetUrl: "data:image/png;base64,Yg==" } });
-  expect(screen.getByText("预览已更新，请重新发布以同步当前版本。")).toBeVisible();
+  expect(screen.getByText("预览已更新，重新发布后将同步至原链接。")).toBeVisible();
 });
 
 describe("BuilderExperience sample page", () => {

@@ -187,12 +187,12 @@ test("stale revisions and rolled-back saves preserve both the current project an
   const updated = await service.updateProject("owner", project.id, changed, project.revision);
   assert.deepEqual((await service.readShare(original.token)).config, project.config);
   const replacement = await service.publish("owner", project.id);
-  assert.notEqual(replacement.token, original.token);
-  await assert.rejects(() => service.readShare(original.token), { status: 404 });
+  assert.equal(replacement.token, original.token);
+  assert.equal(replacement.updated, true);
   assert.deepEqual((await service.readShare(replacement.token)).config, updated.config);
 });
 
-test("personal-avatar shares still respect explicit revocation, expiry and project deletion", async () => {
+test("personal-avatar shares still respect explicit revocation and project deletion after a year", async () => {
   const { assetId, base } = await completedAvatar();
   const project = await service.createProject("owner", base, undefined, { pixelAvatarAssetId: assetId });
   await unlock(project.id);
@@ -201,15 +201,14 @@ test("personal-avatar shares still respect explicit revocation, expiry and proje
   await service.revokeShare("owner", project.id, first.token);
   await assert.rejects(() => service.readShare(first.token), { status: 404 });
   const second = await service.publish("owner", project.id);
-  time = second.expiresAt;
+  time += 365 * DAY;
   await generation.purgeExpired();
-  await assert.rejects(() => service.readShare(second.token), { status: 404 });
-  const third = await service.publish("owner", project.id);
+  assert.deepEqual((await service.readShare(second.token)).config.heroArtwork, artwork());
   const download = await service.issueDownload("owner", project.id);
   await assert.rejects(() => service.deleteProject("other", project.id), { status: 404 });
   await service.deleteProject("owner", project.id);
   await assert.rejects(() => service.getProject("owner", project.id), { status: 404 });
-  await assert.rejects(() => service.readShare(third.token), { status: 404 });
+  await assert.rejects(() => service.readShare(second.token), { status: 404 });
   await assert.rejects(() => service.getDownload("owner", download.token), { status: 404 });
   assert.equal((await db.prepare("SELECT config_json FROM projects WHERE id=?").get(project.id)).config_json, "{}");
   assert.ok((await db.prepare("SELECT config_json FROM shares WHERE project_id=?").all(project.id)).every(row => row.config_json === "{}"));

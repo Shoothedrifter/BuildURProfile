@@ -362,22 +362,6 @@ export function ResumeUpload({ renderLayout }: {
 
   const content = <section className="proof-step-page home-upload" id="upload" aria-label="上传简历">
       <StepHeader {...heading} />
-      {sampleVisible && <ProofCard as="section" className="proof-sample-resume" aria-labelledby="proof-sample-title" aria-busy={sampleLoading}>
-        <div className="proof-sample-copy">
-          <span className="proof-file-thumb" aria-hidden="true" />
-          <div>
-            <h2 id="proof-sample-title">没有准备简历？先快速体验</h2>
-            <p>用一份完整的示例简历，体验从 PDF 到作品集的制作过程。</p>
-          </div>
-        </div>
-        <div className="proof-sample-actions">
-          <ProofButton variant="primary" disabled={sampleLoading} onClick={() => void chooseSample()}>
-            {sampleLoading ? "正在载入示例…" : "使用示例简历 →"}
-          </ProofButton>
-          <a className="proof-button proof-button--quiet" href={sampleResumeUrl} target="_blank" rel="noopener noreferrer">预览 PDF ↗</a>
-        </div>
-        {sampleError && <p className="proof-sample-error" role="alert">{sampleError}</p>}
-      </ProofCard>}
       <div className="proof-upload-layout">
         <div className="proof-upload-main">
           {/* 失败横幅放在拖拽框上方：主句 + 部分原因附带的解法句 */}
@@ -509,14 +493,25 @@ export function ResumeUpload({ renderLayout }: {
             <h3 id="proof-upload-notice">{file ? "数据与保留说明" : "上传须知"}</h3>
             <ul>
               {!file && <>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>仅 PDF · 单次 1 个文件</li>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>大小 ≤ 10MB · 页数 1–{RESUME_MAX_PAGES} 页</li>
-                <li><span className="proof-rule-key" aria-hidden="true">✓</span>不支持加密文件，选中后即时提示</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>每次仅支持上传一份 PDF 简历。</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>文件大小不超过 10 MB，页数为 1–{RESUME_MAX_PAGES} 页。</li>
+                <li><span className="proof-rule-key" aria-hidden="true">✓</span>暂不支持加密文件，请先解除密码保护。</li>
               </>}
-              <li><span className="proof-rule-key" aria-hidden="true">✓</span>整页图像及必要文字会发送给外部解析服务，用于提取和核对简历内容。</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>整页图像及必要文字将发送至外部解析服务。</li>
               <li><span className="proof-rule-key" aria-hidden="true">✓</span>私有原件与草稿保留 30 天，到期自动删除。</li>
-              <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集会附上已上传的原简历，分享前请确认简历中的个人信息适合公开。</li>
+              <li><span className="proof-rule-key" aria-hidden="true">✓</span>作品集将附上原简历，请确认个人信息适合公开。</li>
             </ul>
+          </ProofCard>}
+          {sampleVisible && <ProofCard as="section" className="proof-sample-resume" aria-labelledby="proof-sample-title" aria-busy={sampleLoading}>
+            <h3 id="proof-sample-title">示例简历</h3>
+            <p>尚未准备好简历？可以先用示例体验完整制作流程。</p>
+            <div className="proof-sample-actions">
+              <ProofButton disabled={sampleLoading} onClick={() => void chooseSample()}>
+                {sampleLoading ? "正在载入示例…" : "使用示例简历"}
+              </ProofButton>
+              <a className="proof-button proof-button--quiet" href={sampleResumeUrl} target="_blank" rel="noopener noreferrer">预览 PDF ↗</a>
+            </div>
+            {sampleError && <p className="proof-sample-error" role="alert">{sampleError}</p>}
           </ProofCard>}
         </aside>
       </div>

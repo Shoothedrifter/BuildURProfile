@@ -49,14 +49,14 @@ export function createResumeMediaStore({ db, now = Date.now }) {
   }
   async function readShare(token,id) {
     const share=await db.prepare(`SELECT s.config_json,p.owner_session_id FROM shares s JOIN projects p ON p.id=s.project_id JOIN entitlements e ON e.project_id=p.id
-      WHERE s.token=? AND s.revoked_at IS NULL AND s.expires_at>? AND p.deleted_at IS NULL AND e.status='ACTIVE'`).get(token,now());
+      WHERE s.token=? AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at>?) AND p.deleted_at IS NULL AND e.status='ACTIVE'`).get(token,now());
     if(!share || !resumeImageIds(JSON.parse(share.config_json)).includes(id)) missing();
     return await read(share.owner_session_id,id);
   }
   async function pruneProject(projectId) {
     const project=await db.prepare('SELECT config_json,deleted_at FROM projects WHERE id=? FOR UPDATE').get(projectId);
     const keep=new Set(project && project.deleted_at==null ? resumeImageIds(JSON.parse(project.config_json)) : []);
-    if(project?.deleted_at==null) for(const share of await db.prepare('SELECT config_json FROM shares WHERE project_id=? AND revoked_at IS NULL AND expires_at>?').all(projectId,now())) for(const id of resumeImageIds(JSON.parse(share.config_json))) keep.add(id);
+    if(project?.deleted_at==null) for(const share of await db.prepare('SELECT config_json FROM shares WHERE project_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)').all(projectId,now())) for(const id of resumeImageIds(JSON.parse(share.config_json))) keep.add(id);
     for(const ref of await db.prepare('SELECT media_id FROM project_media WHERE project_id=?').all(projectId)){
       if(keep.has(ref.media_id)) continue;
       await db.prepare('DELETE FROM project_media WHERE project_id=? AND media_id=?').run(projectId,ref.media_id);

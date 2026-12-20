@@ -127,3 +127,19 @@ docker compose -p buildurprofile-restore exec -T postgres \
 ```
 
 将文件备份恢复到演练项目的应用卷，检查同一会话、有效文件、支付记录和 checkpoint，再按前述步骤启动和验收。
+
+## 迁移 008 与长期站内分享
+
+发布前告知用户，当前有效的站内链接将继续公开，作品所附 PDF 也可由访客下载。用户可主动撤销。停写后备份 Web PostgreSQL 数据库及资产，记录迁移前有效链接数。使用新版镜像执行 `npm run db:migrate`，再启动新版 Web。不要混跑旧版本，旧版会把空截止时间判为失效。
+
+迁移将仍在有效期内、未撤销、项目未删除且权益为 ACTIVE 的链接设为长期有效。原 token、快照及版本不变。已过期或已撤销的记录不恢复。以下查询在迁移前后分别核对数量，临近到期的链接以迁移时刻为准。
+
+```sql
+SELECT count(*) FILTER (WHERE s.expires_at > extract(epoch FROM statement_timestamp()) * 1000) AS finite_live,
+       count(*) FILTER (WHERE s.expires_at IS NULL) AS long_lived
+FROM shares s JOIN projects p ON p.id = s.project_id
+JOIN entitlements e ON e.project_id = p.id
+WHERE s.revoked_at IS NULL AND p.deleted_at IS NULL AND e.status = 'ACTIVE';
+```
+
+恢复流量前用合成项目检查原链接更新、撤销与图片访问。若需回滚，停用新版并恢复匹配的迁移前备份及旧镜像。迁移已清除有效链接的旧截止时间，不能单靠回退代码恢复。已有新写入时先保留现场并核对新增订单、撤销和发布记录，避免覆盖新数据或恢复已撤销链接。
