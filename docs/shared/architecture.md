@@ -34,9 +34,9 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 简历上传后由独立队列与 `resume-parse-v9` LangGraph 工作流解析。Agent 将 PyMuPDF 整页图像与 pdfplumber 坐标文本一起发给多模态模型，在一个请求中提取十栏目、条目和呈现摘要。若本地检查发现请求超限，则按每批最多两页发送并在程序中整合。Web 入库时核对租约、原件元数据、草稿和来源块引用。原生块保留坐标，视觉摘录记录页码。解析或任一批次失败时，由用户显式重试。版本和配置见 [Agent 文档](../agent/README.md)。
 
-十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存编辑器所需的来源块，保持 `/blocks` 摘录和新旧草稿历史兼容。原件、来源块、草稿与历史从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，任务可按 ID 查询和取消，退役版本的未完成任务在数据库升级时终止。
+十模块草稿经会话隔离持久化。用户在编辑页对照原 PDF 保存、排序、拆合和恢复历史，投影剥离来源及隐藏字段，按确认顺序输出 `resume-v3`。`needsReview` 只是核对提示。重解析候选独立于当前草稿，仅在 revision 相同时可应用。Web 保存来源块以兼容新旧草稿历史；`/blocks` 摘录接口保留，但编辑页已不再拉取来源块。原件、来源块、草稿与历史从上传起 30 天自动删除，可提前删除。浏览器解析入口已退役；当前新建只能提交 `resumeId/revision/templateId`，公开接口以 `410 LEGACY_GENERATION_RETIRED` 拒绝旧 `brief` / `answers` 请求。合法配置头像任务保留，任务可按 ID 查询和取消，退役版本的未完成任务在数据库升级时终止。
 
-校园经历和荣誉奖项按条目保存 `presentationHighlights`。来源定位和未勾选候选留在私有草稿。公开 `resume-v3` 省略该字段时兼容旧展示，空数组表示已关闭高亮，有值时只包含用户确认的成果。
+校园经历和荣誉奖项按条目保存 `presentationHighlights`，候选由解析自动识别。来源定位和未选中的候选留在私有草稿。公开 `resume-v3` 省略该字段时兼容旧展示，空数组表示已关闭高亮，有值时只包含核实通过的自动候选与旧草稿里用户确认过的成果；编辑页不提供手动管理入口，规则见 [Web 说明](../web/README.md)。
 
 图状态与 checkpoint 可保存任务 ID、清洗后的 brief、评分、配置、Skill 版本、风格与资产 ID、QA 结果。不得保存 PDF 原文、`sourceRefs`、照片字节、密钥和支付数据。照片及风格参考图仅在外部图像请求期间读取。
 

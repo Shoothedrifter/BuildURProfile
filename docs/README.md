@@ -15,7 +15,6 @@
 | “像素世界风”固定作品集模板 | [作品集架构](web/pixel-world-architecture.md) · [V1 实施计划](web/pixel-world-v1-plan.md) |
 | “暖调马卡龙”固定作品集模板 | [作品集架构](web/warm-macaron-architecture.md) · [UI 对齐说明](web/warm-macaron-ui.md) |
 | 像素角色照片识别与图层合成 | [TDD 实施计划](agent/pixel-avatar-layered-plan.md) |
-| 草稿编辑页成果入口与校园经历展示调整 | [待团队确认，尚未实施](web/editor-campus-highlights-removal-plan.md) |
 | 校园成果与荣誉统计一致性 | [P0/P1 实施计划](web/cyber-highlights-p0-p1-plan.md) |
 | Next.js 服务端接口、任务、资产与 Launcher 入口 | [API 与 Launcher](api/README.md) |
 | 支付配置、沙箱与上线验收 | [支付与交付](api/payment.md) |
@@ -24,6 +23,7 @@
 | 已完成的 Figma 简历核对闭环 P0 记录 | [阶段归档](archive/2026-11-11-figma-resume-p0.md) |
 | 已实施的 P1 简历编辑与重解析记录 | [阶段归档](archive/2026-11-13-figma-resume-p1.md) |
 | 2026-11-16 集成合并与解析页展示决定 | [阶段归档](archive/2026-11-16-integration-and-module-display.md) |
+| 2026-12-21 草稿编辑页成果入口移除 | [阶段归档](archive/2026-12-21-editor-campus-highlights-removal.md) |
 | TS 注册表与固定风格资源 | [Skills 包](../packages/skills/README.md) |
 
 [历史归档](archive/README.md)只用于追溯决定和当时状态，不作为当前运行与部署依据。原始开发过程可通过 Git 历史查阅。
