@@ -3,13 +3,19 @@
 import asyncio
 from dataclasses import dataclass
 import json
+import logging
 import os
 
 import httpx
 
-from ..providers.text_model import DEFAULT_RESUME_MODEL, SILICONFLOW_BASE_URL, SILICONFLOW_KEY_ENV
+from ..logging_config import event
+from ..providers import key_pool
+from ..providers.key_pool import KEY_SWITCH_CODES, KeyPool, load_key_pool
+from ..providers.text_model import DEFAULT_RESUME_MODEL, SILICONFLOW_BASE_URL
 from ..resume_dual.provider import ModelFailure, parse_json
 from .output import JointOutput
+
+log = logging.getLogger(__name__)
 
 REQUEST_BYTES = 8 * 1024 * 1024
 TEXT_BYTES = 128 * 1024
@@ -56,17 +62,17 @@ def _encode(value):
 
 
 class JointResumeModel:
-    def __init__(self, client, model, timeout=REQUEST_TIMEOUT, *, reasoning_effort=None):
+    def __init__(self, client, model, timeout=REQUEST_TIMEOUT, *, reasoning_effort=None, pool: KeyPool | None = None):
         self.client = client
         self.model = model
         self.timeout = timeout
         self.reasoning_effort = reasoning_effort
+        # 没有池时沿用 client 自带的 Authorization、单次请求，行为与引入池之前一致
+        self.pool = pool
 
     @classmethod
     def connect(cls):
-        key = os.getenv(SILICONFLOW_KEY_ENV)
-        if not key:
-            raise ModelFailure("CONFIG_MISSING")
+        pool = load_key_pool()
         try:
             timeout = float(os.getenv("RESUME_PDF_TIMEOUT_SECONDS", str(REQUEST_TIMEOUT)))
         except ValueError:
@@ -78,10 +84,11 @@ class JointResumeModel:
         effort = os.getenv("RESUME_PDF_REASONING_EFFORT", default_effort).strip() or None
         if effort not in (None, "high"):
             raise ModelFailure("CONFIG_INVALID")
+        # Authorization 改为按请求携带，同一 client 内切换 Key
         client = httpx.AsyncClient(base_url=SILICONFLOW_BASE_URL + "/", timeout=timeout,
-                                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                   headers={"Content-Type": "application/json"},
                                    follow_redirects=False)
-        return cls(client, model, timeout, reasoning_effort=effort)
+        return cls(client, model, timeout, reasoning_effort=effort, pool=pool)
 
     async def close(self):
         await self.client.aclose()
@@ -125,10 +132,12 @@ class JointResumeModel:
             start += len(batch.pages)
         return result
 
-    async def request(self, batch):
+    async def _send(self, batch, authorization: str | None):
+        """发送一批并解析响应；authorization 为 None 时沿用 client 自带的请求头。"""
         try:
             async with asyncio.timeout(self.timeout):
-                response = await self.client.post("chat/completions", content=batch.body)
+                response = await self.client.post("chat/completions", content=batch.body,
+                                                  headers={"Authorization": authorization} if authorization else None)
                 response.raise_for_status()
         except (TimeoutError, httpx.TimeoutException):
             raise ModelFailure("REQUEST_TIMEOUT") from None
@@ -147,3 +156,31 @@ class JointResumeModel:
             return parse_json(message["content"])
         except (AttributeError, KeyError, IndexError, ValueError, TypeError):
             raise ModelFailure("INVALID_OUTPUT") from None
+
+    async def request(self, batch):
+        if self.pool is None:
+            return await self._send(batch, None)
+        # 每个 Key 至多试一次：只有换 Key 才能好的错误才切换，其余直接抛出；已试过的 Key 不再重复
+        tried: list[int] = []
+        code, cooldown = "", 0
+        while True:
+            index = self.pool.acquire(key_pool.now(), exclude=tried)
+            if tried:
+                event(log, logging.WARNING, "resume_key_switched", stage="resume_infer", from_index=tried[-1],
+                      to_index=index, code=code, cooldown_seconds=cooldown)
+            tried.append(index)
+            try:
+                result = await self._send(batch, f"Bearer {self.pool.keys[index]}")
+            except ModelFailure as error:
+                if str(error) not in KEY_SWITCH_CODES:
+                    raise
+                code = str(error)
+                # 冷却秒数取整：日志白名单只放行整数
+                cooldown = int(self.pool.report_failure(index, code, key_pool.now()))
+                if len(tried) >= len(self.pool):
+                    event(log, logging.ERROR, "resume_key_exhausted", stage="resume_infer", codes=self.pool.failure_codes())
+                    raise
+                continue
+            if self.pool.report_success(index, key_pool.now()):
+                event(log, logging.INFO, "resume_key_recovered", stage="resume_infer", key_index=index)
+            return result

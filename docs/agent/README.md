@@ -26,7 +26,7 @@
 
 新任务使用 `resume-parse-v9`。PyMuPDF 渲染整页，pdfplumber 提取带坐标的文字。Agent 将全部页面图像、文本块和 JSON Schema 送入一次硅基流动多模态请求，模型直接提取十个栏目并生成呈现摘要。可提取文字优先引用块 ID，由 Agent 直接拼接详情原文。扫描页以整页图像转录。普通条目的标题、摘要和可核对的原文摘录分别填入 `title`、`details`、`sourceText`。只在本地容量检查超限时按相邻页码分批，每批最多两页，最多并行两批。程序校验后按页序整合。有效的原生块可替代无法回源的模型摘录，无法核对的日期会省略，部分无效引用会丢弃并标记相关条目待核对。条目缺少有效来源或页面覆盖不全时，整份任务失败。
 
-模型默认 `deepseek-ai/DeepSeek-V4.1-Flash`，可用 `RESUME_PDF_MODEL` 配置。启用思考和 JSON 模式，并在本地校验响应。默认模型发送 `high` 思考强度，显式留空 `RESUME_PDF_REASONING_EFFORT=` 可采用供应商的思考默认值。自定义模型确认支持后可显式设置 `RESUME_PDF_REASONING_EFFORT=high`。单请求墙钟与 HTTP 超时默认 180 秒，可通过 `RESUME_PDF_TIMEOUT_SECONDS` 调整。请求体和文本的本地初始预算分别为 8 MiB 和 128 KiB。任务仅能领取一次，失败后由用户显式重试；取消或失去租约会取消在途调用。Agent 的配置更新需重启进程。
+模型默认 `deepseek-ai/DeepSeek-V4.1-Flash`，可用 `RESUME_PDF_MODEL` 配置。启用思考和 JSON 模式，并在本地校验响应。默认模型发送 `high` 思考强度，显式留空 `RESUME_PDF_REASONING_EFFORT=` 可采用供应商的思考默认值。自定义模型确认支持后可显式设置 `RESUME_PDF_REASONING_EFFORT=high`。单请求墙钟与 HTTP 超时默认 180 秒，可通过 `RESUME_PDF_TIMEOUT_SECONDS` 调整。请求体和文本的本地初始预算分别为 8 MiB 和 128 KiB。任务仅能领取一次，失败后由用户显式重试；取消或失去租约会取消在途调用。`SILICONFLOW_API_KEYS` 按序组成主备池：401 / 402 / 403 / 429 时同一批次换下一个 Key 重发，被切走的 Key 在 401 / 402 / 403 后冷却 `SILICONFLOW_KEY_COOLDOWN_SECONDS`（默认 24 小时，可调）、429 后固定冷却 60 秒，到期自动回切；全部冷却时放行最早到期的 Key，每个 Key 每次请求至多试一次。池状态只在进程内存，重启 Agent 归零；日志只记 Key 序号。默认 `LOG_LEVEL=ERROR` 只输出穷尽事件，查看切换与恢复事件需 `LOG_LEVEL=WARNING`。Agent 的配置更新需重启进程。
 
 Agent 将结构化 JSON 日志逐行输出到标准错误。Docker Compose 环境可通过 `docker compose logs agent` 按 `task_id` 追踪任务。默认 `LOG_LEVEL=ERROR` 会记录任务失败、连续基础设施故障的起点。解析输出校验通过 `resume_output_validation` 记录失败规则、栏目、条目序号、页码、引用序号和处理动作。默认级别显示导致任务中止的校验错误。设置 `LOG_LEVEL=WARNING` 可查看已修复的引用和日期问题，设置 `LOG_LEVEL=INFO` 可查看阶段耗时。健康检查访问日志及成功心跳始终静默。日志只保留诊断字段，供应商原始错误及请求内容不写入日志。
 

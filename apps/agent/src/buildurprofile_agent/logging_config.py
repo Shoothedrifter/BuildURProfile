@@ -15,6 +15,7 @@ FIELDS = {
     "reference_index", "reference_count", "valid_reference_count", "issue_count",
     "missing_reference_count", "wrong_page_reference_count", "duplicate_reference_count",
     "http_status", "pages", "causes", "input_tokens", "output_tokens", "reasoning_tokens",
+    "from_index", "to_index", "key_index", "keys", "codes", "cooldown_seconds",
 }
 
 
