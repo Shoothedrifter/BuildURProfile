@@ -41,6 +41,19 @@ test('sanitizeWebEnv 剔除 SILICONFLOW_API_KEY，防止硅基流动密钥泄漏
   );
 });
 
+test('sanitizeWebEnv 剔除 SILICONFLOW_API_KEYS 与冷却配置，防止密钥池泄漏进 web 进程', () => {
+  const webEnv = sanitizeWebEnv({
+    SILICONFLOW_API_KEYS: 'pk-1,pk-2',
+    SILICONFLOW_KEY_COOLDOWN_SECONDS: '86400'
+  });
+  assert.equal(
+    webEnv.SILICONFLOW_API_KEYS,
+    undefined,
+    'SILICONFLOW_API_KEYS 是 Agent 专用密钥池，不应出现在 web 子进程 env 中'
+  );
+  assert.equal(webEnv.SILICONFLOW_KEY_COOLDOWN_SECONDS, undefined);
+});
+
 test('sanitizeWebEnv 剔除 Agent 专用模型配置', () => {
   const webEnv = sanitizeWebEnv(sampleEnv);
   for (const key of [

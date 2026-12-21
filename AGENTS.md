@@ -22,7 +22,7 @@
 - `npm run dev` 通过 `apps/launcher` 同时启动 Next.js Web（5173）和 Python Agent（8788）；`npm start` 启动 Next.js 生产服务（默认 8787），完整生成还需运行 Agent。
 - 环境变量样例位于 `apps/launcher`、`apps/agent`、`deploy`。实际加载位置保持在仓库根目录（`.env`、`.env.api`、`.env.agent`）或注入进程环境。
 - 启动脚本已自动检测 Unix（`apps/agent/.venv/bin/python`）与 Windows（`apps/agent/.venv/Scripts/python.exe`）虚拟环境，也可通过 `PYTHON` 环境变量显式指定。
-- 简历解析与文案优化使用硅基流动和 Agent 的 `SILICONFLOW_API_KEY`。联合解析通过 `RESUME_PDF_MODEL` 设置视觉推理模型，默认 `deepseek-ai/DeepSeek-V4.1-Flash`。单次请求默认超时 180 秒。默认模型启用 `high` 思考强度，自定义模型确认支持后可通过 `RESUME_PDF_REASONING_EFFORT=high` 启用该档。模型配置写入根 `.env.agent`，变更后重启 Agent。
+- 简历解析与文案优化使用硅基流动，凭据为 Agent 的 Key 池 `SILICONFLOW_API_KEYS`（按序主备，401 / 402 / 403 / 429 自动切换，被切走的 Key 按 401 / 402 / 403 冷却 `SILICONFLOW_KEY_COOLDOWN_SECONDS`（默认 24 小时）、429 冷却 60 秒后回切；单 `SILICONFLOW_API_KEY` 仍兼容）。联合解析通过 `RESUME_PDF_MODEL` 设置视觉推理模型，默认 `deepseek-ai/DeepSeek-V4.1-Flash`。单次请求默认超时 180 秒。默认模型启用 `high` 思考强度，自定义模型确认支持后可通过 `RESUME_PDF_REASONING_EFFORT=high` 启用该档。模型配置写入根 `.env.agent`，变更后重启 Agent。
 
 ## 数据与权限
 
@@ -32,7 +32,7 @@
 - checkpoint 不保存 PDF 原文、来源片段、照片字节、密钥或支付数据；解析图只保存任务 ID、文件 ID、阶段与版本，生成图只保存任务所需的确认字段和资产 ID。
 - `.env` 及其变体、`.alipay-sandbox.json`、`data/`、私钥和真实简历样例不得提交、输出到日志或复制进前端；沙箱凭据文件在类 Unix 环境必须为普通文件且权限 `0600`。
 - 日志只记录任务 ID、节点、耗时、错误码和不含内容的校验位置与计数。自动测试使用可提交的合成样例。
-- 新增模型供应商密钥只写入 `.env.agent`，并同步登记 `apps/launcher/src/web-env.mjs` 的 `WEB_EXCLUDED_KEYS`，确保 dev 启动时不透传给 Web 子进程。
+- 新增模型供应商密钥（如 `SILICONFLOW_API_KEYS`）只写入 `.env.agent`，并同步登记 `apps/launcher/src/web-env.mjs` 的 `WEB_EXCLUDED_KEYS`，确保 dev 启动时不透传给 Web 子进程。
 - 匿名项目所有权由服务端会话决定；写操作保持 CSRF 校验，任务和资产按会话隔离。
 - 私有 `/_internal/agent/` 接口只接受服务令牌，反向代理禁止向公网转发；任务读写同时核对有效租约。
 - 数据库、资产、会话密钥和 Agent checkpoint 持久化；生产和沙箱分库分密钥，Web 业务与 Agent checkpoint 使用独立账号和数据库。多主机部署还需共享私有资产和会话密钥。
