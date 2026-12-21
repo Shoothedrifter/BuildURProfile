@@ -6,6 +6,7 @@ import type { DesignConfig, DesignConfigV4 } from "../../../packages/contracts/s
 import { normalizeResumeDraft, projectConfirmedResumeV3, withConfirmedResume } from "../../../packages/contracts/src/resume-draft";
 import { cleanConfig } from "../../../packages/contracts/src/validation.mjs";
 import App from "./App";
+import PaymentReturnPage from "./app/payment/return/page";
 import { ShowcasePage } from "./ShowcasePage";
 import rawConfig from "./demo/config.json";
 import legacyAgentFixture from "../../../packages/contracts/fixtures/agent-golden.v1.json";
@@ -42,6 +43,7 @@ vi.mock("./lib/paymentApi", () => ({
     checkout: vi.fn().mockResolvedValue({ alreadyPaid: false, paymentHtml: "<form></form>" }),
     shares: vi.fn().mockResolvedValue([]),
     publish: vi.fn().mockResolvedValue({ token: "a".repeat(43), url: `http://localhost:3000/#share=${"a".repeat(43)}`, expiresAt: null }),
+    completePaidShare: vi.fn(),
     export: vi.fn().mockResolvedValue({ url: "/api/downloads/test", expiresAt: Date.now() + 1000 }),
     revoke: vi.fn().mockResolvedValue({ ok: true }),
     reconcile: vi.fn()
@@ -133,6 +135,10 @@ beforeEach(() => {
   vi.mocked(paymentApi.checkout).mockClear();
   vi.mocked(paymentApi.projects).mockReset().mockResolvedValue([]);
   vi.mocked(paymentApi.deleteProject).mockReset().mockResolvedValue({ ok: true });
+  vi.mocked(paymentApi.reconcile).mockReset();
+  vi.mocked(paymentApi.completePaidShare).mockReset().mockResolvedValue({
+    token: "a".repeat(43), url: `http://localhost:3000/#share=${"a".repeat(43)}`, expiresAt: null, revision: 1
+  });
   vi.mocked(paymentApi.publish).mockClear();
   vi.mocked(paymentApi.export).mockClear();
 });
@@ -154,11 +160,12 @@ describe("showcase builder", () => {
         const config = source === "partial config" ? { ...rawConfig, content: {} } : {};
         vi.mocked(generationApi.resumeGeneration).mockResolvedValueOnce({ config: config as DesignConfig });
       }
-      render(<App />);
+      render(source === "payment" ? <PaymentReturnPage /> : <App />);
       const error = await screen.findByRole("alert");
       expect(error).toHaveTextContent(/配置不完整|无法恢复部署/);
       expect(screen.getByRole("link", { name: /重新上传简历/ })).toHaveAttribute("href", "/upload");
       expect(screen.queryByLabelText("选择 PDF 简历")).not.toBeInTheDocument();
+      expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
       expect(paymentApi.publish).not.toHaveBeenCalled();
       expect(generationApi.cancelSavedGeneration).not.toHaveBeenCalled();
     }
@@ -224,8 +231,8 @@ describe("showcase builder", () => {
         ...rawConfig.content, profile: { ...rawConfig.content.profile, name: "Unrelated task" }
       } } as DesignConfig
     });
-    render(<App />, { reactStrictMode: true });
-    await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("paid-project"));
+    render(<PaymentReturnPage />, { reactStrictMode: true });
+    await waitFor(() => expect(paymentApi.completePaidShare).toHaveBeenCalledWith("paid-project"));
     expect(generationApi.resumeGeneration).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "04 分享确认与发布" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Unrelated task" })).not.toBeInTheDocument();
@@ -361,11 +368,12 @@ describe("showcase builder", () => {
     vi.mocked(paymentApi.reconcile).mockResolvedValueOnce({ id: "project-1", config: rawConfig as DesignConfig,
       revision: 1, paid: true, pendingAction: "github-pages", pendingAmountFen: null });
     try {
-      render(<App />);
+      render(<PaymentReturnPage />);
       const dialog = within(await screen.findByRole("dialog", { name: "部署到 GitHub Pages" }));
       expect(dialog.getByLabelText("新仓库名称")).toHaveValue("my-portfolio");
       expect(dialog.getByRole("checkbox")).not.toBeChecked();
       expect(dialog.getByText(/已解锁发布资格/)).toBeVisible();
+      expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
       expect(paymentApi.publish).not.toHaveBeenCalled();
       expect(githubPagesApi.start).not.toHaveBeenCalled();
     } finally {
@@ -1224,9 +1232,12 @@ describe("showcase builder", () => {
     } } as DesignConfig;
     vi.mocked(paymentApi.reconcile).mockResolvedValueOnce({ id: "pixel-return", config, revision: 2,
       paid: true, pendingAction: "share", pendingAmountFen: null });
+    vi.mocked(paymentApi.completePaidShare).mockResolvedValueOnce({
+      token: "a".repeat(43), url: `http://localhost:3000/#share=${"a".repeat(43)}`, expiresAt: null, revision: 2
+    });
     try {
-      render(<App />, { reactStrictMode: true });
-      await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("pixel-return"));
+      render(<PaymentReturnPage />, { reactStrictMode: true });
+      await waitFor(() => expect(paymentApi.completePaidShare).toHaveBeenCalledWith("pixel-return"));
       await screen.findByDisplayValue(`http://localhost:3000/#share=${"a".repeat(43)}`);
       expect(screen.queryByText("预览已更新，重新发布后将同步至原链接。")).not.toBeInTheDocument();
       expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", config.heroArtwork!.assetUrl);
@@ -1358,16 +1369,83 @@ describe("showcase builder", () => {
     click.mockRestore();
   });
 
-  it("reconciles a returning project and resumes the stored original action", async () => {
-    const original = window.location.href;
+  it("renders the fourth-step recovery screen in the payment return HTML", () => {
+    const html = document.createElement("div");
+    html.innerHTML = renderToString(<PaymentReturnPage />);
+    const page = within(html);
+    const progress = page.getByRole("navigation", { name: "生成进度" });
+    expect(progress.querySelector('[aria-current="step"]')).toHaveTextContent("生成网站");
+    expect(page.getByRole("heading", { level: 1 })).toHaveTextContent("04 网站预览与轻量编辑");
+    expect(page.getByRole("status")).toHaveTextContent("正在核实付款并恢复作品…");
+    expect(page.queryByRole("navigation", { name: "首页导航" })).toBeNull();
+    expect(paymentApi.reconcile).not.toHaveBeenCalled();
+  });
+
+  it.each(["sandbox", "production"] as const)("restores a %s payment on step four across a refresh", async (mode) => {
+    const returnPath = "/payment/return?project_id=return-project";
+    window.history.replaceState(null, "", `${returnPath}&trade_status=success`);
+    vi.mocked(paymentApi.offer).mockResolvedValue({ ...(await paymentApi.offer()), mode });
+    const project = { id: "return-project", config: rawConfig as DesignConfig, revision: 1,
+      paid: true, pendingAction: "share" as const, pendingAmountFen: null };
+    let finishFirstQuery!: (value: typeof project) => void;
+    let finishRefreshedQuery!: (value: typeof project) => void;
+    vi.mocked(paymentApi.reconcile)
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirstQuery = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRefreshedQuery = resolve; }));
+
+    const firstPage = render(<PaymentReturnPage />, { reactStrictMode: true });
+    expect(screen.getByRole("heading", { name: "04 网站预览与轻量编辑" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("正在核实付款并恢复作品…");
+    expect(screen.queryByRole("navigation", { name: "首页导航" })).not.toBeInTheDocument();
+    await waitFor(() => expect(paymentApi.reconcile).toHaveBeenCalledExactlyOnceWith(project.id));
+    expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.search).toBe(returnPath);
+
+    firstPage.unmount();
+    const refreshedPage = render(<PaymentReturnPage />, { reactStrictMode: true });
+    expect(screen.getByRole("status")).toHaveTextContent("正在核实付款并恢复作品…");
+    await waitFor(() => expect(paymentApi.reconcile).toHaveBeenCalledTimes(2));
+    expect(paymentApi.reconcile).toHaveBeenLastCalledWith(project.id);
+    await act(async () => { finishFirstQuery(project); });
+    expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
+
+    await act(async () => { finishRefreshedQuery(project); });
+    expect(screen.getByRole("heading", { name: "04 分享确认与发布" })).toBeVisible();
+    expect(screen.getByText("正式链接已创建")).toBeVisible();
+    expect(paymentApi.completePaidShare).toHaveBeenCalledExactlyOnceWith(project.id);
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+    expect(paymentApi.checkout).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.search).toBe(returnPath);
+
+    refreshedPage.unmount();
+    vi.mocked(paymentApi.reconcile).mockResolvedValueOnce(project);
+    render(<PaymentReturnPage />, { reactStrictMode: true });
+    expect(await screen.findByRole("textbox", { name: "分享链接" })).toHaveValue(`http://localhost:3000/#share=${"a".repeat(43)}`);
+    expect(paymentApi.completePaidShare).toHaveBeenCalledTimes(2);
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+  });
+
+  it("keeps the preview on step four and waits for payment confirmation before publishing", async () => {
+    window.history.replaceState(null, "", "/payment/return?project_id=return-project&trade_status=TRADE_SUCCESS");
+    vi.mocked(paymentApi.reconcile).mockResolvedValueOnce({ id: "return-project", config: rawConfig as DesignConfig,
+      revision: 1, paid: false, pendingAction: "share", pendingAmountFen: 199 });
+    render(<PaymentReturnPage />);
+    expect(await screen.findByRole("heading", { name: "04 分享确认与发布" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("付款尚未确认");
+    expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
+    expect(paymentApi.publish).not.toHaveBeenCalled();
+  });
+
+  it("restores the editor when revisiting a paid return with a revoked link", async () => {
+    window.history.replaceState(null, "", "/payment/return?project_id=return-project");
     vi.mocked(paymentApi.reconcile).mockResolvedValueOnce({ id: "return-project", config: rawConfig as DesignConfig,
       revision: 1, paid: true, pendingAction: "share", pendingAmountFen: null });
-    try {
-      window.history.replaceState(null, "", "/payment/return?project_id=return-project&trade_status=success");
-      render(<App />);
-      await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("return-project"));
-      expect(screen.getByRole("heading", { name: "04 分享确认与发布" })).toBeInTheDocument();
-    } finally { window.history.replaceState(null, "", original); }
+    vi.mocked(paymentApi.completePaidShare).mockResolvedValueOnce(null);
+    render(<PaymentReturnPage />);
+    expect(await screen.findByRole("heading", { name: "调整你的网站" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "分享链接" })).not.toBeInTheDocument();
+    expect(paymentApi.completePaidShare).toHaveBeenCalledExactlyOnceWith("return-project");
+    expect(paymentApi.publish).not.toHaveBeenCalled();
   });
 
   it("restores the saved draft and shows a retryable error when return reconciliation fails", async () => {
@@ -1377,9 +1455,10 @@ describe("showcase builder", () => {
       revision: 1, paid: false, pendingAction: "share", pendingAmountFen: 199 });
     try {
       window.history.replaceState(null, "", "/payment/return?project_id=return-project");
-      render(<App />);
+      render(<PaymentReturnPage />);
       expect(await screen.findByRole("heading", { name: "04 分享确认与发布" })).toBeInTheDocument();
       expect(screen.getByRole("alert")).toHaveTextContent("查单暂不可用");
+      expect(paymentApi.completePaidShare).not.toHaveBeenCalled();
       expect(paymentApi.publish).not.toHaveBeenCalled();
     } finally { window.history.replaceState(null, "", original); }
   });
@@ -1391,8 +1470,8 @@ describe("showcase builder", () => {
     vi.mocked(paymentApi.projects).mockRejectedValueOnce(new Error("列表暂不可用"));
     try {
       window.history.replaceState(null, "", "/payment/return?project_id=return-project");
-      render(<App />);
-      await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("return-project"));
+      render(<PaymentReturnPage />);
+      await waitFor(() => expect(paymentApi.completePaidShare).toHaveBeenCalledWith("return-project"));
     } finally { window.history.replaceState(null, "", original); }
   });
 

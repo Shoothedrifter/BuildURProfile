@@ -214,8 +214,8 @@ export function createRequestHandler({ db, service, generationService = null, re
             sendJson(res, 200, await service.reconcile(sessionId, id)); return;
           }
           if (parts[3] === "publish" && req.method === "POST") {
-            const share = await service.publish(sessionId, id);
-            sendJson(res, 200, { ...share, url: `${paymentConfig?.publicBaseUrl ?? ""}/#share=${share.token}` }); return;
+            const share = await service.publish(sessionId, id, { afterPayment: url.searchParams.get("afterPayment") === "1" });
+            sendJson(res, 200, share && { ...share, url: `${paymentConfig?.publicBaseUrl ?? ""}/#share=${share.token}` }); return;
           }
           if (parts[3] === "shares" && parts.length === 4 && req.method === "GET") {
             sendJson(res, 200, await service.listShares(sessionId, id)); return;

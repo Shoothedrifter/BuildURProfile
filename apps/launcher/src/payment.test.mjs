@@ -445,6 +445,53 @@ test("concurrent publishing keeps a stable link until explicit revocation", asyn
   assert.equal((await service.orderHistory("owner", id)).length, 1);
 });
 
+test("payment return publishes once and restores the public snapshot without sharing later drafts", async () => {
+  const id = await setupProject();
+  const order = await service.checkout("owner", id, "share");
+  const afterPayment = { afterPayment: true };
+  await assert.rejects(() => service.publish("owner", id, afterPayment), { status: 402 });
+  gateway.query = async () => ({ code: "10000", out_trade_no: order.outTradeNo, total_amount: "1.99",
+    trade_status: "TRADE_SUCCESS", trade_no: "return-paid" });
+  const paidProject = await service.reconcile("owner", id);
+  assert.equal(paidProject.paid, true);
+
+  const [published, retried] = await Promise.all([
+    service.publish("owner", id, afterPayment),
+    service.publish("owner", id, afterPayment)
+  ]);
+  assert.equal(published.revision, paidProject.revision);
+  assert.equal(published.expiresAt, null);
+  assert.equal(retried.token, published.token);
+  assert.equal(retried.revision, published.revision);
+
+  const original = await service.readShare(published.token);
+  const draft = structuredClone(paidProject.config);
+  draft.content.profile.name = "尚未公开的合成修改";
+  const saved = await service.updateProject("owner", id, draft);
+  assert.notEqual(saved.revision, published.revision);
+  const refreshed = await service.publish("owner", id, afterPayment);
+  assert.equal(refreshed.token, published.token);
+  assert.equal(refreshed.revision, published.revision);
+  assert.deepEqual(await service.readShare(published.token), original);
+
+  await service.revokeShare("owner", id, published.token);
+  assert.equal(await service.publish("owner", id, afterPayment), null);
+  assert.deepEqual(await service.listShares("owner", id), []);
+  const manuallyPublished = await service.publish("owner", id);
+  assert.notEqual(manuallyPublished.token, published.token);
+  assert.equal((await service.readShare(manuallyPublished.token)).config.content.profile.name, draft.content.profile.name);
+  assert.equal((await service.orderHistory("owner", id)).length, 1);
+});
+
+test("payment return does not publish a hosted share for a GitHub Pages checkout", async () => {
+  const id = await setupProject();
+  const order = await service.checkout("owner", id, "github-pages");
+  await service.notify(paidNotice(order));
+  await assert.rejects(() => service.publish("other", id, { afterPayment: true }), { status: 404 });
+  assert.equal(await service.publish("owner", id, { afterPayment: true }), null);
+  assert.deepEqual(await service.listShares("owner", id), []);
+});
+
 test("a legacy revocation at timestamp zero still disables the link", async () => {
   const id = await setupProject();
   await service.notify(paidNotice(await service.checkout("owner", id, "share")));

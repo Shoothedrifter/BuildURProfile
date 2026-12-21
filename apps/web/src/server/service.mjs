@@ -323,7 +323,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
     }
     return await getProject(sessionId, projectId);
   }
-  async function publish(sessionId, projectId) {
+  async function publish(sessionId, projectId, { afterPayment = false } = {}) {
     try { return await transaction(db, async () => {
       const project = await deliveryProject(sessionId, projectId, true);
       assertDeliverableConfig(JSON.parse(project.config_json), {pixelAvatarDelivery:true});
@@ -333,6 +333,11 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
       const existing = await db.prepare(`SELECT token,revision,expires_at FROM shares
         WHERE project_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)
         ORDER BY created_at DESC LIMIT 1`).get(projectId, time);
+      // A return URL can be opened again after publication, draft edits or revocation.
+      if (afterPayment && (project.pending_action !== "share" || existing ||
+        await db.prepare("SELECT 1 FROM deliveries WHERE project_id=? AND kind='share' AND status='DELIVERED'").get(projectId))) {
+        return existing ? { token: existing.token, expiresAt: existing.expires_at, revision: existing.revision } : null;
+      }
       if (existing?.revision === project.revision && existing.expires_at === null) {
         return { token: existing.token, expiresAt: null };
       }
@@ -347,7 +352,7 @@ export function createPaymentService(db, { gateway, paymentConfig, configuration
       await db.prepare("INSERT INTO deliveries(project_id,kind,status,completed_at) VALUES(?,'share','DELIVERED',?) ON CONFLICT(project_id,kind) DO UPDATE SET status='DELIVERED',completed_at=excluded.completed_at,error=NULL")
         .run(projectId, now());
       await media.pruneProject(projectId);
-      return { token: value, expiresAt: null, updated: Boolean(existing) };
+      return { token: value, expiresAt: null, updated: Boolean(existing), ...(afterPayment && { revision: project.revision }) };
     }); }
     catch (error) {
       // Record a failed delivery after the publication transaction has rolled back.

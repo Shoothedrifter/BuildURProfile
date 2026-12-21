@@ -3,5 +3,5 @@
 import App from "../../../App";
 
 export default function PaymentReturnPage() {
-  return <App />;
+  return <App paymentReturn />;
 }

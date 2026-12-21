@@ -40,6 +40,8 @@ export const paymentApi = {
     `/api/projects/${encodeURIComponent(id)}/checkout`, "POST", { action }),
   reconcile: (id: string) => request<OwnedProject>(`/api/projects/${encodeURIComponent(id)}/reconcile`, "POST"),
   publish: (id: string) => request<PublishedShare>(`/api/projects/${encodeURIComponent(id)}/publish`, "POST"),
+  completePaidShare: (id: string) => request<(PublishedShare & { revision: number }) | null>(
+    `/api/projects/${encodeURIComponent(id)}/publish?afterPayment=1`, "POST"),
   shares: (id: string) => request<Array<{ token: string; expires_at: number | null }>>(`/api/projects/${encodeURIComponent(id)}/shares`),
   revoke: (id: string, token: string) => request<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/shares/${encodeURIComponent(token)}`, "DELETE"),
   export: (id: string, pixelAvatarAssetId?: string) => request<{ url: string; expiresAt: number }>(

@@ -130,6 +130,7 @@ type ResultTab = typeof resultTabs[number][0];
 
 export type BuilderExperienceProps = {
   phase: BuilderAppPhase;
+  restoringPayment?: boolean;
   progress: string;
   error: string;
   retryGeneration?: () => void;
@@ -370,7 +371,12 @@ export function BuilderExperience(props: BuilderExperienceProps) {
       </div>
     </section>}
 
-    {(phase === "result" || phase === "delivery") && !generated && <section className="proof-step-page" aria-labelledby="missing-result-title">
+    {props.restoringPayment && <section className="proof-step-page">
+      <StepHeader title="04 网站预览与轻量编辑" description="左侧预览作品，右侧调整内容与发布。" />
+      <ProofCard><p role="status">正在核实付款并恢复作品…</p></ProofCard>
+    </section>}
+
+    {(phase === "result" || phase === "delivery") && !generated && !props.restoringPayment && <section className="proof-step-page" aria-labelledby="missing-result-title">
       <StepHeader title="作品配置暂时不可用" description="可以从我的项目重新打开已有作品，或上传简历开始制作。" />
       <ProofCard className="proof-error-card">
         <strong id="missing-result-title">没有可预览的作品配置</strong>

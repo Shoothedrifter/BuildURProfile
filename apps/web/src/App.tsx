@@ -103,14 +103,16 @@ function resumeResultError(cause: unknown): string {
   }
 }
 
-export default function App({ initialPhase = "landing", styleResumeId = null }: {
+export default function App({ initialPhase = "landing", styleResumeId = null, paymentReturn = false }: {
   initialPhase?: BuilderAppPhase;
   styleResumeId?: string | null;
+  paymentReturn?: boolean;
 }) {
   const [shareView, setShareView] = useState<{ requested: boolean; config: DesignConfig | null; loading: boolean }>({ requested: false, config: null, loading: false });
   const [restoredDelivery, setRestoredDelivery] = useState(false);
   const [savedConfig, setSavedConfig] = useState<DesignConfig | null>(null);
-  const [phase, setPhase] = useState<BuilderAppPhase>(initialPhase);
+  const [phase, setPhase] = useState<BuilderAppPhase>(paymentReturn ? "result" : initialPhase);
+  const [restoringPayment, setRestoringPayment] = useState(paymentReturn);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [generationRestoreAttempt, setGenerationRestoreAttempt] = useState(0);
@@ -141,7 +143,6 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   const [exporting, setExporting] = useState(false);
   const savingProject = useRef(false);
   const restoredTaskId = useRef<string | null>(null);
-  const handlingPaymentReturn = useRef(false);
   const allowResultLeave = useRef(false);
   const [githubDialog, setGitHubDialog] = useState<{ paymentReturn: boolean; deployment: GitHubDeployment | null } | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
@@ -205,8 +206,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     : resumeState?.status === "failed" ? resumeState.message : resultProjection?.error ?? "";
 
   useEffect(() => {
-    if (initialPhase !== "landing" || handlingPaymentReturn.current ||
-      window.location.pathname === "/payment/return" || window.location.pathname.startsWith("/style/") ||
+    if (initialPhase !== "landing" || paymentReturn || window.location.pathname.startsWith("/style/") ||
       hasExplicitHomeTarget() ||
       new URLSearchParams(window.location.search).has("github_deployment")) return;
     let active = true;
@@ -246,9 +246,10 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       setPhase("result");
     });
     return () => { active = false; };
-  }, [generationRestoreAttempt, initialPhase]);
+  }, [generationRestoreAttempt, initialPhase, paymentReturn]);
 
   useEffect(() => {
+    if (paymentReturn) return;
     let sequence = 0;
     const onHashChange = () => {
       const current = ++sequence;
@@ -271,7 +272,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     onHashChange();
     window.addEventListener("hashchange", onHashChange);
     return () => { sequence++; window.removeEventListener("hashchange", onHashChange); };
-  }, []);
+  }, [paymentReturn]);
 
   useEffect(() => {
     void paymentApi.offer().then(setOffer).catch(() => {});
@@ -279,36 +280,43 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
   }, []);
 
   useEffect(() => {
-    if (window.location.pathname !== "/payment/return") return;
-    handlingPaymentReturn.current = true;
+    if (!paymentReturn) return;
     const id = new URLSearchParams(window.location.search).get("project_id");
-    window.history.replaceState(null, "", "/#work");
+    const returnUrl = id ? `/payment/return?project_id=${encodeURIComponent(id)}` : "/payment/return";
+    if (window.location.pathname + window.location.search + window.location.hash !== returnUrl) {
+      window.history.replaceState(null, "", returnUrl);
+    }
     if (!id) {
       setError("支付返回缺少项目编号，请从我的项目重新打开作品。");
-      setPhase("result");
+      setRestoringPayment(false);
       return;
     }
+    let active = true;
     const version = generationVersion.current;
-    void (async () => {
+    const isCurrent = () => active && version === generationVersion.current;
+    // StrictMode 会先清理首个 effect，再启动查单。
+    void Promise.resolve().then(async () => {
+      if (!isCurrent()) return;
       let project: OwnedProject;
       let queryError = "";
       try {
         project = await paymentApi.reconcile(id);
       } catch (cause) {
+        if (!isCurrent()) return;
         queryError = cause instanceof Error ? cause.message : "支付状态查询失败，请稍后重试。";
         try {
           project = await paymentApi.project(id);
         } catch {
-          if (version !== generationVersion.current) return;
+          if (!isCurrent()) return;
           setError(queryError);
-          setPhase("result");
+          setRestoringPayment(false);
           return;
         }
       }
-      if (version !== generationVersion.current) return;
+      if (!isCurrent()) return;
+      setRestoringPayment(false);
       if (!isRenderableConfig(project.config)) {
         setError("支付返回的作品配置不完整，请从我的项目重新打开作品。");
-        setPhase("result");
         return;
       }
       setProjectId(id);
@@ -335,22 +343,33 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
         setResultError("付款尚未确认。作品草稿已保留，稍后可重试或再次查单。");
         return;
       }
+      setExporting(true);
       try {
         if (project.pendingAction === "share") {
-          const published = await paymentApi.publish(id);
+          const published = await paymentApi.completePaidShare(id);
+          if (!isCurrent()) return;
+          if (!published) {
+            setRestoredDelivery(false);
+            setPhase("result");
+            return;
+          }
           setShare({ id: published.token, url: published.url, expiresAt: published.expiresAt, updated: published.updated });
-          setShareSnapshot(publicationSnapshot(project.config));
+          setShareSnapshot(published.revision === project.revision ? publicationSnapshot(project.config) : "");
         } else if (project.pendingAction === "export") {
           const download = await paymentApi.export(id);
-          window.location.assign(download.url);
+          if (isCurrent()) window.location.assign(download.url);
         }
       } catch (cause) {
-        setResultError(cause instanceof Error ? cause.message : "交付失败，请重试原操作。");
+        if (isCurrent()) setResultError(cause instanceof Error ? cause.message : "交付失败，请重试原操作。");
+      } finally {
+        if (isCurrent()) setExporting(false);
       }
-    })();
-  }, []);
+    });
+    return () => { active = false; };
+  }, [paymentReturn]);
 
   useEffect(() => {
+    if (paymentReturn) return;
     const id = new URLSearchParams(window.location.search).get("github_deployment");
     if (!id) return;
     let active = true;
@@ -375,7 +394,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [paymentReturn]);
 
   useEffect(() => {
     if (!styleResumeId) return;
@@ -771,6 +790,9 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
       return;
     }
     generationVersion.current++;
+    if (paymentReturn && window.location.pathname === "/payment/return") window.history.replaceState(null, "", "/");
+    setRestoringPayment(false);
+    if (paymentReturn) setExporting(false);
     avatarRequest.current?.abort();
     restoredTaskId.current = null;
     setGeneratingAvatar(false);
@@ -804,6 +826,8 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
     setProjects((previous) => previous.filter((item) => item.id !== project.id));
     if (projectId !== project.id) return;
     generationVersion.current++;
+    if (paymentReturn && window.location.pathname === "/payment/return") window.history.replaceState(null, "", "/");
+    if (paymentReturn) setExporting(false);
     restoredTaskId.current = null;
     photoDataRef.current = null;
     setAgentDraft(null);
@@ -889,6 +913,7 @@ export default function App({ initialPhase = "landing", styleResumeId = null }: 
 
   return <BuilderExperience
     phase={phase}
+    restoringPayment={restoringPayment}
     progress={progress}
     error={error || (phase === "quiz" ? styleProjection?.error ?? "" : "")}
     retryGeneration={canRetryGeneration ? () => {
