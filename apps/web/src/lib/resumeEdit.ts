@@ -42,8 +42,9 @@ function mergeHighlights(kind: ResumeModuleKind, first: ResumeDraftItemV2, secon
     const id = JSON.stringify([highlightKey(row), row.value, row.unit]);
     if (!byValue.has(id) || row.selected) byValue.set(id, row);
   }
-  if (byValue.size > MAX_HIGHLIGHTS) throw new Error('合并后的作品集成果过多，请先精简。');
-  const result = [...byValue.values()];
+  // 编辑页成果面板已移除、用户无处精简：合并后超过上限直接截断，优先保留会进作品集的已选成果，候选按原顺序补位
+  const unique = [...byValue.values()];
+  const result = [...unique.filter(row => row.selected), ...unique.filter(row => !row.selected)].slice(0, MAX_HIGHLIGHTS);
   const ids = new Set(result.map(row => row.id));
   const used = new Set<string>();
   const conflicts = new Set(result.filter(row => row.selected && result.some(other =>

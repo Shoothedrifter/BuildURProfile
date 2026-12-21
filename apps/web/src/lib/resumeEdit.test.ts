@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import fixture from '../../../../packages/contracts/fixtures/resume-draft.v1.json';
 import { normalizeResumeDraft } from '../../../../packages/contracts/src/resume-draft';
 import { mergeResumeItems, moveResumeItem, moveResumeSection, splitResumeItem } from './resumeEdit';
+import { MAX_HIGHLIGHTS } from '../../../../packages/contracts/src/presentation-highlights.mjs';
 
 function projectDraft() {
   const draft = normalizeResumeDraft(fixture);
@@ -122,6 +123,32 @@ it('returns conflicting merged highlights to review and preserves distinct award
   const rows = result.sections.find(section => section.kind === 'awards')!.items[0].presentationHighlights!;
   expect(rows.map(row => [row.level, row.selected])).toEqual([['省级', false], ['省级', false], ['省部级', true]]);
   expect(new Set(rows.map(row => row.id)).size).toBe(3);
+});
+
+// 编辑页成果面板已移除、用户无处精简：合并后超过上限不再报错，直接截断并优先保留会进作品集的已选成果
+it('truncates merged highlights to the per-item limit, keeping selected rows first', () => {
+  const draft = projectDraft();
+  const campus = draft.sections.find(section => section.kind === 'campusExperience')!;
+  const initial = draft.sections.find(section => section.kind === 'projects')!.items[0];
+  const metric = (id: string, label: string, selected: boolean) => ({ id, type: 'campus-metric' as const,
+    label, value: '1', unit: '%', selected, origin: 'user' as const });
+  const rows = (prefix: string, selected: number, unselected: number) => [
+    ...Array.from({ length: selected }, (_, i) => metric(`${prefix}-s${i}`, `${prefix}指标${i}`, true)),
+    ...Array.from({ length: unselected }, (_, i) => metric(`${prefix}-u${i}`, `${prefix}候选${i}`, false)),
+  ];
+  const item = (itemId: string, order: number, highlights: ReturnType<typeof metric>[]) => ({
+    ...initial, itemId, order, title: '校园经历', details: '',
+    supplements: { text: '', links: [], images: [] }, presentationHighlights: highlights });
+  // 两个条目合计 14 条互不重复的成果：8 条已选 + 6 条候选，超过上限 12
+  campus.items = [item('campus-first', 0, rows('甲', 5, 2)), item('campus-second', 1, rows('乙', 3, 4))];
+  const merged = mergeResumeItems(draft, 'campusExperience', 'campus-first', 'campus-second', 'combine');
+  const result = merged.sections.find(section => section.kind === 'campusExperience')!.items[0].presentationHighlights!;
+  expect(result).toHaveLength(MAX_HIGHLIGHTS);
+  // 8 条已选全部保留并排在前面；候选按原顺序补到上限：甲条目 2 条 + 乙条目前 2 条
+  expect(result.map(row => row.id)).toEqual([
+    '甲-s0', '甲-s1', '甲-s2', '甲-s3', '甲-s4', '乙-s0', '乙-s1', '乙-s2', '甲-u0', '甲-u1', '乙-u0', '乙-u1',
+  ]);
+  expect(result.slice(0, 8).every(row => row.selected)).toBe(true);
 });
 
 it('combine-merging appends the second item\'s images after the first item\'s images', () => {
