@@ -1145,8 +1145,9 @@ describe("showcase builder", () => {
     fireEvent.click(screen.getByRole("button", { name: /生成我的 Showcase/ }));
     await screen.findByRole("img", { name: pixelArtwork.alt });
     expect(screen.queryByText(/正式分享使用默认角色/)).not.toBeInTheDocument();
-    expect(screen.getByText("HTML 导出和正式分享均保留当前角色形象。")).toBeInTheDocument();
+    expect(screen.queryByText("HTML 导出和正式分享均保留当前角色形象。")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
+    expect(screen.queryByText("HTML 导出和正式分享均保留当前角色形象。")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
     await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("pixel-paid"));
     expect(paymentApi.createProject).toHaveBeenCalledWith(expect.not.objectContaining({ heroArtwork: expect.anything() }),
@@ -1154,9 +1155,9 @@ describe("showcase builder", () => {
     await waitFor(() => expect(screen.getByRole("img", { name: pixelArtwork.alt })).toHaveAttribute("src", durableConfig.heroArtwork.assetUrl));
     expect(screen.queryByText("预览已更新，重新发布后将同步至原链接。")).not.toBeInTheDocument();
     expect(paymentApi.checkout).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "部署到 GitHub Pages" }));
+    fireEvent.click(await screen.findByRole("button", { name: /授权 GitHub 并一键部署/ }));
     const dialog = within(await screen.findByRole("dialog", { name: "部署到 GitHub Pages" }));
-    expect(dialog.getByText("发布的作品会保留当前角色形象。")).toBeVisible();
+    expect(dialog.queryByText("发布的作品会保留当前角色形象。")).not.toBeInTheDocument();
     fireEvent.change(dialog.getByLabelText("新仓库名称"), { target: { value: "my-pixel-ip" } });
     fireEvent.click(dialog.getByRole("checkbox"));
     fireEvent.click(dialog.getByRole("button", { name: "前往 GitHub 授权" }));
@@ -1309,7 +1310,7 @@ describe("showcase builder", () => {
     let finishPublish!: (share: Awaited<ReturnType<typeof paymentApi.publish>>) => void;
     vi.mocked(paymentApi.publish).mockImplementationOnce(() => new Promise(resolve => { finishPublish = resolve; }));
 
-    const deploymentButton = () => screen.queryByRole("button", { name: "部署到 GitHub Pages" });
+    const deploymentButton = () => screen.queryByRole("button", { name: /授权 GitHub 并一键部署/ });
     await restoreLegacyPreview();
     expect(deploymentButton()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
@@ -1322,7 +1323,7 @@ describe("showcase builder", () => {
       token: "a".repeat(43), url: "/#share=" + "a".repeat(43), expiresAt: Date.now() + 60_000
     }));
     expect(deploymentButton()).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "返回预览，继续编辑" }));
+    fireEvent.click(screen.getByRole("button", { name: "回到上一步" }));
     expect(deploymentButton()).not.toBeInTheDocument();
   });
 
@@ -1335,10 +1336,10 @@ describe("showcase builder", () => {
     fireEvent.click(await screen.findByRole("button", { name: /发布并获取链接/ }));
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
     await waitFor(() => expect(paymentApi.publish).toHaveBeenCalledWith("paid-project"));
-    fireEvent.click(await screen.findByRole("button", { name: /导出文件/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "导出本地文件" }));
     await waitFor(() => expect(paymentApi.export).toHaveBeenCalledWith("paid-project"));
     expect(paymentApi.checkout).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /返回预览，继续编辑/ }));
+    fireEvent.click(screen.getByRole("button", { name: "回到上一步" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "展示姓名" }), { target: { value: "Updated paid project" } });
     fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
@@ -1392,7 +1393,7 @@ describe("showcase builder", () => {
 
     await act(async () => { finishRefreshedQuery(project); });
     expect(screen.getByRole("heading", { name: "04 分享确认与发布" })).toBeVisible();
-    expect(screen.getByText("正式链接已创建")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "快速分享链接" })).toBeVisible();
     expect(paymentApi.completePaidShare).toHaveBeenCalledExactlyOnceWith(project.id);
     expect(paymentApi.publish).not.toHaveBeenCalled();
     expect(paymentApi.checkout).not.toHaveBeenCalled();
@@ -1462,7 +1463,7 @@ describe("showcase builder", () => {
     fireEvent.click(await screen.findByRole("button", { name: /发布并获取链接/ }));
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));
     await screen.findByRole("heading", { name: "解锁当前项目" });
-    fireEvent.click(screen.getByRole("button", { name: /返回预览，继续编辑/ }));
+    fireEvent.click(screen.getByRole("button", { name: "回到上一步" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "展示姓名" }), { target: { value: "支付前改名" } });
     fireEvent.click(screen.getByRole("button", { name: /发布并获取链接/ }));
     fireEvent.click(screen.getByRole("button", { name: "确认并发布" }));

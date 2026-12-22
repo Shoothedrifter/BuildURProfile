@@ -25,13 +25,11 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
   const pushedPanel = useRef(false);
   const [restoredDelivery, setRestoredDelivery] = useState(false);
   const [share, setShare] = useState<{ id: string; url: string; expiresAt: number | null; updated?: boolean } | null>(null);
-  const [savedShares, setSavedShares] = useState<Array<{ id: string; url: string; expiresAt: number | null }>>([]);
   const [quotedAmountYuan, setQuotedAmountYuan] = useState<string | null>(null);
   const [paymentIntent, setPaymentIntent] = useState<DeliveryAction | null>(null);
   const [shareSnapshot, setShareSnapshot] = useState("");
 
   function restoreDelivery(project: OwnedProject) {
-    void syncShares(projectId).catch(() => {});
     const notice = takeReleaseNotice(projectId);
     if (notice?.message) setResultError(notice.message);
     if (notice?.payment) {
@@ -47,15 +45,6 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
     return notice?.github;
   }
 
-  const syncShares = async (id: string) => {
-    const links = await paymentApi.shares(id);
-    setSavedShares(links.map((link) => ({
-      id: link.token,
-      url: `${window.location.origin}${routes.share(link.token)}`,
-      expiresAt: link.expires_at
-    })));
-  };
-
   const deliver = async (id: string, action: DeliveryAction, config: DesignConfig) => {
     if (action === "share") {
       const next = await paymentApi.publish(id);
@@ -65,7 +54,6 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
         expiresAt: next.expiresAt, updated: next.updated
       });
       setShareSnapshot(publicationSnapshot(config));
-      await syncShares(id);
     } else {
       let pixelAvatarAssetId: string | undefined;
       if ("templateId" in config && config.templateId === "pixel-world-v1" && config.heroArtwork
@@ -173,7 +161,7 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
   };
 
   const copyShare = async () => {
-    if (!share) return;
+    if (!share) return false;
     try {
       const [project, links] = await Promise.all([paymentApi.project(projectId), paymentApi.shares(projectId)]);
       if (!project.paid || !links.some((link) => link.token === share.id)) {
@@ -183,15 +171,16 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
       if (!navigator.clipboard?.writeText) throw new Error("当前浏览器无法自动复制，请选中链接手动复制。");
       await navigator.clipboard.writeText(share.url);
       setResultError("");
+      return true;
     } catch (cause) {
       setResultError(cause instanceof Error ? cause.message : "复制失败，请选中链接手动复制。");
+      return false;
     }
   };
 
-  const removeSavedShare = async (id: string) => {
+  const removeShare = async (id: string) => {
     try {
       await paymentApi.revoke(projectId, id);
-      await syncShares(projectId);
       if (share?.id === id) {
         setShare(null);
         setShareSnapshot("");
@@ -206,14 +195,13 @@ export function useProjectDelivery({ projectId, offer, setOffer, setProjectPaid,
   return {
     restoreDelivery, setRestoredDelivery,
     panel: {
-      share, savedShares, quotedAmountYuan, paymentIntent, restoredDelivery, shareSnapshot,
+      share, quotedAmountYuan, paymentIntent, restoredDelivery, shareSnapshot,
       onRequestDelivery: (action: DeliveryAction) => void requestDelivery(action),
       onConfirmPublish: () => void requestDelivery("share", true),
       onStartPayment: () => void startPayment(),
       onCheckEntitlement: () => void checkEntitlement(),
-      onCopyShare: () => void copyShare(),
-      onRemoveShare: () => { if (share) void removeSavedShare(share.id); },
-      onRemoveSavedShare: (id: string) => void removeSavedShare(id),
+      onCopyShare: () => copyShare(),
+      onRemoveShare: () => { if (share) void removeShare(share.id); },
       onReturnToEditor: () => {
         if (pushedPanel.current) router.back();
         else router.replace(routes.release(projectId), { scroll: false });

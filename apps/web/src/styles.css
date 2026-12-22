@@ -575,11 +575,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-unlock-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .proof-status-section { margin-top: 32px; display: grid; gap: 16px; }
 .proof-status-section > h2 { margin: 0; font-size: 28px; }
-.proof-share-card, .proof-saved-shares { margin-top: 24px; display: grid; gap: 15px; }
-.proof-share-card > div:first-child { display: flex; justify-content: space-between; gap: 15px; flex-wrap: wrap; }
-.proof-share-card > div:first-child span, .proof-share-card p { color: var(--proof-muted); font-size: 12px; }
+.proof-share-card { margin-top: 24px; display: grid; gap: 10px; }
 .proof-warning { color: #7a4b00 !important; font-weight: 700; }
-.proof-share-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.proof-share-updated { color: var(--workflow-success, #1d6b33) !important; font-size: 12.5px !important; font-weight: 600; }
+.proof-share-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .proof-share-actions a { color: var(--proof-ink); font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .proof-github-dialog {
   width: min(540px, calc(100% - 32px));
@@ -602,12 +601,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-github-consent { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
 .proof-github-history { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .proof-github-history button { max-width: 100%; overflow-wrap: anywhere; }
-.proof-saved-shares ul { margin: 0; padding: 0; list-style: none; }
-.proof-saved-shares li { padding: 12px 0; display: flex; align-items: center; gap: 15px; border-top: 1px solid #d8c9c0; font-size: 12px; }
-.proof-saved-shares li > div { display: grid; gap: 3px; margin-right: auto; }
-.proof-saved-shares li span { color: var(--proof-muted); }
-.proof-saved-shares a { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-
 .proof-dialog-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 24px; background: #262626a8; }
 .proof-dialog { width: min(100%, 720px); max-height: min(80vh, 760px); overflow: auto; padding: 28px; background: var(--proof-surface); border: 1.5px solid var(--proof-line); border-radius: var(--proof-radius); box-shadow: 8px 8px 0 #262626; }
 .proof-dialog > header { display: flex; justify-content: space-between; align-items: start; gap: 20px; }
@@ -619,12 +612,95 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .proof-project-list li > div { display: grid; gap: 5px; }
 .proof-project-list span { color: var(--proof-muted); font-size: 12px; }
 .proof-project-list .proof-project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.proof-project-recovery { display: grid; gap: 10px; justify-items: start; min-width: 0; padding: 16px; border: 1px solid var(--proof-line); border-radius: 10px; }
+.proof-project-recovery { display: grid; gap: 10px; justify-items: start; min-width: 0; padding: 16px; border: 1px solid var(--proof-line); border-radius: var(--proof-radius); }
 .proof-project-recovery > p { margin: 0; }
 .proof-project-recovery > .proof-field { width: 100%; min-width: 0; }
 .proof-project-recovery input { width: 100%; min-width: 0; }
 .proof-project-list .proof-project-recovery { grid-column: 1 / -1; }
 .proof-dialog > .proof-project-recovery { margin-top: 20px; }
+
+.proof-delivery-card {
+  display: grid;
+  gap: 10px;
+  justify-items: stretch;
+  min-width: 0;
+  padding: 15px 16px;
+  border: 1px solid #594f47;
+  border-radius: var(--proof-radius);
+  background: var(--proof-bg);
+  box-shadow: none;
+}
+.proof-delivery-card > .proof-button { justify-self: start; }
+.proof-delivery-card > p { margin: 0; color: #3e3732; font-size: 13.5px; line-height: 1.6; }
+.proof-share-card.proof-delivery-card > p:not(.proof-warning):not(.proof-share-updated) { color: var(--proof-muted); font-size: 12.5px; }
+.proof-delivery-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.proof-delivery-card-head > span { color: var(--proof-muted); font-size: 12px; }
+.proof-delivery-card-title { margin: 0; color: var(--proof-ink); font-size: 16.5px; font-weight: 700; line-height: 1.4; }
+.proof-delivery-card .proof-share-actions .proof-button--quiet { min-height: unset; padding: 2px 4px; font-size: 13px; }
+.proof-copy-input {
+  --proof-copy-bg: #fffdfa;
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.proof-copy-input input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid #cfc2b8;
+  border-radius: 7px;
+  background: var(--proof-copy-bg);
+  color: var(--proof-ink);
+  font: 400 14px/1.4 inherit;
+}
+.proof-copy-icon-button {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 34px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: var(--proof-copy-bg);
+  color: #ddb89a;
+  cursor: pointer;
+  transition: color .15s ease;
+}
+.proof-copy-icon-button::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 40px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgb(255 253 250 / 0) 0%, rgb(255 253 250 / .85) 62%, var(--proof-copy-bg) 100%);
+}
+.proof-copy-icon-button:hover, .proof-copy-icon-button:focus-visible { color: var(--workflow-orange, #ad4517); }
+.proof-copy-icon-button[data-copied] { color: var(--workflow-success, #1d6b33); }
+.proof-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .proof-project-list .proof-project-delete-confirm { grid-column: 1 / -1; padding: 14px; border: 1px solid #bd5a47; background: #fff7f2; }
 .proof-project-delete-confirm p { margin: 0; color: #633b32; font-size: 13px; line-height: 1.6; }
 .proof-project-delete-confirm > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

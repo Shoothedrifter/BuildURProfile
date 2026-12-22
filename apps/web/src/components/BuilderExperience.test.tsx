@@ -86,7 +86,6 @@ function renderStyleStep(overrides: Partial<Parameters<typeof StepView>[0]> = {}
     projectPaid: false,
     isTouch: false,
     share: null,
-    savedShares: [],
     projects: [] as OwnedProject[],
     offer: null,
     quotedAmountYuan: null,
@@ -116,7 +115,6 @@ function renderStyleStep(overrides: Partial<Parameters<typeof StepView>[0]> = {}
     onDeleteProject: vi.fn(async () => undefined),
     onCopyShare: vi.fn(),
     onRemoveShare: vi.fn(),
-    onRemoveSavedShare: vi.fn(),
     onChangeTemplate: vi.fn(),
     ...overrides
   };
@@ -126,16 +124,42 @@ function renderStyleStep(overrides: Partial<Parameters<typeof StepView>[0]> = {}
   return { props, generate, rerender, unmount: view.unmount };
 }
 
-it("describes stable links for unlocked projects and renders undated saved links", () => {
-  const { rerender } = renderStyleStep({ phase: "delivery", projectId: "published", projectPaid: true,
-    generated: createDemoShowcaseConfig("warm-macaron-v1"),
-    savedShares: [{ id: "saved", url: "/#share=saved", expiresAt: null }] });
+it("renders the three unified publish cards, top-right offline export and icon copy buttons without redundant saved-links or return buttons", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const onGitHubPages = vi.fn();
+  const { props, rerender } = renderStyleStep({ phase: "delivery", projectId: "published", projectPaid: true,
+    generated: createDemoShowcaseConfig("warm-macaron-v1"), onGitHubPages });
   expect(screen.getByText(/当前项目已解锁长期分享/)).toBeVisible();
   expect(screen.queryByText(/一次付费/)).not.toBeInTheDocument();
-  rerender({ restoredDelivery: true });
-  expect(screen.getByText("长期有效")).toBeVisible();
-  expect(screen.getByRole("button", { name: "撤销分享 saved" })).toBeVisible();
+  const offlineExport = screen.getByRole("button", { name: "导出本地文件" });
+  expect(offlineExport).toBeEnabled();
+  fireEvent.click(offlineExport);
+  expect(props.onRequestDelivery).toHaveBeenCalledWith("export");
+
+  rerender({
+    restoredDelivery: true,
+    share: { id: "saved", url: "https://burp.marshuni.fun/#share=saved", expiresAt: null }
+  });
+  expect(screen.getByRole("heading", { name: "项目恢复ID" })).toBeVisible();
+  expect(screen.getByText("请妥善保存。清除网站 Cookie 或更换浏览器后，可用它恢复作品草稿和购买资格。持有该 ID 的人可以接管项目。")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "快速分享链接" })).toBeVisible();
+  expect(screen.getByText("长期有效 · 可随时撤销")).toBeVisible();
   expect(screen.queryByText(/有效至|1970/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "已发布链接" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /返回预览，继续编辑/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "回到上一步" })).toBeEnabled();
+
+  const copyShareButton = screen.getByRole("button", { name: "复制分享链接" });
+  fireEvent.click(copyShareButton);
+  expect(props.onCopyShare).toHaveBeenCalledTimes(1);
+
+  expect(screen.getByRole("heading", { name: "部署到 GitHub Pages" })).toBeVisible();
+  expect(screen.getByText("将作品托管至全球最大的代码平台 GitHub。免费获取 github.io 专属域名，长期稳定访问，把个人履历直接放进开发者生态里。")).toBeVisible();
+  expect(screen.getByText("该功能须跳转至 GitHub 授权。BURP 会在你的账号下自动新建仓库，并完成页面的配置与上线。")).toBeVisible();
+  const deployButton = screen.getByRole("button", { name: /授权 GitHub 并一键部署/ });
+  fireEvent.click(deployButton);
+  expect(onGitHubPages).toHaveBeenCalledTimes(1);
 });
 
 it("detects a changed personal pixel role even when the base project is unchanged", () => {

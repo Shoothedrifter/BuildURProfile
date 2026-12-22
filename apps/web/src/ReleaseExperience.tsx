@@ -235,7 +235,7 @@ export default function ReleaseExperience({ projectId }: { projectId: string }) 
       onSaveDraft={() => void saveDraft()}
       onGitHubPages={offer?.githubPagesEnabled ? () => setGitHubDialog({ paymentReturn: false, deployment: null }) : undefined}
       githubPagesDialog={githubDialog && generated && <GitHubPagesDialog
-        projectId={projectId} paid={projectPaid} offer={offer} pixel={"templateId" in generated && generated.templateId === "pixel-world-v1"}
+        projectId={projectId} paid={projectPaid} offer={offer}
         paymentReturn={githubDialog.paymentReturn} initialDeployment={githubDialog.deployment}
         saveProject={saveProject} onPaid={() => setProjectPaid(true)} onClose={() => {
           if (deploymentId) {

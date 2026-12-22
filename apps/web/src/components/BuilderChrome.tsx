@@ -55,12 +55,75 @@ export function StepHeader({ title, description }: { title: string; description:
   </header>;
 }
 
+function CopySolidIcon() {
+  return <svg viewBox="0 0 448 512" width="15" height="15" fill="currentColor" aria-hidden="true">
+    <path d="M208 0L332.1 0c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9L448 336c0 26.5-21.5 48-48 48l-192 0c-26.5 0-48-21.5-48-48l0-288c0-26.5 21.5-48 48-48zM48 128l80 0 0 64-64 0 0 256 192 0 0-32 64 0 0 48c0 26.5-21.5 48-48 48L48 512c-26.5 0-48-21.5-48-48L0 176c0-26.5 21.5-48 48-48z" />
+  </svg>;
+}
+
+function CopiedCheckIcon() {
+  return <svg viewBox="0 0 448 512" width="15" height="15" fill="currentColor" aria-hidden="true">
+    <path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z" />
+  </svg>;
+}
+
+export function CopyableInput({ value, label, copyLabel, onCopy }: {
+  value: string;
+  label: string;
+  copyLabel: string;
+  onCopy?: () => Promise<boolean> | boolean | void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const timer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+
+  const markCopied = () => {
+    setCopied(true);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setCopied(false);
+    }, 2000);
+  };
+
+  const copy = async () => {
+    if (onCopy) {
+      const ok = await onCopy();
+      if (ok !== false) markCopied();
+      else {
+        field.current?.focus();
+        field.current?.select();
+      }
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(value);
+      markCopied();
+    } catch {
+      field.current?.focus();
+      field.current?.select();
+    }
+  };
+
+  return <div className="proof-copy-input">
+    <input ref={field} readOnly aria-label={label} value={value} onFocus={(event) => event.currentTarget.select()} />
+    <button type="button" className="proof-copy-icon-button" aria-label={copyLabel}
+      title={copied ? "已复制" : copyLabel} data-copied={copied || undefined} onClick={() => void copy()}>
+      {copied ? <CopiedCheckIcon /> : <CopySolidIcon />}
+    </button>
+    {copied && <span className="proof-copy-status" role="status">已复制</span>}
+  </div>;
+}
+
 export function ProjectRecoveryId({ projectId }: { projectId: string }) {
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [copied, setCopied] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -72,28 +135,14 @@ export function ProjectRecoveryId({ projectId }: { projectId: string }) {
     return () => { active = false; };
   }, [projectId, attempt]);
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      field.current?.focus();
-      field.current?.select();
-    }
-  };
-
-  return <section className="proof-project-recovery">
-    <p>请妥善保存项目恢复 ID。清除网站 Cookie 或更换浏览器后，可用它恢复作品草稿和购买资格。持有该 ID 的人可以接管项目。</p>
-    {value ? <>
-      <label className="proof-field"><span>项目恢复 ID</span>
-        <input ref={field} readOnly value={value} onFocus={(event) => event.currentTarget.select()} />
-      </label>
-      <ProofButton variant="quiet" onClick={() => void copy()}>{copied ? "已复制" : "复制项目恢复 ID"}</ProofButton>
-    </> : error ? <>
+  return <ProofCard as="section" className="proof-project-recovery proof-delivery-card">
+    <h3 className="proof-delivery-card-title">项目恢复ID</h3>
+    <p>请妥善保存。清除网站 Cookie 或更换浏览器后，可用它恢复作品草稿和购买资格。持有该 ID 的人可以接管项目。</p>
+    {value ? <CopyableInput label="项目恢复 ID" copyLabel="复制项目恢复 ID" value={value} /> : error ? <>
       <p className="proof-inline-error" role="alert">{error}</p>
       <ProofButton onClick={() => { setError(""); setAttempt(attempt + 1); }}>重新获取</ProofButton>
     </> : <p role="status">正在获取项目恢复 ID…</p>}
-  </section>;
+  </ProofCard>;
 }
 
 export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: {

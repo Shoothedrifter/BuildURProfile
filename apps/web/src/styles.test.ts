@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import cssSource from "./styles.css?raw";
 import workflowSource from "./components/workflow-ui.css?raw";
+import resultSource from "./components/result-ui.css?raw";
 import "./styles.css";
 
 afterEach(() => {
@@ -300,4 +301,12 @@ it("drops the role segmented control styles", () => {
 // 选好照片后上传框中央的 ＋ 圆标换成小预览：与圆标同尺寸的圆形裁切，上传框高度不随选图变化
 it("swaps the upload badge for a same-size round photo preview", () => {
   expect(cssSource).toMatch(/\n\.proof-avatar-thumb\s*\{[^}]*width:\s*46px;[^}]*height:\s*46px;[^}]*border-radius:\s*50%;[^}]*object-fit:\s*cover/);
+});
+
+it("keeps the publish result columns stretched in sync and removes retired saved-shares rules", () => {
+  expect(resultSource).toMatch(/\.result-workbench \.proof-result-layout\s*\{[\s\S]*?grid-template-rows:\s*minmax\(clamp\(490px,\s*70svh,\s*800px\),\s*auto\)[\s\S]*?align-items:\s*stretch/);
+  expect(resultSource).toMatch(/\.result-canvas-scroll\s*\{[\s\S]*?flex:\s*1 1 0px/);
+  expect(cssSource).toMatch(/\.proof-copy-icon-button::before\s*\{[\s\S]*?linear-gradient\(90deg,/);
+  expect(cssSource).not.toMatch(/\.proof-saved-shares/);
+  expect(resultSource).not.toMatch(/\.proof-saved-shares/);
 });

@@ -13,13 +13,20 @@
   gap: var(--proof-layout-gap);
   grid-template-columns: minmax(0, 1fr)
     min(var(--proof-inspector-width, 42%), max(330px, calc(100% - var(--proof-layout-gap) - 480px)));
+  grid-template-rows: minmax(clamp(490px, 70svh, 800px), auto);
+  align-items: stretch;
   margin: 26px 0 0;
 }
 .result-workbench .proof-result-layout--editing {
   grid-template-rows: clamp(490px, 70svh, 800px);
-  align-items: stretch;
+}
+.result-workbench .proof-preview-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .result-workbench .result-canvas {
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -45,12 +52,12 @@
 .result-workbench .result-zoom .proof-button { min-width: 28px; }
 .result-preview-note { margin: 0; }
 .result-canvas-scroll {
-  height: clamp(420px, 69svh, 740px);
+  height: 0;
   min-height: 0;
+  flex: 1 1 0px;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.proof-result-layout--editing .result-canvas-scroll { height: auto; flex: 1; }
 .result-preview-placeholder { display: grid; justify-items: center; padding: 24px; }
 .result-preview-placeholder p { margin-top: 0; }
 /* The resizer sits outside this positioned panel, so only the tab content scrolls. */
@@ -59,6 +66,7 @@
   min-width: 0;
   min-height: 0;
   display: grid;
+  align-content: start;
   gap: 14px;
   padding: 20px;
   border: 1.5px solid var(--proof-line);
@@ -67,14 +75,34 @@
   box-shadow: var(--proof-shadow);
 }
 .proof-result-layout--editing .result-inspector { grid-template-rows: auto auto minmax(0, 1fr) auto; }
-.result-inspector-heading {
+.result-inspector-heading, .result-delivery-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 14px;
+  gap: 6px 14px;
 }
+.result-delivery-heading { align-items: baseline; }
 .result-inspector h2 { margin: 0; font-size: 21px; }
+.result-delivery-heading h2 { font-size: 20px; font-weight: 500; }
+.result-offline-backup {
+  margin: 0;
+  color: var(--proof-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.result-offline-export {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--proof-ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.result-offline-export:hover:not(:disabled) { color: var(--workflow-orange); }
+.result-offline-export:disabled { opacity: .48; cursor: not-allowed; }
 .result-inspector [role="tabpanel"] {
   min-width: 0;
   overflow: auto;
@@ -120,21 +148,50 @@
 .result-actions .proof-button { width: 100%; padding-inline: 9px; text-align: center; font-size: 14px; }
 .result-inspector .proof-card {
   min-width: 0;
-  padding: 14px;
+  padding: 14px 16px;
   box-shadow: none;
   background: var(--proof-bg);
 }
+.result-inspector .proof-delivery-card { border-width: 1px; border-color: #594f47; }
 .result-inspector .proof-card h2 { font-size: 17px; }
 .result-inspector .proof-unlock-actions, .result-inspector .proof-share-actions { justify-content: start; }
 .result-inspector .proof-share-card { margin: 0; }
 .result-inspector .proof-field input { width: 100%; }
-.result-inspector .proof-saved-shares li { flex-wrap: wrap; }
+.proof-github-deploy-button {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  margin: 2px 0;
+  padding: 8px 18px;
+  border: 1px solid #6e240b;
+  border-radius: 6px;
+  background: #923412;
+  color: #fff;
+  font: 700 14px/1.4 inherit;
+  cursor: pointer;
+  transition: background .15s ease, transform .15s ease;
+}
+.proof-github-deploy-button:hover:not(:disabled) { background: #7b2a0d; }
+.proof-github-deploy-button:active:not(:disabled) { transform: translateY(1px); }
+.proof-github-deploy-button:disabled { opacity: .48; cursor: not-allowed; }
+.result-inspector .proof-delivery-card > p.proof-github-footnote {
+  color: var(--proof-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
 @media (max-width: 960px) {
-  .result-workbench .proof-result-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .result-workbench .proof-result-layout,
+  .result-workbench .proof-result-layout--editing {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
   /* 单栏下预览与编辑面板上下排列，没有可拖的边界 */
   .result-workbench .proof-column-resizer { display: none; }
   .result-inspector [role="tabpanel"] { max-height: 58svh; }
-  .result-canvas-scroll, .proof-result-layout--editing .result-canvas-scroll {
+  .result-canvas-scroll {
     height: clamp(330px, 52svh, 650px);
     flex: none;
   }

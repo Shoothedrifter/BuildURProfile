@@ -16,12 +16,19 @@ import { publicationSnapshot } from "../lib/publication";
 import "./result-ui.css";
 import {
   BuilderChrome,
+  CopyableInput,
   ProjectRecoveryId,
   ProjectsDialog,
   ProofButton,
   ProofCard,
   StepHeader
 } from "./BuilderChrome";
+
+function GitHubBrandIcon() {
+  return <svg viewBox="0 0 496 512" width="16" height="16" fill="currentColor" aria-hidden="true">
+    <path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z" />
+  </svg>;
+}
 export type DeliveryAction = "share" | "export";
 const resultTabs = [
   ["content", "内容"],
@@ -42,7 +49,6 @@ export type ReleaseViewProps = {
   projectPaid: boolean;
   isTouch: boolean;
   share: { id: string; url: string; expiresAt: number | null; updated?: boolean } | null;
-  savedShares: Array<{ id: string; url: string; expiresAt: number | null }>;
   projects: readonly OwnedProject[];
   offer: Offer | null;
   quotedAmountYuan: string | null;
@@ -70,14 +76,13 @@ export type ReleaseViewProps = {
   onCheckEntitlement: () => void;
   onResumeProject: (project: OwnedProject) => void;
   onDeleteProject: (project: OwnedProject) => Promise<void>;
-  onCopyShare: () => void;
+  onCopyShare: () => Promise<boolean> | boolean | void;
   onRemoveShare: () => void;
-  onRemoveSavedShare: (id: string) => void;
   onChangeTemplate: () => void;
 };
 
 export function ReleaseView(props: ReleaseViewProps) {
-  const { publishing, error, generated, isTouch, share, savedShares, projects,
+  const { publishing, error, generated, isTouch, share, projects,
     projectId, projectPaid, offer, quotedAmountYuan, paymentIntent, shareSnapshot, resultError, exporting } = props;
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [publishConfirmed, setPublishConfirmed] = useState(false);
@@ -89,7 +94,6 @@ export function ReleaseView(props: ReleaseViewProps) {
   const deliveryHeading = useRef<HTMLHeadingElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
   const focusPublish = useRef(false);
-  const pixelResult = generated && "templateId" in generated && generated.templateId === "pixel-world-v1";
   const cyberResult = generated && "templateId" in generated && generated.templateId === "cyber-creator-v1";
   useEffect(() => { if (!publishing) setPublishConfirmed(false); }, [publishing]);
   useEffect(() => {
@@ -232,7 +236,6 @@ export function ReleaseView(props: ReleaseViewProps) {
               </div>}
             </div>
             <div className="result-inspector-footer">
-              {pixelResult && <p className="proof-note">HTML 导出和正式分享均保留当前角色形象。</p>}
               {resultError && <p className="proof-inline-error" role="alert">{resultError}</p>}
               <div className="result-actions">
                 <ProofButton disabled={exporting || !workbenchConfig} onClick={() => props.onRequestDelivery("export")}>导出文件</ProofButton>
@@ -241,9 +244,15 @@ export function ReleaseView(props: ReleaseViewProps) {
               </div>
             </div>
           </> : <>
-            <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
+            <div className="result-delivery-heading">
+              <h2 ref={deliveryHeading} tabIndex={-1}>04 分享确认与发布</h2>
+              <p className="result-offline-backup">
+                需要离线备份？{" "}
+                <button type="button" className="result-offline-export" disabled={exporting || !workbenchConfig}
+                  onClick={() => props.onRequestDelivery("export")}>导出本地文件</button>
+              </p>
+            </div>
             {deliveryUnlocked && <ProjectRecoveryId key={projectId} projectId={projectId} />}
-            {pixelResult && <p className="proof-note">HTML 导出和正式分享均保留当前角色形象。</p>}
             {!publishConfirmed ? <ProofCard className="proof-unlock-card">
               <h2>准备好公开分享了吗？</h2>
               <p>任何获得链接的人都可以查看你的作品集。分享前，请确认展示内容及所附简历适合公开。</p>
@@ -276,31 +285,30 @@ export function ReleaseView(props: ReleaseViewProps) {
                 {exporting ? <p role="status">正在发布分享链接…</p> :
                   <ProofButton onClick={props.onConfirmPublish}>重试发布分享链接</ProofButton>}
               </ProofCard>}
-              {share && <ProofCard className="proof-share-card">
-                <div><strong role="status">{share.updated ? "已更新公开内容，分享链接保持不变。" : "正式链接已创建"}</strong>
+              {share && <ProofCard as="section" className="proof-share-card proof-delivery-card">
+                <div className="proof-delivery-card-head">
+                  <h3 className="proof-delivery-card-title">快速分享链接</h3>
                   <span>{share.expiresAt == null ? "长期有效 · 可随时撤销" : `有效至 ${new Date(share.expiresAt).toLocaleString("zh-CN")}`}</span>
                 </div>
                 <p>任何获得链接的人均可免费访问。更新发布后，原链接将展示最新内容。</p>
+                {share.updated && !shareNeedsUpdate && <p className="proof-share-updated" role="status">已更新公开内容，分享链接保持不变。</p>}
                 {shareNeedsUpdate && <p className="proof-warning">预览已更新，重新发布后将同步至原链接。</p>}
-                <label className="proof-field"><span>分享链接</span><input readOnly value={share.url} onFocus={(event) => event.currentTarget.select()} /></label>
+                <CopyableInput label="分享链接" copyLabel="复制分享链接" value={share.url} onCopy={props.onCopyShare} />
                 <div className="proof-share-actions">
                   <a href={share.url} target="_blank" rel="noopener noreferrer">在新标签页打开 →</a>
-                  <ProofButton variant="quiet" onClick={props.onCopyShare}>复制链接</ProofButton>
                   <ProofButton variant="quiet" onClick={props.onRemoveShare}>撤销链接</ProofButton>
-                  {shareNeedsUpdate && <ProofButton disabled={exporting} onClick={props.onConfirmPublish}>更新发布内容</ProofButton>}
+                  {shareNeedsUpdate && <ProofButton variant="quiet" disabled={exporting} onClick={props.onConfirmPublish}>更新发布内容</ProofButton>}
                 </div>
-                {props.onGitHubPages && <ProofButton disabled={exporting} onClick={props.onGitHubPages}>部署到 GitHub Pages</ProofButton>}
               </ProofCard>}
-              {savedShares.length > 0 && <ProofCard as="section" className="proof-saved-shares">
-                <h2>已发布链接</h2>
-                <ul>{savedShares.map((saved) => <li key={saved.id}><div><strong>{saved.id.slice(0, 12)}…</strong><span>{saved.expiresAt == null ? "长期有效" : `有效至 ${new Date(saved.expiresAt).toLocaleString("zh-CN")}`}</span></div>
-                  <a href={saved.url} target="_blank" rel="noopener noreferrer">打开分享 →</a>
-                  <ProofButton variant="quiet" aria-label={`撤销分享 ${saved.id}`} onClick={() => props.onRemoveSavedShare(saved.id)}>撤销</ProofButton></li>)}</ul>
+              {share && props.onGitHubPages && <ProofCard as="section" className="proof-github-card proof-delivery-card">
+                <h3 className="proof-delivery-card-title">部署到 GitHub Pages</h3>
+                <p>将作品托管至全球最大的代码平台 GitHub。免费获取 github.io 专属域名，长期稳定访问，把个人履历直接放进开发者生态里。</p>
+                <button type="button" className="proof-github-deploy-button" disabled={exporting} onClick={props.onGitHubPages}>
+                  <GitHubBrandIcon />
+                  <span>授权 GitHub 并一键部署 →</span>
+                </button>
+                <p className="proof-github-footnote">该功能须跳转至 GitHub 授权。BURP 会在你的账号下自动新建仓库，并完成页面的配置与上线。</p>
               </ProofCard>}
-              <div className="result-actions">
-                <ProofButton disabled={exporting} onClick={returnToEditor}>返回预览，继续编辑</ProofButton>
-                <ProofButton disabled={exporting} onClick={() => props.onRequestDelivery("export")}>导出文件</ProofButton>
-              </div>
             </>}
           </>}
           {error && <p className="proof-inline-error" role="alert">{error}</p>}

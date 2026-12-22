@@ -26,14 +26,13 @@ function savedRepo(projectId: string | null, repo?: string) {
   }
 }
 
-export function GitHubPagesDialog({ projectId, paid, offer, paymentReturn, initialDeployment, pixel,
+export function GitHubPagesDialog({ projectId, paid, offer, paymentReturn, initialDeployment,
   saveProject, onPaid, onClose }: {
   projectId: string | null;
   paid: boolean;
   offer: Offer | null;
   paymentReturn: boolean;
   initialDeployment: GitHubDeployment | null;
-  pixel: boolean;
   saveProject: () => Promise<OwnedProject>;
   onPaid: () => void;
   onClose: () => void;
@@ -142,7 +141,6 @@ export function GitHubPagesDialog({ projectId, paid, offer, paymentReturn, initi
     </div> : <>
       <p>我们会在你授权的 GitHub 个人账户下创建公开仓库。网站、仓库内容和作品中已选的联系方式均可公开访问。请在 GitHub 管理或下线该站点。</p>
       <p>GitHub 要求授予 <code>repo</code> 权限，可涵盖你有权访问的其他仓库。BuildURProfile 只向本次部署创建的仓库写入作品文件。</p>
-      {pixel && <p>发布的作品会保留当前角色形象。</p>}
       {paymentReturn && paid && <p role="status">已解锁发布资格，确认仓库信息后即可授权。</p>}
     </>}
     <form onSubmit={submit} className="proof-github-state">
