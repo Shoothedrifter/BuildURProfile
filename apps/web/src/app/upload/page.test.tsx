@@ -33,12 +33,7 @@ beforeEach(() => {
   vi.mocked(resumeApi.cancel).mockResolvedValue({ status: "CANCELLED" });
   vi.mocked(preflightPdf).mockReset();
   vi.mocked(preflightPdf).mockResolvedValue({ pageCount: 2 });
-  // jsdom 未实现导航；用 spy 捕获跳转调用
-  const assign = vi.fn();
-  Object.defineProperty(window, "location", {
-    value: { ...window.location, assign }, writable: true
-  });
-  vi.stubGlobal("locationAssignSpy", assign);
+  window.history.replaceState(null, "", "/upload");
 });
 
 it("从编辑器返回上传页时不因已完成的旧任务被强制跳回编辑器", async () => {
@@ -48,7 +43,7 @@ it("从编辑器返回上传页时不因已完成的旧任务被强制跳回编�
   // 已完成的旧任务只提供手动入口，不再自动导航
   expect(await screen.findByRole("link", { name: /打开编辑器/ })).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 30));
-  expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe("/upload");
   view.unmount();
 });
 
@@ -62,8 +57,7 @@ it("本次会话上传的简历解析成功后仍自动进入编辑器", async (
   });
   await screen.findByText(/✓ 页数/);
   fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
-  await waitFor(() => expect((globalThis as Record<string, unknown>).locationAssignSpy)
-    .toHaveBeenCalledWith("/editor/resume-1"));
+  await waitFor(() => expect(window.location.pathname).toBe("/editor/resume-1"));
   view.unmount();
 });
 
@@ -227,7 +221,7 @@ it("offers a clean restart after a failed parse", async () => {
   view.unmount();
 });
 
-it("switches the step bar to step 2 while parsing and renders four steps with elapsed time", async () => {
+it("keeps the step bar at step 1 while parsing and renders four steps with elapsed time", async () => {
   // 只伪造 Date：Testing Library 的 findBy/waitFor 在 vitest 下依赖真实 setInterval/setTimeout
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(0);
@@ -262,7 +256,7 @@ it("switches the step bar to step 2 while parsing and renders four steps with el
     // 进行中隐藏文件行与操作区，避免与卡内「取消解析」重复
     expect(document.querySelector(".proof-file-chip")).not.toBeInTheDocument();
     expect(document.querySelector(".proof-actions")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("上传简历"));
     act(() => { vi.setSystemTime(4000); });
     // 组件用真实 setInterval 每秒重算已用时；等一次 tick
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
@@ -287,11 +281,11 @@ it("omits the blank-page note when the upload reports no blank pages", async () 
   view.unmount();
 });
 
-it("switches the step bar for a parse resumed after refresh without redirecting", async () => {
+it("keeps step 1 for a parse resumed after refresh without redirecting", async () => {
   sessionStorage.setItem("burp-agent-resume-id", "resume-1");
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "RUNNING", stage: "verify_evidence", progress: 90 });
   const view = render(<UploadPage />);
-  await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+  await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("上传简历"));
   const card = screen.getByRole("status");
   expect(card).toHaveTextContent("核对原文依据");
   // 刷新后没有文件信息：不显示体积与页数
@@ -301,12 +295,12 @@ it("switches the step bar for a parse resumed after refresh without redirecting"
   expect(steps[1]).toHaveAttribute("data-state", "done");
   expect(steps[2]).toHaveAttribute("data-state", "done");
   expect(steps[3]).toHaveAttribute("data-state", "active");
-  expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe("/upload");
   // 轮询中任务完成：刷新恢复的任务只给手动入口，仍不自动跳编辑器（下一轮轮询在 1.5s 后）
   vi.mocked(resumeApi.status).mockResolvedValue({ resumeId: "resume-1", status: "SUCCEEDED" });
   expect(await screen.findByRole("link", { name: /打开编辑器/ }, { timeout: 3000 })).toBeInTheDocument();
   expect(screen.queryByText("核对原文依据")).not.toBeInTheDocument();
-  expect((globalThis as Record<string, unknown>).locationAssignSpy).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe("/upload");
   view.unmount();
 });
 
@@ -328,7 +322,7 @@ it("switches the heading to the parsing copy while parsing and drops the estimat
     await screen.findByText(/✓ 页数/);
     fireEvent.click(screen.getByRole("button", { name: "上传并解析简历 →" }));
     await screen.findByText(/已上传 synthetic\.pdf/);
-    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("解析与补充"));
+    await waitFor(() => expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("上传简历"));
     expect(screen.getByRole("button", { name: "回到上一步" })).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("正在整理你的经历…");
     expect(heading().querySelector("span")).toHaveTextContent("保持页面打开即可，整理完成后自动进入核对。");
@@ -381,7 +375,7 @@ it('本次上传超过 90 秒后完成仍自动进入编辑器，不重复上传
     expect(screen.getByRole('status')).toHaveTextContent('AI 正在解析并整理简历');
     vi.mocked(resumeApi.status).mockResolvedValue({resumeId:'resume-slow',status:'SUCCEEDED'});
     await act(async () => {await vi.advanceTimersByTimeAsync(1500);});
-    expect((globalThis as Record<string,unknown>).locationAssignSpy).toHaveBeenCalledWith('/editor/resume-slow');
+    expect(window.location.pathname).toBe('/editor/resume-slow');
     expect(resumeApi.upload).toHaveBeenCalledTimes(1);
     expect(resumeApi.parse).toHaveBeenCalledTimes(1);
     view.unmount();

@@ -1,21 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from "react";
 import { paymentApi, type OwnedProject } from "../lib/paymentApi";
 import "./workflow-ui.css";
 
-export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result" | "delivery" | "mock";
-
-export type BuilderAppPhase = Exclude<WorkflowPhase, "upload" | "confirm">;
+export type WorkflowPhase = "landing" | "upload" | "confirm" | "quiz" | "result";
 
 const progressSteps = ["上传简历", "解析与补充", "挑选风格", "生成网站"] as const;
-const phaseStep: Record<Exclude<WorkflowPhase, "landing" | "mock">, number> = {
+const phaseStep: Record<Exclude<WorkflowPhase, "landing">, number> = {
   upload: 1,
   confirm: 2,
   quiz: 3,
-  result: 4,
-  delivery: 4
+  result: 4
 };
 
 type ProofButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -36,7 +34,7 @@ export function ProofCard({ children, className = "", as: Tag = "div", ...props 
 }
 
 export function WorkflowProgress({ phase }: { phase: WorkflowPhase }) {
-  const active = phase === "landing" || phase === "mock" ? 0 : phaseStep[phase];
+  const active = phase === "landing" ? 0 : phaseStep[phase];
   return <nav className="proof-progress" aria-label="生成进度">
     <ol>
       {progressSteps.map((label, index) => {
@@ -213,10 +211,11 @@ export function ProjectsDialog({ open, projects, onClose, onSelect, onDelete }: 
   </div>;
 }
 
-export function WorkflowChrome({ children, phase, action, onHome }: {
+export function WorkflowChrome({ children, phase, action, onHome, onUpload }: {
   children: ReactNode;
   phase: WorkflowPhase;
   action: ReactNode;
+  onUpload?: () => void;
   onHome?: () => void;
 }) {
   const brand = (width: number, height: number, className?: string) => {
@@ -224,7 +223,7 @@ export function WorkflowChrome({ children, phase, action, onHome }: {
     const label = "返回 BuildURProfile 首页";
     return onHome
       ? <button type="button" className={className} onClick={onHome} aria-label={label}>{logo}</button>
-      : <a className={className} href="/" aria-label={label}>{logo}</a>;
+      : <Link className={className} href="/" aria-label={label}>{logo}</Link>;
   };
 
   return <div className="proof-page workflow-ui">
@@ -236,20 +235,21 @@ export function WorkflowChrome({ children, phase, action, onHome }: {
     <main className="proof-main">{children}</main>
     <footer className="proof-footer workflow-footer">
       {brand(88, 46, "workflow-footer-brand")}
-      <a href="/upload">开始制作</a>
+      <Link href="/upload" onNavigate={onUpload ? event => { event.preventDefault(); onUpload(); } : undefined}>开始制作</Link>
     </footer>
   </div>;
 }
 
-export function BuilderChrome({ children, phase, back, projectCount, onHome, onProjects }: {
+export function BuilderChrome({ children, phase, back, projectCount, onHome, onProjects, onUpload }: {
   children: ReactNode;
-  phase: BuilderAppPhase;
+  phase: "quiz" | "result";
   back?: ReactNode;
   projectCount: number;
   onHome: () => void;
+  onUpload?: () => void;
   onProjects: () => void;
 }) {
-  return <WorkflowChrome phase={phase} onHome={onHome}
+  return <WorkflowChrome phase={phase} onHome={onHome} onUpload={onUpload}
     action={<>{back}<ProofButton onClick={onProjects} aria-label={`我的项目，共 ${projectCount} 个`}>我的项目</ProofButton></>}>
     {children}
   </WorkflowChrome>;

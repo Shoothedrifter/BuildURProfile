@@ -1,5 +1,9 @@
 # 架构与协议
 
+## 页面与项目边界
+
+Next.js App Router 按 `/upload`、`/editor/:resumeId`、`/style/:resumeId`、`/release/:projectId` 组织制作流程。页面切换用站内导航，弹窗与表单使用局部状态。第四步始终通过会话授权的项目详情接口加载，公开作品 `/share/:token` 只读取发布快照。见 [Web 路由和编辑行为](../web/README.md) 与[部署日志要求](deployment.md#公开作品地址与日志)。
+
 ## 模块所有权与数据流
 
 ```text

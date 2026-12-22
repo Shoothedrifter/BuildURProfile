@@ -1,6 +1,10 @@
-import App from "../../../App";
+import StyleExperience from "../../../StyleExperience";
 
-export default async function StylePage({ params }: { params: Promise<{ resumeId: string }> }) {
+export default async function StylePage({ params, searchParams }: {
+  params: Promise<{ resumeId: string }>;
+  searchParams: Promise<{ template?: string }>;
+}) {
   const { resumeId } = await params;
-  return <App initialPhase="quiz" styleResumeId={resumeId} />;
+  const { template } = await searchParams;
+  return <StyleExperience key={resumeId} styleResumeId={resumeId} template={template} />;
 }

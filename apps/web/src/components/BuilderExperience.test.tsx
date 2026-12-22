@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { DesignConfig } from "../../../../packages/contracts/src/config";
 import type { CurrentTemplateId } from "../../../../packages/contracts/src/generation-request";
 import { normalizeResumeDraft } from "../../../../packages/contracts/src/resume-draft";
@@ -8,7 +8,13 @@ import type { OwnedProject } from "../lib/paymentApi";
 import { publicationSnapshot } from "../lib/publication";
 import { createDemoShowcaseConfig } from "../demo/showcaseDemo";
 import { RESULT_INSPECTOR_WIDTH_KEY, SOURCE_PANEL_WIDTH_KEY } from "./SourceColumnResizer";
-import { BuilderExperience } from "./BuilderExperience";
+import { StyleView, type StyleViewProps } from "./StyleView";
+import { ReleaseView, type ReleaseViewProps } from "./ReleaseView";
+
+type Props = StyleViewProps & ReleaseViewProps & { phase: "quiz" | "result" | "delivery" };
+function StepView(props: Props) {
+  return props.phase === "quiz" ? <StyleView {...props} /> : <ReleaseView {...props} publishing={props.phase === "delivery"} />;
+}
 
 it('resizes the style settings with the keyboard and remembers it independently of other pages', () => {
   localStorage.clear();
@@ -66,7 +72,7 @@ it('drags the style boundary and saves the width only after releasing it', () =>
   }
 });
 
-function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>[0]> = {}) {
+function renderStyleStep(overrides: Partial<Parameters<typeof StepView>[0]> = {}) {
   const props = {
     phase: "quiz" as const,
     progress: "",
@@ -76,7 +82,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     resultResumeId: null,
     selectedTemplate: "warm-macaron-v1" as CurrentTemplateId,
     generated: null,
-    projectId: null,
+    projectId: "synthetic",
     projectPaid: false,
     isTouch: false,
     share: null,
@@ -94,7 +100,7 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     photoName: "",
     generatingAvatar: false,
     pixelAvatarAvailability: "disabled" as const,
-    onPhaseChange: vi.fn(),
+    onReturnToEditor: vi.fn(), onHome: vi.fn(), onUpload: vi.fn(), publishing: false,
     onPhoto: vi.fn(),
     onClearPhoto: vi.fn(),
     onSelectTemplate: vi.fn(),
@@ -111,13 +117,12 @@ function renderStyleStep(overrides: Partial<Parameters<typeof BuilderExperience>
     onCopyShare: vi.fn(),
     onRemoveShare: vi.fn(),
     onRemoveSavedShare: vi.fn(),
-    onRestartQuiz: vi.fn(),
+    onChangeTemplate: vi.fn(),
     ...overrides
   };
-  const view = render(<BuilderExperience {...props} />);
+  const view = render(<StepView {...props} />);
   const generate = () => screen.getByRole("button", { name: /生成我的 Showcase/ });
-  // 阶段由父组件通过 props 切换：模拟父组件响应 onPhaseChange 后的重渲染
-  const rerender = (next: Partial<typeof props>) => view.rerender(<BuilderExperience {...props} {...next} />);
+  const rerender = (next: Partial<typeof props>) => view.rerender(<StepView {...props} {...next} />);
   return { props, generate, rerender, unmount: view.unmount };
 }
 
@@ -140,112 +145,11 @@ it("detects a changed personal pixel role even when the base project is unchange
     projectPaid: true, restoredDelivery: true, share: { url: "/share/synthetic", id: "synthetic", expiresAt: Date.now() + 60_000 },
     shareSnapshot: publicationSnapshot(config) });
   expect(screen.queryByText("预览已更新，重新发布后将同步至原链接。")).not.toBeInTheDocument();
-  rerender({ pixelArtwork: { ...artwork, assetUrl: "data:image/png;base64,Yg==" } });
+  rerender({ generated: { ...config, heroArtwork: { ...artwork, assetUrl: "data:image/png;base64,Yg==" } } });
   expect(screen.getByText("预览已更新，重新发布后将同步至原链接。")).toBeVisible();
 });
 
-describe("BuilderExperience sample page", () => {
-  // 打开样例、切换模板和返回首页都会滚动；jsdom 没有实现 scrollTo，桩掉以免打印未实现提示
-  beforeEach(() => vi.stubGlobal("scrollTo", vi.fn()));
-  afterEach(() => vi.unstubAllGlobals());
-
-  // 「查看完整作品集样例」不再是旧皮肤的英文样例：同一份林予安内容，按首页选中的模板打开
-  it("opens the fictional portfolio on the template picked in the homepage comparison", () => {
-    const { props, rerender } = renderStyleStep({ phase: "landing" });
-    fireEvent.click(screen.getByRole("button", { name: "赛博科技" }));
-    fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
-    expect(props.onPhaseChange).toHaveBeenCalledWith("mock");
-    rerender({ phase: "mock" });
-    expect(screen.getByTestId("cyber-creator-page")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "你好，我是予安" })).toBeInTheDocument();
-  });
-
-  it("switches the sample between the three templates", () => {
-    renderStyleStep({ phase: "mock" });
-    const templates = within(screen.getByRole("group", { name: "样例模板" }));
-    const resume = createDemoShowcaseConfig("warm-macaron-v1").publicResume!;
-    const expectResumeDownload = () => {
-      // 按可访问名称直接定位链接，避开大型 PDF data URL 下的昂贵角色查询。
-      const download = screen.getByLabelText("下载简历", { selector: "a" });
-      expect(download.getAttribute("href") === resume.dataUrl).toBe(true);
-      expect(download).toHaveAttribute("download", resume.filename);
-    };
-    expect(templates.getByRole("button", { name: "暖调马卡龙" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("warm-macaron-page")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "林予安" })).toBeInTheDocument();
-    expectResumeDownload();
-
-    fireEvent.click(templates.getByRole("button", { name: "赛博科技" }));
-    expect(screen.getByTestId("cyber-creator-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("warm-macaron-page")).not.toBeInTheDocument();
-    // 样例配图来自仓库内置的插图
-    expect(document.querySelector('img[src="/sample/route.svg"]')).toBeInTheDocument();
-    expectResumeDownload();
-
-    fireEvent.click(templates.getByRole("button", { name: "像素世界风" }));
-    expect(screen.getByTestId("pixel-world-page")).toBeInTheDocument();
-    expect(screen.queryByTestId("cyber-creator-page")).not.toBeInTheDocument();
-    expectResumeDownload();
-  });
-
-  // 像素样例的荣誉奖项是档案柜：样例要带足记录，堆叠窗口、切换、级别筛选和清单才有内容可演示
-  it("shows a stacked award archive with level filters on the pixel sample", () => {
-    renderStyleStep({ phase: "mock" });
-    fireEvent.click(within(screen.getByRole("group", { name: "样例模板" })).getByRole("button", { name: "像素世界风" }));
-    const region = screen.getByRole("region", { name: "荣誉奖项" });
-    expect(region).toHaveTextContent("4 条荣誉记录");
-    expect(region.querySelectorAll(".pixel-award-window")).toHaveLength(3);
-    const levels = within(region).getByRole("combobox", { name: "筛选荣誉级别" });
-    expect(within(levels).getAllByRole("option").map(option => option.textContent)).toEqual(["全部", "国家级", "省级", "校级", "其他"]);
-    fireEvent.click(within(region).getByRole("button", { name: "下一条荣誉" }));
-    expect(within(region).getByRole("heading", { name: "省级高校设计作品展" })).toBeVisible();
-    fireEvent.change(levels, { target: { value: "国家级" } });
-    expect(within(region).getByRole("heading", { name: "全国高校信息设计竞赛" })).toBeVisible();
-    fireEvent.click(within(region).getByRole("button", { name: "全部记录" }));
-    // 清单跟随当前筛选：国家级只剩 1 条，切回全部才是完整的 4 条
-    expect(region.querySelectorAll(".pixel-award-list > li")).toHaveLength(1);
-    fireEvent.change(levels, { target: { value: "全部" } });
-    expect(region.querySelectorAll(".pixel-award-list > li")).toHaveLength(4);
-  });
-
-  // 同一份荣誉在另外两个模板上完整列出：样例换了模板也不丢记录
-  it("lists every sample award on the cyber and macaron templates", () => {
-    const titles = createDemoShowcaseConfig("pixel-world-v1").content.resume.sections
-      .find(section => section.kind === "awards")?.items.map(item => item.title) ?? [];
-    expect(titles).toHaveLength(4);
-    renderStyleStep({ phase: "mock" });
-    const templates = within(screen.getByRole("group", { name: "样例模板" }));
-    for (const [name, testId] of [["暖调马卡龙", "warm-macaron-page"], ["赛博科技", "cyber-creator-page"]] as const) {
-      fireEvent.click(templates.getByRole("button", { name }));
-      expect(screen.getByTestId(testId)).toBeInTheDocument();
-      for (const title of titles) expect(screen.getByRole("heading", { name: title })).toBeVisible();
-    }
-  });
-
-  // 从样例幕点进来，返回时落回样例幕，而不是长卷顶部
-  it("returns to the homepage sample scene", async () => {
-    const { props } = renderStyleStep({ phase: "mock" });
-    try {
-      fireEvent.click(screen.getByRole("button", { name: /返回生成器/ }));
-      expect(props.onPhaseChange).toHaveBeenCalledWith("landing");
-      expect(window.location.hash).toBe("#design");
-      // 落点滚动推迟到下一帧：等它执行完再恢复桩
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-    } finally {
-      window.history.replaceState(null, "", "/");
-    }
-  });
-
-  // 旧样例的皮肤切换面板随旧样例一起下线
-  it("drops the legacy skin switch panel", () => {
-    renderStyleStep({ phase: "mock" });
-    expect(screen.queryByText(/LIVE PREVIEW|Config-driven showcase demo/)).toBeNull();
-    expect(screen.queryByRole("complementary", { name: "Preview skin selector" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: /Alex Morgan/i })).toBeNull();
-  });
-});
-
-describe("BuilderExperience photo gating", () => {
+describe("StepView photo gating", () => {
   it("opens the macaron direct photo picker without the vendor gate and keeps generate enabled", () => {
     const { generate } = renderStyleStep({ selectedTemplate: "warm-macaron-v1", pixelAvatarAvailability: "disabled",
       photoDataUrl: "data:image/png;base64,aGVsbG8=", photoName: "me.png" });
@@ -308,7 +212,7 @@ describe("BuilderExperience photo gating", () => {
   });
 });
 
-describe("BuilderExperience preset handover", () => {
+describe("StepView preset handover", () => {
   it("lists three presets after retiring minimal and bold", () => {
     renderStyleStep();
     const presets = Array.from(document.querySelectorAll("[data-preset]"));
@@ -430,7 +334,7 @@ describe("BuilderExperience preset handover", () => {
   });
 });
 
-describe("BuilderExperience result actions", () => {
+describe("StepView result actions", () => {
   it("places preview and editing actions around the two panels", () => {
     const generated = createDemoShowcaseConfig("warm-macaron-v1");
     const { props } = renderStyleStep({ phase: "result", generated, resultResumeId: "resume_synthetic",
@@ -447,11 +351,11 @@ describe("BuilderExperience result actions", () => {
     expect(screen.getByRole("tabpanel")).toHaveTextContent(/^更换模板$/);
     fireEvent.click(changeTemplate);
     fireEvent.click(within(document.querySelector<HTMLElement>(".workflow-nav")!).getByRole("button", { name: "回到上一步" }));
-    expect(props.onRestartQuiz).toHaveBeenCalledTimes(2);
+    expect(props.onChangeTemplate).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("BuilderExperience result layout", () => {
+describe("StepView result layout", () => {
   // 结果页与编辑页一样能拖动两栏边界：分割条挂在编辑面板左外侧，宽度记在结果页自己的键下
   it("splits the preview and the editing panel with a splitter that widens the panel", () => {
     localStorage.removeItem(RESULT_INSPECTOR_WIDTH_KEY);

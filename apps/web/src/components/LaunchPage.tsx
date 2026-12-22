@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import type { TemplateId } from "../../../../packages/contracts/src/config";
-import { demoTemplates } from "../demo/showcaseDemo";
+import { demoTemplates } from "../demo/templates";
 import type { Offer } from "../lib/paymentApi";
 import { useJourneyNavigation } from "./useJourneyNavigation";
 import { HomeEngagement } from "./HomeEngagement";
@@ -13,8 +14,6 @@ type LaunchPageProps = {
   projectCount: number;
   offer?: Offer | null;
   onProjects: () => void;
-  // 带上对比场景当前选中的模板：完整样例按同一模板打开
-  onSample: (templateId: TemplateId) => void;
 };
 
 const navigation = [
@@ -101,7 +100,7 @@ function IntroScene() {
         <h1 id="journey-title" tabIndex={-1}>你的经历，<br />值得<em>被看见。</em></h1>
         <p>上传个人简历，自由补充板块细节，生成专属于你的动态网站，快来开启创作之旅吧~</p>
         {/* 设计稿 demo 里此按钮会展开示例流程；产品里与顶部按钮一样进入 /upload */}
-        <a className="journey-hero-entry" href="/upload">开始制作作品集 →</a>
+        <Link className="journey-hero-entry" href="/upload">开始制作作品集 →</Link>
       </div>
       <div className="journey-assembled journey-paper" aria-label="由简历整理的作品集样张">
         <small>个人作品集</small>
@@ -164,7 +163,7 @@ function PortfolioSheet({ template }: { template?: (typeof demoTemplates)[number
   </div>;
 }
 
-function ComparisonScene({ onSample }: { onSample: (templateId: TemplateId) => void }) {
+function ComparisonScene() {
   // 首页对比场景默认选中暖调马卡龙，与 demo 默认草稿同步。
   const [templateId, setTemplateId] = useState<TemplateId>("warm-macaron-v1");
   const [reveal, setReveal] = useState(65);
@@ -197,9 +196,6 @@ function ComparisonScene({ onSample }: { onSample: (templateId: TemplateId) => v
       </div>
     </div>
     <p className="journey-comparison-caption">切换风格，内容保留。<br />拖动滑杆，比较前后效果。</p>
-    <div className="journey-comparison-actions">
-      <button type="button" className="journey-link" onClick={() => onSample(templateId)}>查看完整作品集样例</button>
-    </div>
     </div>
     <ExploreNext target="check" />
   </section>;
@@ -309,7 +305,7 @@ function Tips({ offer }: { offer?: Offer | null }) {
   </section>;
 }
 
-export function LaunchPage({ projectCount, offer, onProjects, onSample }: LaunchPageProps) {
+export function LaunchPage({ projectCount, offer, onProjects }: LaunchPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const { active, navigate } = useJourneyNavigation(root);
 
@@ -327,14 +323,14 @@ export function LaunchPage({ projectCount, offer, onProjects, onSample }: Launch
       <div className="journey-header-actions">
         <button type="button" className="journey-button" onClick={onProjects}
           aria-label={`我的项目，共 ${projectCount} 个`}>我的项目</button>
-        <a className="journey-button journey-button--primary" href="/upload">开始制作 →</a>
+        <Link className="journey-button journey-button--primary" href="/upload">开始制作 →</Link>
       </div>
     </header>
 
     <main>
       <IntroScene />
       <FeatureOverview />
-      <ComparisonScene onSample={onSample} />
+      <ComparisonScene />
       <EvidenceScene />
       <Tips offer={offer} />
     </main>

@@ -86,6 +86,19 @@ Web 监听宿主机 `127.0.0.1:8787`，Agent 不发布端口。由服务器上�
 2. 只在 Agent 的 `.env.agent` 中配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，确保 Agent 能访问 Cloudflare Workers AI。生产部署使用现有 Compose 项目名执行上文的更新命令；仅改环境变量时也需重建对应容器，不要删除卷。
 3. 用有效会话检查 `GET /api/avatar-styles`：始终返回 `cyber-lofi-print-v1`，开启时额外返回 `pixel-halfbody-v1`。再用获准传输的合成肖像完成一次像素头像生成，检查保存后重新打开、正式分享、GitHub Pages 和单文件 HTML 均保留同一个人角色，临时资产到期清理后仍可交付；未选择照片时检查默认角色。目录可见不代表 Cloudflare 凭据、额度或网络已验证；上线后关注供应商错误率与用量。设为 `0` 并重建 Web 容器可停止接收新头像任务，不取消已入队任务。
 
+### 公开作品地址与日志
+
+部署新版 Web 前，在现有 Nginx 站点中保护 `/share/` 与 `/api/shares/`（含媒体路径）。分享令牌现在会出现在请求路径中。对这两类请求关闭访问日志，或者在日志采集前脱敏。若已有单独的代理 location，在对应块内设置 `access_log off;`，保留原有转发头与上游。共用 location 可在 `http` 中定义以下变量，将 `if=$bup_loggable` 加到该站点的每条现有 `access_log` 指令末尾。
+
+```nginx
+map $request_uri $bup_loggable {
+    default 1;
+    ~^/(?:share|api/shares)/ 0;
+}
+```
+
+同时检查 CDN、代理错误日志、APM 和浏览统计，避免记录完整 URL、Referer 或令牌。不要在 CDN 或代理缓存上述路径。Web 对公开页面返回 `Referrer-Policy: no-referrer` 和禁止存储的缓存策略。使用合成项目验证旧入口跳转、新地址直达、撤销后刷新失效，以及日志中没有令牌。更新 Nginx 后先运行 `nginx -t`，通过后再重载。
+
 ### GitHub Pages 授权与验收
 
 1. 在 GitHub Developer settings 注册 OAuth App。Homepage URL 填 BuildURProfile 公网地址，Authorization callback URL 填同一 HTTPS origin 加 `/api/github-pages/callback`。本机联调可注册独立的测试 OAuth App，并填写实际访问的 loopback 地址，例如 `http://127.0.0.1:5173/api/github-pages/callback`。 [GitHub OAuth App 注册](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)

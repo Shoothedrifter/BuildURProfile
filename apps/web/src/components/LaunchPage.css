@@ -101,18 +101,6 @@
   background: var(--journey-peach);
   box-shadow: 3px 3px 0 var(--journey-ink);
 }
-.journey-link {
-  width: fit-content;
-  border: 0;
-  padding: 4px 0;
-  background: none;
-  color: var(--journey-accent);
-  font-size: 14px;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  cursor: pointer;
-}
 @media (hover: hover) {
   .journey-button:hover { background: var(--journey-soft); }
   .journey-button--primary:hover, .journey-button[aria-pressed="true"]:hover { background: #ffb187; }
@@ -438,7 +426,6 @@
 /* 模板按钮照设计稿 .template-buttons button：12px 常规字重，选中态 2px 硬阴影 */
 .journey-template-options .journey-button { padding: 9px 16px; font-size: 12px; font-weight: 400; }
 .journey-template-options .journey-button[aria-pressed="true"] { box-shadow: 2px 2px 0 var(--journey-ink); }
-.journey-comparison-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; }
 
 .journey-inspect {
   --lens-size: 180px;
@@ -606,3 +593,16 @@
   .journey-support-like { min-height: 44px; padding: 8px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .journey-explore-next, .journey-home button { transition: none; } }
+
+.journey-recovery {
+  position: fixed;
+  z-index: 21;
+  inset: auto 16px 20px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  background: #fffaf5;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 12px 16px;
+}

@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { routes } from "../lib/routes";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RESUME_MAX_PAGES } from "../../../../packages/contracts/src/resume-input.mjs";
 import { resumeApi } from "../lib/resumeApi";
@@ -76,6 +79,7 @@ const VALIDATION_CODES = new Set(["FILE_TOO_LARGE", "PDF_PAGE_LIMIT", "PDF_ENCRY
 export function ResumeUpload({ renderLayout }: {
   renderLayout?: (content: ReactNode, parsing: boolean, cancel: () => void) => ReactNode;
 } = {}) {
+  const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
   const [resumeId, setResumeId] = useState<string | null>(null);
@@ -141,7 +145,7 @@ export function ResumeUpload({ renderLayout }: {
         }
         if (next.status === "SUCCEEDED") {
           if (sessionStarted.current) {
-            window.location.assign(`/editor/${encodeURIComponent(resumeId)}`);
+            router.push(routes.editor(resumeId));
             return;
           }
           setBusy(false);
@@ -458,7 +462,7 @@ export function ResumeUpload({ renderLayout }: {
               <strong>上次解析已完成</strong>
               <span>可继续核对这份草稿，或选择新 PDF 重新上传</span>
             </div>
-            <a className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</a>
+            <Link className="proof-button proof-button--primary" href={`/editor/${encodeURIComponent(doneResumeId)}`}>继续核对 · 打开编辑器 →</Link>
           </div>}
         </div>
         <aside className="proof-upload-side">

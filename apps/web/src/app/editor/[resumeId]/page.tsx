@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { routes } from "../../../lib/routes";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { projectConfirmedResumeV3, readSiteIdentityFacts, RESUME_MODULE_MAPPING } from "../../../../../../packages/contracts/src/resume-draft";
@@ -48,6 +51,7 @@ type DialogState = null | { kind: "removeResume" }
   | { kind: "saveFailed"; detail: string; retryStyle: boolean };
 
 export default function ResumeEditorPage({ params }: { params: Promise<{ resumeId: string }> }) {
+  const router = useRouter();
   const [resumeId, setResumeId] = useState("");
   const [draft, setDraft] = useState<ResumeDraftV2 | null>(null);
   const draftRef = useRef(draft);
@@ -202,7 +206,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       const anchor=target.closest('a[href]');
       if(!anchor||anchor.getAttribute('href')?.startsWith('#')||anchor.getAttribute('target')==='_blank')return;
       const href=(anchor as HTMLAnchorElement).href;
-      if(!href.startsWith(window.location.origin))return;
+      if(new URL(href).origin !== window.location.origin)return;
       if(!['dirty','saving','offline','conflict','invalid'].includes(autosaveRef.current?.status()??''))return;
       event.preventDefault();event.stopPropagation();setDialog({kind:'leave',href});
     };
@@ -368,7 +372,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       await autosaveRef.current?.flush(normalized);
       if(autosaveRef.current?.status()!=='saved')throw new Error('REVISION_CONFLICT');
       setDialog(null);
-      if (continueToStyle){allowLeaveRef.current=true;window.location.assign(`/style/${encodeURIComponent(resumeId)}`);}
+      if (continueToStyle){allowLeaveRef.current=true;router.push(routes.style(resumeId));}
       else setSaveFeedback(alreadySaved ? "草稿已保存，无待保存修改。" : "草稿已保存。");
     } catch (cause) {
       // 保存失败走挽留弹窗：改动仍在页面上，可一键重试或继续编辑
@@ -419,7 +423,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       if(cacheScopeRef.current)void removeLocalDelta(cacheScopeRef.current,resumeId).catch(()=>{});
       sessionStorage.removeItem("burp-agent-resume-id");
       sessionStorage.removeItem("burp-agent-file-id");
-      window.location.assign("/upload");
+      router.push(routes.upload);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "删除失败。");
       setBusy(false); setDialog(null);
@@ -519,7 +523,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   };
 
   if (!draft && error) return <WorkflowChrome phase="confirm"
-    action={<a className="proof-button" href="/upload">回到上一步</a>}>
+    action={<Link className="proof-button" href="/upload">回到上一步</Link>}>
     <section className="proof-step-page">
       <ProofCard className="proof-error-card">
         <h1>简历不存在或已过期</h1>
@@ -535,7 +539,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
   return <WorkflowChrome phase="confirm"
     // ⑨ 返回 / 保存草稿 / 重新解析并入顶栏小号按钮，页面不再保留独立状态行；保存状态进底部确认栏摘要
     action={<>
-      <a className="proof-button proof-button--sm" href="/upload">回到上一步</a>
+      <Link className="proof-button proof-button--sm" href="/upload">回到上一步</Link>
       <ProofButton className="proof-button--sm" disabled={busy || !draft} onClick={() => void save()}>保存草稿</ProofButton>
       <ProofButton className="proof-button--sm" disabled={busy || !draft || !!candidateTaskId}
         onClick={()=>setDialog({kind:'reparseCandidate'})}>重新解析原 PDF</ProofButton>
@@ -697,7 +701,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ resumeI
       onClose={() => setDialog(null)} />
     <ConfirmDialog open={dialog?.kind==='leave'} title="离开当前编辑页"
       description="尚有未保存修改。本机副本会保留到原 PDF 到期；离开前可继续编辑并重试保存。"
-      confirmLabel="保留副本并离开" onConfirm={()=>{if(dialog?.kind==='leave'){allowLeaveRef.current=true;window.location.assign(dialog.href);}}}
+      confirmLabel="保留副本并离开" onConfirm={()=>{if(dialog?.kind==='leave'){allowLeaveRef.current=true;router.push(dialog.href);}}}
       onClose={()=>setDialog(null)} />
   </WorkflowChrome>;
 }

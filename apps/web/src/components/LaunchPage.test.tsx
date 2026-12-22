@@ -5,7 +5,7 @@ import { LaunchPage } from "./LaunchPage";
 vi.mock("./HomeEngagement", () => ({ HomeEngagement: () => <span aria-label="首页统计" /> }));
 
 function renderLaunchPage() {
-  const actions = { onProjects: vi.fn(), onSample: vi.fn() };
+  const actions = { onProjects: vi.fn() };
   return { ...render(<LaunchPage projectCount={2} {...actions} />), actions };
 }
 
@@ -42,12 +42,8 @@ describe("LaunchPage", () => {
     expect(screen.queryByText(/将 PDF 拖到这里/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "上传并解析简历" })).not.toBeInTheDocument();
 
-    // 完整样例按对比场景当前选中的模板打开：默认暖调马卡龙，切换后随之变化
-    fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
-    expect(actions.onSample).toHaveBeenCalledWith("warm-macaron-v1");
     fireEvent.click(screen.getByRole("button", { name: "像素世界风" }));
-    fireEvent.click(screen.getByRole("button", { name: "查看完整作品集样例" }));
-    expect(actions.onSample).toHaveBeenLastCalledWith("pixel-world-v1");
+    expect(screen.getByRole("button", { name: "像素世界风" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "我的项目，共 2 个" }));
     expect(actions.onProjects).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: /浏览器解析/ })).not.toBeInTheDocument();
@@ -178,7 +174,7 @@ describe("LaunchPage", () => {
     expect(scene.getByText("作品集样例 · 网站风格")).toBeInTheDocument();
     expect(scene.queryByText("拖动滑杆对比排版，切换模板时保留同一份示例内容。")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "试着编辑样例 ↓" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "查看完整作品集样例" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "查看完整作品集样例" })).toBeNull();
   });
 
   it("toggles the evidence magnifier's pinned state", () => {
@@ -237,7 +233,7 @@ it("reveals a next-screen link only after the scrollable screen content reaches 
 });
 
 it("uses the confirmed production offer and avoids displaying a sandbox price as the public price", () => {
-  const actions = { onProjects: vi.fn(), onSample: vi.fn() };
+  const actions = { onProjects: vi.fn() };
   const offer = { configured: true, mode: "production" as const, priceFen: 299, priceYuan: "2.99", service: "", shareDays: 7 };
   const { rerender } = render(<LaunchPage projectCount={0} {...actions} offer={offer} />);
   expect(screen.getByText(/每个项目 ¥2.99/)).toBeInTheDocument();

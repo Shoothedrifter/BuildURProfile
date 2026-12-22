@@ -16,7 +16,7 @@ async function request<T>(path: string, method = "GET", body?: unknown, refreshS
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(data.error ?? `请求失败（${response.status}）。`);
+    throw Object.assign(new Error(data.error ?? `请求失败（${response.status}）。`), { status: response.status });
   }
   return response.json() as Promise<T>;
 }

@@ -11,6 +11,14 @@ export type GenerationStatus = "QUEUED" | "RUNNING" | "CANCELLING";
 // Retain the old key so a task started before this migration can still be restored.
 const savedTaskKey = "burp-avatar-task";
 
+const taskKey = (resumeId?: string) => resumeId ? "burp-base-task:" + resumeId : savedTaskKey;
+// Each route owns its polling loop. Leaving stops observation, not the server task.
+const observers = new Map<string, symbol>();
+function observe(key: string) {
+  const observer = Symbol();
+  observers.set(key, observer);
+  return observer;
+}
 let generationEpoch = 0;
 function requireCurrent(epoch: number): void {
   if (epoch !== generationEpoch) throw new Error("肖像任务已取消。");
@@ -27,21 +35,25 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function retainTaskOrCancel(id: string, epoch: number): Promise<void> {
-  if (epoch !== generationEpoch) {
+async function retainTaskOrCancel(id: string, epoch: number, key: string, observer: symbol): Promise<void> {
+  if (epoch !== generationEpoch || (observers.has(key) && observers.get(key) !== observer)) {
     // The task may have been queued while the user switched input. Cancel it
     // before it can consume an image API call.
     await request(`/api/generations/${encodeURIComponent(id)}/cancel`, {}).catch(() => {});
     throw new Error("肖像任务已取消。");
   }
-  sessionStorage.setItem(savedTaskKey, id);
+  sessionStorage.setItem(key, id);
 }
 
 type GenerationTask = { projectId?: string; resumeId?: string; status: string; error?: string; heroArtwork?: HeroArtwork; config?: DesignConfig };
-async function waitForTask(id: string, epoch: number, onStatus?: (status: GenerationStatus) => void, signal?: AbortSignal): Promise<GenerationResult> {
-  const assertCurrent = () => signal ? signal.throwIfAborted() : requireCurrent(epoch);
+async function waitForTask(id: string, epoch: number, onStatus?: (status: GenerationStatus) => void, signal?: AbortSignal, key = savedTaskKey, observer?: symbol): Promise<GenerationResult> {
+  const assertCurrent = () => {
+    if (observer && observers.get(key) !== observer) throw new Error("已停止查询该作品。");
+    if (signal) signal.throwIfAborted();
+    else requireCurrent(epoch);
+  };
   const forgetTask = () => {
-    if (!signal && sessionStorage.getItem(savedTaskKey) === id) sessionStorage.removeItem(savedTaskKey);
+    if (!signal && sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
   };
   // Local image generation may legitimately take longer than five minutes on Apple Silicon.
   const deadline = Date.now() + 35 * 60 * 1000;
@@ -81,7 +93,8 @@ async function waitForTask(id: string, epoch: number, onStatus?: (status: Genera
 }
 
 export const generationApi = {
-  canResumeGeneration(): boolean { return Boolean(sessionStorage.getItem(savedTaskKey)); },
+  stopPolling(resumeId?: string) { observers.delete(taskKey(resumeId)); },
+  canResumeGeneration(resumeId?: string): boolean { return Boolean(sessionStorage.getItem(taskKey(resumeId))); },
   async pixelAvatarEnabled(): Promise<boolean> {
     const data = await request<{ styles: { id: string }[] }>("/api/avatar-styles");
     return data.styles.some(style => style.id === PIXEL_AVATAR_STYLE_ID);
@@ -118,6 +131,8 @@ export const generationApi = {
     onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult> {
     const epoch = generationEpoch;
     const input = validateResumeGenerationRequest({ ...brief, idempotencyKey: crypto.randomUUID() });
+    const key = taskKey(input.resumeId);
+    const observer = observe(key);
     let photoAssetId: string | null = null;
     if (portrait) {
       if (input.templateId !== "warm-macaron-v1") throw new Error("原图直出仅支持暖调马卡龙模板。");
@@ -128,19 +143,20 @@ export const generationApi = {
     const task = await request<{ id: string }>("/api/generations", {
       ...input, portraitAssetId: null, ...(photoAssetId ? { photoAssetId } : {})
     });
-    await retainTaskOrCancel(task.id, epoch);
-    return waitForTask(task.id, epoch, onStatus);
+    await retainTaskOrCancel(task.id, epoch, key, observer);
+    return waitForTask(task.id, epoch, onStatus, undefined, key, observer);
   },
-  async resumeGeneration(onStatus?: (status: GenerationStatus) => void): Promise<GenerationResult | null> {
-    const id = sessionStorage.getItem(savedTaskKey);
+  async resumeGeneration(onStatus?: (status: GenerationStatus) => void, resumeId?: string): Promise<GenerationResult | null> {
+    const id = sessionStorage.getItem(taskKey(resumeId));
     if (!id) return null;
-    const result = await waitForTask(id, generationEpoch, onStatus);
+    const result = await waitForTask(id, generationEpoch, onStatus, undefined, taskKey(resumeId), observe(taskKey(resumeId)));
     return result.projectId ? result : { ...result, restoredTaskId: id };
   },
-  async cancelSavedGeneration(): Promise<{ status: string } | null> {
-    const id = sessionStorage.getItem(savedTaskKey);
-    generationEpoch++;
-    sessionStorage.removeItem(savedTaskKey);
+  async cancelSavedGeneration(resumeId?: string): Promise<{ status: string } | null> {
+    const id = sessionStorage.getItem(taskKey(resumeId));
+    if (!resumeId) generationEpoch++;
+    observe(taskKey(resumeId));
+    sessionStorage.removeItem(taskKey(resumeId));
     if (!id) return null;
     try { return await request<{ status: string }>(`/api/generations/${encodeURIComponent(id)}/cancel`, {}); }
     catch { return null; }

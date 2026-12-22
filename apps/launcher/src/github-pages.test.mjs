@@ -167,7 +167,7 @@ test("paid project publishes only after the expected GH build and HTML are publi
   assert.equal((await outsider(callback)).status, 400);
   const response = await owner(callback);
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), `/?github_deployment=${task.id}#work`);
+  assert.equal(response.headers.get("location"), `/release/${project.id}?github_deployment=${task.id}`);
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   assert.equal((await owner(callback)).status, 400);
   assert.equal((await outsider(`/api/github-pages/${task.id}`)).status, 404);

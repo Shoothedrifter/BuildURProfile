@@ -5,7 +5,7 @@ import { normalizeResumeDraft, projectConfirmedResumeV3 } from '../../../package
 import { validateResumeGenerationRequest, type CurrentTemplateId } from '../../../packages/contracts/src/generation-request';
 import { templateToConfig } from '../../../packages/skills/src/mapping';
 import fixture from '../../../packages/contracts/fixtures/resume-draft.v1.json';
-import App from './App';
+import App from './test/TestRouter';
 import { generationApi } from './lib/generationApi';
 
 // Keep App, SDK, projection and renderers real. Only the HTTP transport and
@@ -29,7 +29,7 @@ for (const [templateId, label, renderer] of [
 ] as const) {
   it(`actual SDK carries selected ${templateId} from saved draft to its renderer`, async () => {
     const submitted = connectTransport(templateId);
-    render(<StrictMode><App initialPhase="quiz" styleResumeId="resume_synthetic" /></StrictMode>);
+    render(<StrictMode><App /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: label }));
     fireEvent.click(screen.getByRole('button', { name: /生成我的 Showcase/ }));
     expect(await screen.findByTestId(renderer)).toHaveTextContent('合成用户');
@@ -43,7 +43,7 @@ for (const [templateId, label, renderer] of [
 
 it('macaron photo selection reaches the real SDK upload and renders the saved direct photo', async () => {
   const submitted = connectTransport('warm-macaron-v1');
-  render(<StrictMode><App initialPhase="quiz" styleResumeId="resume_synthetic" /></StrictMode>);
+  render(<StrictMode><App /></StrictMode>);
   await screen.findByRole('button', { name: '暖调马卡龙' });
   // 默认选中的是像素世界风，马卡龙的照片直出链路要先点马卡龙卡
   fireEvent.click(screen.getByRole('button', { name: '暖调马卡龙' }));

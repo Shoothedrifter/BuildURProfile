@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { RESUME_KINDS } from "../../../../packages/contracts/src/resume-v2.mjs";
 import { validPublicResume } from "../../../../packages/contracts/src/public-resume.mjs";
 import { awardMetadata } from "../lib/pixelAwards";
-import { createDemoShowcaseConfig, demoTemplates, resolveSampleImage } from "./showcaseDemo";
+import { createDemoShowcaseConfig, resolveSampleImage } from "./showcaseDemo";
+import { demoTemplates } from "./templates";
 
 describe("sample showcase", () => {
   // 样例是虚构人物林予安的完整简历：三个模板共用同一份内容，模块齐全才能看出各模板的版式差异

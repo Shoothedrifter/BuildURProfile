@@ -68,27 +68,10 @@ async function openFirstProject(draft: unknown, { strict = true }: { strict?: bo
 // 第一次保存草稿时，项目经历第一条的实际落盘内容
 const savedProject = () => vi.mocked(resumeApi.save).mock.calls[0][1].sections[5].items[0];
 
-// jsdom 挂在 window 上的虚拟控制台（私有）：只用到接手 jsdomError 所需的三个方法
-type VirtualConsole = {
-  listeners(event: string): ((error: Error) => void)[];
-  removeAllListeners(event: string): unknown;
-  on(event: string, listener: (error: Error) => void): unknown;
-};
-// 「确认并选择风格」会跳转 /style/:id。jsdom 的 location.assign 无法替身（实例上不可重定义），导航只会在
-// 虚拟控制台报「未实现」。run 里触发跳转后，这里既确认页面确实发起了导航，也不让这条消息漏进测试输出
 async function expectNavigation(run: () => Promise<void>) {
-  const virtualConsole = (window as unknown as { _virtualConsole: VirtualConsole })._virtualConsole;
-  const forwarded = virtualConsole.listeners("jsdomError");
-  virtualConsole.removeAllListeners("jsdomError");
-  const jsdomErrors: string[] = [];
-  virtualConsole.on("jsdomError", (error) => jsdomErrors.push(error.message));
-  try {
-    await run();
-    await waitFor(() => expect(jsdomErrors.join("\n")).toMatch(/navigation/));
-  } finally {
-    virtualConsole.removeAllListeners("jsdomError");
-    for (const listener of forwarded) virtualConsole.on("jsdomError", listener);
-  }
+  window.history.replaceState(null, "", "/editor/resume-1");
+  await run();
+  await waitFor(() => expect(window.location.pathname).toBe("/style/resume-1"));
 }
 
 beforeEach(() => {

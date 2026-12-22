@@ -272,7 +272,7 @@ export function createGitHubPagesService({ db, service, config, renderHtml, fetc
     } catch (error) {
       await recordFailure(record.id, error);
     }
-    return `/?github_deployment=${encode(record.id)}#work`;
+    return `/release/${encode(record.project_id)}?github_deployment=${encode(record.id)}`;
   }
 
   async function list(sessionId, projectId) {

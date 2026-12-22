@@ -20,3 +20,18 @@ if (typeof globalThis.localStorage?.setItem !== "function") {
     Object.defineProperty(target, "localStorage", { value: storage, configurable: true, writable: true });
   }
 }
+
+import { vi } from "vitest";
+
+vi.mock("next/navigation", () => {
+  function navigate(url: string, replace: boolean) {
+    window.history[replace ? "replaceState" : "pushState"](null, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+  const router = {
+    push: (url: string) => navigate(url, false),
+    replace: (url: string) => navigate(url, true),
+    back: () => window.history.back()
+  };
+  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(location.search) };
+});

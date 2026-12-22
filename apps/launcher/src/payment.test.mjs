@@ -721,6 +721,7 @@ test("HTTP flow protects publication and download, then delivers both after veri
       body: new URLSearchParams(paidNotice(checkout)) });
     assert.equal(await notification.text(), "success");
     const share = await (await post(`/api/projects/${project.id}/publish`)).json();
+    assert.equal(share.url, `${merchant.publicBaseUrl}/share/${share.token}`);
     const publicRead = await fetch(`${base}/api/shares/${share.token}`);
     assert.equal(publicRead.status, 200);
     assert.equal((await publicRead.json()).config.content.profile.name, config.content.profile.name);

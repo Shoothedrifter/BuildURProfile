@@ -276,3 +276,34 @@ it('restores a historical successful task without a project until first save', a
   expect(await generationApi.resumeGeneration()).toEqual({ config: rawConfig, restoredTaskId: 'legacy-task' });
   expect(sessionStorage.getItem('burp-avatar-task')).toBe('legacy-task');
 });
+
+it("restores only the task for the selected resume and leaves older pointers untouched", async () => {
+  sessionStorage.setItem("burp-base-task:one", "first");
+  sessionStorage.setItem("burp-base-task:two", "second");
+  sessionStorage.setItem("burp-avatar-task", "legacy");
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === "/api/session") return Response.json({ csrfToken: "csrf" });
+    if (path === "/api/generations/first") return Response.json({ status: "SUCCEEDED", config: rawConfig, projectId: "owned" });
+    if (path === "/api/projects/owned") return Response.json({ id: "owned", revision: 2, config: rawConfig, resumeId: "one", paid: false });
+    throw Error("Unexpected request: " + path);
+  }));
+  expect(await generationApi.resumeGeneration(undefined, "missing")).toBeNull();
+  expect(await generationApi.resumeGeneration(undefined, "one")).toMatchObject({ projectId: "owned" });
+  expect(generationApi.canResumeGeneration("one")).toBe(false);
+  expect(generationApi.canResumeGeneration("two")).toBe(true);
+  expect(sessionStorage.getItem("burp-avatar-task")).toBe("legacy");
+});
+
+it("leaves a recoverable pointer when the style route unmounts during polling", async () => {
+  sessionStorage.setItem("burp-base-task:leaving", "in-flight");
+  let resolve!: (response: Response) => void;
+  const status = new Promise<Response>(done => { resolve = done; });
+  vi.stubGlobal("fetch", vi.fn(async (path: string) =>
+    path === "/api/session" ? Response.json({ csrfToken: "csrf" }) : status));
+  const pending = generationApi.resumeGeneration(undefined, "leaving");
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/generations/in-flight", expect.anything()));
+  generationApi.stopPolling("leaving");
+  resolve(Response.json({ status: "SUCCEEDED", config: rawConfig, projectId: "project" }));
+  await expect(pending).rejects.toThrow("已停止查询");
+  expect(generationApi.canResumeGeneration("leaving")).toBe(true);
+});

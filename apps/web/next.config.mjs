@@ -9,6 +9,12 @@ const nextConfig = {
     "@buildurprofile/storage"
   ],
   serverExternalPackages: ["alipay-sdk", "image-size", "subset-font", "pg"],
+  async headers() {
+    return [{ source: "/share/:token", headers: [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "private, no-store" }
+    ] }];
+  },
   async rewrites() {
     return [
       {

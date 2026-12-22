@@ -3,11 +3,6 @@ import { resumeDisplayContent } from "../../../../packages/contracts/src/resume-
 import { templateToConfig } from "../../../../packages/skills/src/mapping";
 import sampleResume from "./sampleResume.json";
 
-export const demoTemplates: readonly { id: TemplateId; name: string; background: string; foreground: string }[] = [
-  { id: "cyber-creator-v1", name: "赛博科技", background: "#152337", foreground: "#d6e9ff" },
-  { id: "pixel-world-v1", name: "像素世界风", background: "#091d22", foreground: "#d3ff9c" },
-  { id: "warm-macaron-v1", name: "暖调马卡龙", background: "#FED2BC", foreground: "#4A3840" }
-];
 
 // 样例配图是仓库内置的抽象插图：按条目的 imageId 解析成静态文件地址
 const sampleImages: Record<string, string> = {
