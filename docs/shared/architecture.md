@@ -32,7 +32,7 @@ Next.js Route Handlers（apps/web/src/app/api & src/server）
 
 新 Agent 简历使用 `GenerationBriefV4` / `DesignConfigV4`，其 `resume-v3.sections` 按用户确认顺序保存十模块条目，以及补充文字、命名链接和图片 ID。服务端按会话读取 `resumeId/revision` 对应草稿并重新投影；客户端不能自报新版本 content。Python 再做严格校验。兼容字段 `profile/projects/...` 从条目派生，作品渲染不重复展示兼容副本。
 
-三个固定模板共用 `python-agent-v12` 及 `design.template.v2`、`resume.compose.v5`、`artifact.qa.v4`。赛博头像和像素头像分别由 `python-agent-v6` 与 `python-agent-v11` 处理。版本化 Schema 位于 `packages/contracts/schema`，Python 模型位于 `apps/agent/src/buildurprofile_agent/contracts.py`。
+三个固定模板共用 `python-agent-v12` 及 `design.template.v2`、`resume.compose.v5`、`artifact.qa.v4`。新赛博头像和像素头像分别由 `python-agent-v13` 与 `python-agent-v11` 处理。Agent 领取任务时声明支持赛博头像 v2，服务端按任务的工作流版本返回配方，存量 v6 任务重试仍得到 v1 配方。版本化 Schema 位于 `packages/contracts/schema`，Python 模型位于 `apps/agent/src/buildurprofile_agent/contracts.py`。
 
 基础作品依次校验输入、编排 Skills、映射固定模板、注入确认内容、质检并提交配置。赛博和像素肖像通过独立任务领取与交付。Skill 声明稳定 ID、版本、能力、输入输出和超时，执行器只授予当前节点所需能力。
 
@@ -54,7 +54,7 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 
 | 方法与相对路径 | 输入 / 输出 |
 | --- | --- |
-| `POST /lease` | `{workerId,waitMs?,supportsPixelClothingAvatar?}` → `204` 或任务：`id, leaseToken, workflowVersion, brief, config, portraitAssetId, styleId, outputAssetId` |
+| `POST /lease` | `{workerId,waitMs?,supportsPixelClothingAvatar?,supportsCyberAvatarV2?}` → `204` 或任务：`id, leaseToken, workflowVersion, brief, config, portraitAssetId, styleId, outputAssetId` |
 | `POST /heartbeat` | `{workerId}` → `{ok:true}`，更新 worker 就绪心跳 |
 | `POST /tasks/:id/heartbeat` | `{leaseToken}` → `{ok,cancelRequested}`，续租并检查取消 |
 | `GET /tasks/:id/output` | `x-agent-lease` → `{assetId,exists}`，查询可复用成图 |
@@ -68,7 +68,7 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 | `GET /resume-tasks/:id/source` | `x-agent-lease` → 私有 PDF 字节 |
 | `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft,warnings}` → `{ok}`，来源采用 `resume-source-v4` |
 
-除文件和图片传输外使用 JSON。解析队列只发放 v8 任务；显式声明其他版本的 Worker 领不到任务。生成队列通过 `supportsPixelClothingAvatar` 确认 Worker 能执行像素头像任务。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
+除文件和图片传输外使用 JSON。解析队列只发放 v8 任务；显式声明其他版本的 Worker 领不到任务。生成队列只向声明 `supportsCyberAvatarV2: true` 的 Worker 发放赛博 v13 任务，像素头像任务则需要 `supportsPixelClothingAvatar: true`。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
 
 ## 可靠性与存储
 

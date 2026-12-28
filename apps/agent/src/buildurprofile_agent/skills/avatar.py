@@ -7,10 +7,10 @@ from PIL import Image, ImageOps
 
 from ..providers.base import GeneratedImage
 from ..providers.base import ImageProviderError
+from ..providers.portrait_prompt import CLASSIC_CYBER_RECIPE_VERSION, CYBER_STYLE_ID
 
 
 MAX_DELIVERY_BYTES = 600_000
-CYBER_STYLE_ID = "cyber-lofi-print-v1"
 from buildurprofile_agent.logging_config import event
 
 log = logging.getLogger(__name__)
@@ -59,13 +59,13 @@ def valid_cutout(image: GeneratedImage) -> bool:
         return False
 
 
-async def generate_cyber_avatar(inputs: dict, tools: dict) -> dict:
+async def generate_cyber_avatar(inputs: dict, tools: dict, *, recipe_version: str = "1.0.0") -> dict:
     task_id, style_id = inputs["taskId"], inputs["styleId"]
     await tools["check_cancel"]()
     recipe = await tools["load_recipe"]()
-    if recipe.get("id") != style_id or not recipe.get("version"):
+    if style_id != CYBER_STYLE_ID or recipe.get("id") != style_id or recipe.get("version") != recipe_version:
         raise ImageProviderError("STYLE_UNAVAILABLE")
-    if style_id != CYBER_STYLE_ID or recipe.get("version") != "1.0.0":
+    if recipe_version == CLASSIC_CYBER_RECIPE_VERSION and recipe.get("referenceImages", []) != []:
         raise ImageProviderError("STYLE_UNAVAILABLE")
     existing = await tools["existing_output"]()
     if existing and await tools["output_exists"](existing):

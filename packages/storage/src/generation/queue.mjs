@@ -10,7 +10,8 @@ import { cleanGenerationBrief } from "./brief.mjs";
 import { validateImage } from "./assets.mjs";
 
 export const BASE_WORKFLOW_VERSION = "python-agent-v12";
-export const CYBER_AVATAR_WORKFLOW_VERSION = "python-agent-v6";
+export const CYBER_AVATAR_V1_WORKFLOW_VERSION = "python-agent-v6";
+export const CYBER_AVATAR_WORKFLOW_VERSION = "python-agent-v13";
 export const PIXEL_CLOTHING_WORKFLOW_VERSION = "python-agent-v11";
 export const PIXEL_CANDIDATE_EXPIRED_MESSAGE = "候选头像已过期，请重新选择照片。";
 
@@ -116,7 +117,7 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
     if (!inserted.changes) return reuse(await db.prepare("SELECT * FROM generations WHERE owner_session_id=? AND idempotency_key=?").get(sessionId, idempotencyKey));
     return getTask(sessionId, id);
   }
-  async function leaseNext({ supportsPixelClothingAvatar = false } = {}) {
+  async function leaseNext({ supportsPixelClothingAvatar = false, supportsCyberAvatarV2 = false } = {}) {
     return transaction(db, async () => {
       await db.prepare(`UPDATE generations SET status='CANCELLED',lease_token=NULL,lease_until=NULL,updated_at=?
         WHERE id IN (SELECT g.id FROM generations g WHERE g.status IN ('QUEUED','RUNNING')
@@ -129,10 +130,10 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
           WHERE ((status='QUEUED' AND next_attempt_at<=?) OR (status='RUNNING' AND cancel_requested_at IS NULL AND lease_until<=?))
             AND ${ownsSource}
             AND ((workflow_version=? AND portrait_asset_id IS NULL)
-              OR (workflow_version=? AND portrait_asset_id IS NOT NULL AND style_id=?)
+              OR ((workflow_version=? OR (?::boolean AND workflow_version=?)) AND portrait_asset_id IS NOT NULL AND style_id=?)
               OR (?::boolean AND workflow_version=? AND portrait_asset_id IS NOT NULL AND style_id=?))
           ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).get(time, time,
-          BASE_WORKFLOW_VERSION, CYBER_AVATAR_WORKFLOW_VERSION, CYBER_AVATAR_STYLE_ID,
+          BASE_WORKFLOW_VERSION, CYBER_AVATAR_V1_WORKFLOW_VERSION, supportsCyberAvatarV2 === true, CYBER_AVATAR_WORKFLOW_VERSION, CYBER_AVATAR_STYLE_ID,
           supportsPixelClothingAvatar === true, PIXEL_CLOTHING_WORKFLOW_VERSION, PIXEL_AVATAR_STYLE_ID);
         if (!row) return null;
         // A task with a stored candidate can finalize once without classifying the photo again.
@@ -231,7 +232,7 @@ export function createGenerationQueue({ db, assets, minPixels, now, leaseMs, max
           throw new ServiceError(400, "头像生成结果与原作品配置不一致。");
         }
         if (!row.output_asset_id || !await assets.outputExists(row.output_asset_id)) return false;
-      } else if (row.workflow_version === BASE_WORKFLOW_VERSION || row.workflow_version === CYBER_AVATAR_WORKFLOW_VERSION) {
+      } else if ([BASE_WORKFLOW_VERSION, CYBER_AVATAR_V1_WORKFLOW_VERSION, CYBER_AVATAR_WORKFLOW_VERSION].includes(row.workflow_version)) {
         const confirmedBrief=JSON.parse(row.brief_json || row.config_json), published=JSON.parse(safeConfig || 'null');
         if(!published || !isDeepStrictEqual(published.content,confirmedBrief.content)
           || published.templateId!==confirmedBrief.templateId)

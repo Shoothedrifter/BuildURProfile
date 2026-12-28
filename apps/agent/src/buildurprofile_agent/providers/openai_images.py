@@ -10,6 +10,7 @@ from PIL import Image
 
 from ..transport.node_api import Portrait
 from .base import GeneratedImage, ImageProviderError
+from .portrait_prompt import portrait_edit_prompt
 
 
 def _image_file(data: bytes, mime: str, name: str) -> tuple[str, bytes, str]:
@@ -50,19 +51,7 @@ class OpenAIImageProvider:
                 raise ImageProviderError("STYLE_UNAVAILABLE") from exc
             except (KeyError, TypeError, ValueError) as exc:
                 raise ImageProviderError("STYLE_UNAVAILABLE") from exc
-        instructions = recipe.get("instructions", "")
-        summary = recipe.get("localSummary", "")
-        if not isinstance(instructions, str) or not instructions or len(instructions) > 30_000:
-            raise ImageProviderError("STYLE_UNAVAILABLE")
-        prompt = (
-            "Image 1 is the user's portrait and the sole identity reference. Preserve facial identity, "
-            "expression, head angle, existing accessories and number of people. Follow the style instructions "
-            "for cropping, clothing visibility, hair treatment and background. "
-            + ("Other images are style references only; do not copy their people or objects. " if references else "")
-            + "Create one square portfolio hero image "
-            "without text, watermark, collage or split screen.\n\n"
-            f"Style summary:\n{summary}\n\nFull style instructions:\n{instructions}"
-        )
+        prompt = portrait_edit_prompt(recipe, provider="openai")
         client = self.client or AsyncOpenAI(api_key=self.api_key, max_retries=0)
         try:
             response = await client.images.edit(model=self.model, image=files, prompt=prompt,

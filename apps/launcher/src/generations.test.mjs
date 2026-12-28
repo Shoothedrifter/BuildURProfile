@@ -89,7 +89,7 @@ test("generation keeps original and optional cutout as separate private assets",
     const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
     const portrait = (await service.savePortrait("owner", png)).id;
     const task = await service.enqueue("owner", { portraitAssetId: portrait, config: cyberConfig, idempotencyKey: "dual-artwork" });
-    const leased = await service.leaseNext();
+    const leased = await service.leaseNext({ supportsCyberAvatarV2: true });
     const bytes = Buffer.from(png.split(",")[1], "base64");
     const originalId = await service.storeOutput(task.id, { bytes, mime: "image/png" }, leased.lease_token);
     const cutoutId = await service.storeCutout(task.id, { bytes, mime: "image/png" }, leased.lease_token);
@@ -213,9 +213,9 @@ test("stale worker cannot publish an avatar asset after a replacement lease", as
     const portrait = await service.savePortrait("owner", png);
     const task = await service.enqueue("owner", { config: cyberConfig, portraitAssetId: portrait.id,
       idempotencyKey: "fence" });
-    const first = await service.leaseNext();
+    const first = await service.leaseNext({ supportsCyberAvatarV2: true });
     time += 1001;
-    const second = await service.leaseNext();
+    const second = await service.leaseNext({ supportsCyberAvatarV2: true });
     const image = { bytes: Buffer.from(png.split(",")[1], "base64"), mime: "image/png" };
     await assert.rejects(async () => await service.storeOutput(task.id, image, first.lease_token), /lease/);
     assert.equal(readdirSync(root).length, 1); // Only the source portrait remains.
@@ -270,7 +270,7 @@ test("running cancellation is visible and fences output; worker acknowledgment f
     const portrait = await service.savePortrait("owner", png);
     const task = await service.enqueue("owner", { config: cyberConfig, portraitAssetId: portrait.id,
       idempotencyKey: "cancel-running" });
-    const lease = await service.leaseNext();
+    const lease = await service.leaseNext({ supportsCyberAvatarV2: true });
     assert.equal((await service.getLeasedTask(task.id, lease.lease_token))?.id, task.id);
     assert.equal(await service.getLeasedTask(task.id, "wrong"), null);
     assert.equal((await service.cancel("owner", task.id)).status, "CANCELLING");
@@ -437,7 +437,7 @@ test("cyber portraits can be queued independently of the pixel switch with sessi
       const task = await runtime.enqueue("owner", input);
       assert.equal(task.styleId, "cyber-lofi-print-v1");
       assert.equal((await runtime.enqueue("owner", input)).id, task.id);
-      assert.equal((await db.prepare("SELECT workflow_version FROM generations WHERE id=?").get(task.id)).workflow_version, "python-agent-v6");
+      assert.equal((await db.prepare("SELECT workflow_version FROM generations WHERE id=?").get(task.id)).workflow_version, "python-agent-v13");
       await assert.rejects(() => runtime.enqueue("another-session", input), { status: 404 });
       await assert.rejects(() => runtime.enqueue("owner", { ...input, styleId: "pixel-halfbody-v1" }), { status: 400 });
     }

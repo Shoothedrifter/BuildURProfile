@@ -3,11 +3,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { ServiceError } from "../service.mjs";
-import { loadCyberAvatarRecipe } from "../../../../../packages/skills/src/cyber-avatar.ts";
+import { loadCyberAvatarRecipe, loadCyberAvatarRecipeV2 } from "../../../../../packages/skills/src/cyber-avatar.ts";
 import { CYBER_AVATAR_STYLE_ID } from "../../../../../packages/skills/src/avatar-catalog.ts";
-import { CYBER_AVATAR_WORKFLOW_VERSION, PIXEL_CANDIDATE_EXPIRED_MESSAGE } from "../../../../../packages/storage/src/generation/queue.mjs";
+import { CYBER_AVATAR_V1_WORKFLOW_VERSION, CYBER_AVATAR_WORKFLOW_VERSION, PIXEL_CANDIDATE_EXPIRED_MESSAGE } from "../../../../../packages/storage/src/generation/queue.mjs";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const CYBER_RECIPES = new Map([
+  [CYBER_AVATAR_V1_WORKFLOW_VERSION, loadCyberAvatarRecipe],
+  [CYBER_AVATAR_WORKFLOW_VERSION, loadCyberAvatarRecipeV2]
+]);
 const IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const RETRYABLE_CODES = new Set(["PROVIDER_RATE_LIMIT", "PROVIDER_UNAVAILABLE"]);
 const ERROR_MESSAGES = {
@@ -82,14 +86,17 @@ export function validateAgentToken(token) {
 
 /** The Node service remains the sole owner of task, session, asset and payment storage. */
 export async function handleInternalAgentRoutes({ req, res, parts, service, agentToken, queueNotifications,
-  bodyJson, sendJson, styleLoader = loadCyberAvatarRecipe }) {
+  bodyJson, sendJson, styleLoader }) {
   requireAgentToken(req, agentToken);
   if (req.method === "POST" && parts.length === 3 && parts[2] === "lease") {
     const input = await bodyJson(req, 4096);
     if (typeof input?.workerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(input.workerId)) {
       throw new ServiceError(400, "worker ID 无效。");
     }
-    const take = () => service.leaseNext({ supportsPixelClothingAvatar: input.supportsPixelClothingAvatar === true });
+    const take = () => service.leaseNext({
+      supportsPixelClothingAvatar: input.supportsPixelClothingAvatar === true,
+      supportsCyberAvatarV2: input.supportsCyberAvatarV2 === true
+    });
     const task = queueNotifications
       ? await queueNotifications.claim("generations", leaseWaitMs(input.waitMs), req.signal, take)
       : await take();
@@ -134,11 +141,12 @@ export async function handleInternalAgentRoutes({ req, res, parts, service, agen
   }
   if (req.method === "GET" && action === "recipe") {
     const row = await requireLease(service, id, req.headers["x-agent-lease"]);
-    if (row.workflow_version !== CYBER_AVATAR_WORKFLOW_VERSION || row.style_id !== CYBER_AVATAR_STYLE_ID ||
+    const loadRecipe = CYBER_RECIPES.get(row.workflow_version);
+    if (!loadRecipe || row.style_id !== CYBER_AVATAR_STYLE_ID ||
       await service.isCancelRequested(id, req.headers["x-agent-lease"])) {
       throw new ServiceError(409, "当前任务没有可用的肖像风格。");
     }
-    const recipe = styleLoader();
+    const recipe = (styleLoader ?? loadRecipe)();
     const referenceImages = recipe.referencePaths.map((path) => ({ mime: IMAGE_MIME[extname(path).toLowerCase()],
       dataBase64: readFileSync(/*turbopackIgnore: true*/ path).toString("base64") }));
     if (referenceImages.some(({ mime }) => !mime)) throw new Error("Unsupported pinned style reference format");

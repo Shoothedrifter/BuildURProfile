@@ -173,7 +173,7 @@ test("saved cyber artwork survives asset expiry and appears in HTML and paid sha
   const project = await service.createProject("owner", base);
   const photo = await generation.savePortrait("owner", embedded);
   const task = await generation.enqueue("owner", { config: base, portraitAssetId: photo.id, idempotencyKey: "cyber-delivery" });
-  const lease = await generation.leaseNext();
+  const lease = await generation.leaseNext({ supportsCyberAvatarV2: true });
   const completion = { config: base, leaseToken: lease.lease_token };
   assert.equal(await generation.complete(task.id, completion), false);
   await generation.storeOutput(task.id, { bytes: image, mime: "image/png" }, lease.lease_token);

@@ -115,6 +115,40 @@ test("the current Pixel World avatar publishes actionable failures without resch
   }
 });
 
+test("new cyber tasks require a v2 worker and queued tasks retain their original recipe", async t => {
+  const root = mkdtempSync(join(tmpdir(), "burp-cyber-recipe-"));
+  const db = await openDatabase();
+  t.after(async () => { await db.close(); rmSync(root, { recursive: true, force: true }); });
+  await db.prepare("INSERT INTO sessions VALUES(?,?,?)").run("owner", 1, Date.now() + 100_000);
+  const service = createGenerationService({ db, assetRoot: root, minPixels: 1 });
+  const photo = await service.savePortrait("owner", `data:image/png;base64,${png.toString("base64")}`);
+  const request = agentRequests(db, service);
+  const input = { config: config(), portraitAssetId: photo.id, idempotencyKey: "current" };
+  const current = await service.enqueue("owner", input);
+  assert.equal((await request("lease", { workerId: "v1" })).status, 204);
+
+  const previousInput = { ...input, idempotencyKey: "previous" };
+  const previous = await service.enqueue("owner", previousInput);
+  await db.prepare("UPDATE generations SET workflow_version='python-agent-v6' WHERE id=?").run(previous.id);
+  assert.equal((await service.enqueue("owner", previousInput)).id, previous.id);
+  for (const [task, capabilities, workflow, version] of [
+    [previous, {}, "python-agent-v6", "1.0.0"],
+    [current, { supportsCyberAvatarV2: true }, "python-agent-v13", "2.0.0"]
+  ]) {
+    const lease = await (await request("lease", { workerId: "test", ...capabilities })).json();
+    assert.equal(lease.id, task.id);
+    assert.equal(lease.workflowVersion, workflow);
+    const headers = { "x-agent-lease": lease.leaseToken };
+    const recipe = await (await request(`tasks/${task.id}/recipe`, undefined, headers)).json();
+    assert.equal(recipe.id, "cyber-lofi-print-v1");
+    assert.equal(recipe.version, version);
+    assert.deepEqual(recipe.referenceImages, []);
+    assert.equal((await request(`tasks/${task.id}/output`, png, { ...headers, "content-type": "image/png" })).status, 200);
+    assert.equal((await request(`tasks/${task.id}/complete`, { leaseToken: lease.leaseToken })).status, 200);
+    assert.equal((await service.getTask("owner", task.id)).status, "SUCCEEDED");
+  }
+});
+
 test("internal Agent bridge streams only leased portrait and fences output and recipe", async () => {
   const root = mkdtempSync(join(tmpdir(), "burp-agent-bridge-photo-"));
   const reference = join(root, "reference.png");
@@ -131,7 +165,7 @@ test("internal Agent bridge streams only leased portrait and fences output and r
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
-    const leased = await (await post(base, "/_internal/agent/lease", { workerId: "python-2" })).json();
+    const leased = await (await post(base, "/_internal/agent/lease", { workerId: "python-2", supportsCyberAvatarV2: true })).json();
     const path = `/_internal/agent/tasks/${task.id}`;
     const headers = { authorization: `Bearer ${token}`, "x-agent-lease": leased.leaseToken };
     const portraitResponse = await fetch(`${base}${path}/portrait`, { headers });

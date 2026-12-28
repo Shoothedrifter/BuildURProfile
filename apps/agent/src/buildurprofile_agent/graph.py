@@ -8,16 +8,21 @@ from typing import Any, NotRequired, TypedDict
 import httpx
 from langgraph.graph import END, START, StateGraph
 
-from . import BASE_WORKFLOW, CYBER_AVATAR_WORKFLOW, PIXEL_CLOTHING_WORKFLOW
+from . import BASE_WORKFLOW, CYBER_AVATAR_WORKFLOW, LEGACY_CYBER_AVATAR_WORKFLOW, PIXEL_CLOTHING_WORKFLOW
 from .contracts import DesignConfigV4, GenerationBriefV4, PixelAvatarTraitsV4
 from .providers.base import GeneratedImage, ImageProviderError
-from .skills.registry import SkillRegistry
-from .skills.avatar import CYBER_STYLE_ID
+from .providers.portrait_prompt import CYBER_STYLE_ID
 from .skills.pixel_avatar_v2 import STYLE_ID as PIXEL_STYLE_ID
+from .skills.registry import SkillRegistry
 from .transport.node_api import AgentTask, NodeAgentClient, Portrait
 
 
-SUPPORTED_WORKFLOWS = (BASE_WORKFLOW, CYBER_AVATAR_WORKFLOW, PIXEL_CLOTHING_WORKFLOW)
+AVATAR_SKILLS = {
+    LEGACY_CYBER_AVATAR_WORKFLOW: "avatar.cyber.v1",
+    CYBER_AVATAR_WORKFLOW: "avatar.cyber.v2",
+    PIXEL_CLOTHING_WORKFLOW: "avatar.pixel.v5",
+}
+SUPPORTED_WORKFLOWS = (BASE_WORKFLOW, *AVATAR_SKILLS)
 BASE_TEMPLATES = {"cyber-creator-v1", "pixel-world-v1", "warm-macaron-v1"}
 QA_SKILL = "artifact.qa.v4"
 
@@ -57,7 +62,6 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
                            pixel_clothing_vision: Any = None) -> Any:
     base = task.workflow_version == BASE_WORKFLOW
     pixel = task.workflow_version == PIXEL_CLOTHING_WORKFLOW
-    avatar_skill = "avatar.pixel.v5" if pixel else "avatar.cyber.v1"
 
     async def run_skill(skill_id: str, inputs: dict, state: GenerationState,
                         grants: dict | None = None) -> Any:
@@ -87,7 +91,7 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
         return {"config": config.model_dump(exclude_none=True)}
 
     def plan(state: GenerationState) -> dict:
-        skills = ["design.template.v2", "resume.compose.v5"] if base else [avatar_skill]
+        skills = ["design.template.v2", "resume.compose.v5"] if base else [AVATAR_SKILLS[task.workflow_version]]
         skills.append(QA_SKILL)
         return {"skill_plan": skills,
                 "skill_versions": {skill_id: registry.describe(skill_id)["version"] for skill_id in skills}}
@@ -131,7 +135,8 @@ def build_generation_graph(task: AgentTask, client: NodeAgentClient, provider: A
                            "image_provider": provider})
             grants["store_cutout"] = lambda image: client.store_cutout(task, image)
         try:
-            result = await run_skill(avatar_skill, {"taskId": task.id, "styleId": task.style_id}, state, grants)
+            result = await run_skill(AVATAR_SKILLS[task.workflow_version],
+                                     {"taskId": task.id, "styleId": task.style_id}, state, grants)
         except TimeoutError:
             if pixel:
                 raise ImageProviderError("PROVIDER_TIMEOUT") from None

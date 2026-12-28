@@ -277,25 +277,49 @@ async def test_v11_unusable_photo_has_no_candidate(subject):
 
 
 @pytest.mark.asyncio
-async def test_cyber_portrait_uses_application_recipe_and_preserves_config():
-    from dataclasses import replace
+@pytest.mark.parametrize("workflow,skill_id,version,commercial", [
+    ("python-agent-v6", "avatar.cyber.v1", "1.0.0", True),
+    ("python-agent-v13", "avatar.cyber.v2", "2.0.0", False),
+])
+async def test_cyber_portrait_uses_pinned_recipe_and_preserves_config(workflow, skill_id, version, commercial):
     golden = json.loads((FIXTURE.parent / "agent-golden.v3.json").read_text())
     config = {**golden["expected"]["config"], "templateId": "cyber-creator-v1"}
-    item = replace(task(portrait=True), workflow_version="python-agent-v6", brief=None,
+    item = replace(task(portrait=True), workflow_version=workflow, brief=None,
                    config=config, style_id="cyber-lofi-print-v1")
 
     class CyberClient(FakeClient):
         async def recipe(self, task):
-            return {"id": task.style_id, "version": "1.0.0", "instructions": "lo-fi square portrait"}
+            return {"id": task.style_id, "version": version, "instructions": "lo-fi square portrait"}
 
     client = CyberClient()
     registry = default_registry()
     state = await build_generation_graph(item, client, FakeProvider(), registry).ainvoke(task_input(item))
-    assert state["skill_plan"] == ["avatar.cyber.v1", "artifact.qa.v4"]
-    assert registry.describe("avatar.cyber.v1")["commercialAllowed"]
+    assert state["skill_plan"] == [skill_id, "artifact.qa.v4"]
+    assert state["skill_versions"][skill_id] == version
+    assert state["recipe_version"] == version
+    assert registry.describe(skill_id)["commercialAllowed"] is commercial
     assert state["config"] == config
     assert state["output_asset_id"] == client.asset_id
     assert client.cutout_image is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("workflow,version,references", [
+    ("python-agent-v6", "2.0.0", []),
+    ("python-agent-v13", "1.0.0", []),
+    ("python-agent-v13", "2.0.0", [{}]),
+])
+async def test_cyber_portrait_rejects_mismatched_recipe_before_model_call(workflow, version, references):
+    class MismatchedClient(FakeClient):
+        async def recipe(self, task):
+            return {"id": task.style_id, "version": version, "referenceImages": references}
+
+    item = replace(task(portrait=True), workflow_version=workflow)
+    client, provider = MismatchedClient(), FakeProvider()
+    graph = build_generation_graph(item, client, provider, default_registry())
+    with pytest.raises(ImageProviderError, match="STYLE_UNAVAILABLE"):
+        await graph.ainvoke(task_input(item))
+    assert provider.calls == client.writes == 0
 
 
 @pytest.mark.asyncio

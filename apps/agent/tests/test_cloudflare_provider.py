@@ -1,8 +1,11 @@
 import base64
+import hashlib
 import io
 import json
+import subprocess
 from email.parser import BytesParser
 from email.policy import default
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -91,6 +94,42 @@ def test_provider_factory_selects_cloudflare_and_keeps_openai_optional():
     assert isinstance(create_image_provider("openai"), OpenAIImageProvider)
     with pytest.raises(ValueError, match="Unsupported IMAGE_PROVIDER"):
         create_image_provider("unknown")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version, cloudflare_hash, openai_hash", [
+    # Prompt bytes from e954fb7 (v6 tasks) and bbbc751 (restored for new tasks).
+    ("1.0.0", "37bb854420e23597e46e150cdce51b4068b0ee8fc341709f9991fb568c378d7a",
+     "1f84b45bb882da361ce4a01b276f96cdae16cbee05df4d07a81f7bfbd417ecb1"),
+    ("2.0.0", "3840b239b6c993ae543b7b2f46218db47eab30602c8acb4f49a5647e1035ee87",
+     "c3143ca661f31dc7a564072515a5c3802121b341c283f068ac8352d8b68d9940"),
+])
+async def test_cyber_provider_requests_match_versioned_prompts(version, cloudflare_hash, openai_hash):
+    script = """import {loadCyberAvatarRecipe, loadCyberAvatarRecipeV2} from './packages/skills/src/cyber-avatar.ts';
+        const recipes = [loadCyberAvatarRecipe(), loadCyberAvatarRecipeV2()];
+        console.log(JSON.stringify(recipes.find(recipe => recipe.version === process.argv[1])));"""
+    root = Path(__file__).resolve().parents[3]
+    recipe = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script, version], cwd=root))
+    assert recipe["referencePaths"] == []
+    portrait = Portrait(png((256, 256)), "image/png")
+    output = base64.b64encode(portrait.bytes).decode()
+
+    def cloudflare_edit(request):
+        fields = parts(request)
+        assert set(fields) == {"input_image_0", "prompt", "width", "height"}
+        assert hashlib.sha256(fields["prompt"].get_payload(decode=True)).hexdigest() == cloudflare_hash
+        return httpx.Response(200, json={"result": {"image": output}})
+
+    async def openai_edit(**kwargs):
+        assert len(kwargs["image"]) == 1
+        assert hashlib.sha256(kwargs["prompt"].encode()).hexdigest() == openai_hash
+        return SimpleNamespace(data=[SimpleNamespace(b64_json=output)])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(cloudflare_edit)) as http:
+        provider = CloudflareImageProvider(account_id="a" * 32, api_token="test-token", http=http)
+        await provider.edit(portrait, recipe, task_id="cyber-prompt-test")
+    client = SimpleNamespace(images=SimpleNamespace(edit=openai_edit))
+    await OpenAIImageProvider(client=client).edit(portrait, recipe, task_id="cyber-prompt-test")
 
 
 @pytest.mark.asyncio

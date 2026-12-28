@@ -20,7 +20,7 @@
 
 ## Skill 扩展
 
-基础作品统一由 `python-agent-v12` 调用 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。赛博和像素头像任务分别使用 `python-agent-v6` 的 `avatar.cyber.v1` 和 `python-agent-v11` 的 `avatar.pixel.v5`。简历格式化 Skill 仅获得文本模型能力，提取和融合阶段固定条目边界，输出须经来源校验。
+基础作品统一由 `python-agent-v12` 调用 `design.template.v2`、`resume.compose.v5` 和 `artifact.qa.v4` 生成。赛博和像素头像任务分别使用 `python-agent-v13` 的 `avatar.cyber.v2` 和 `python-agent-v11` 的 `avatar.pixel.v5`。简历格式化 Skill 仅获得文本模型能力，提取和融合阶段固定条目边界，输出须经来源校验。
 
 简历解析由独立 Worker 领取。checkpoint 仅记录任务元数据。原 PDF、页面图像、提取文字、模型提示与响应不进入 checkpoint 或日志。原件、草稿和来源块由 Web 私有保存。
 
@@ -50,7 +50,9 @@ Cloudflare 图像编辑由 `CLOUDFLARE_IMAGE_MODEL` 配置，默认 `@cf/black-f
 
 抠图使用 `IMAGE_PROVIDER=cloudflare`，从根目录 `.env.agent` 读取 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`。请求发送到 Cloudflare 的 `/client/v4/accounts/{account_id}/ai/run`，API Token 需要该账户的 Workers AI 权限。Bria 属于第三方模型，Cloudflare 默认 AI Gateway 通过 Unified Billing 扣除预付额度，可使用同一 Cloudflare Token。收到 HTTP 402 时记为 `CUTOUT_BILLING_REQUIRED`。补充该账户的额度后重新生成。已有任务若没有 `cutout_asset_id`，原图海报仍会使用原图。 [Cloudflare REST API](https://developers.cloudflare.com/ai-gateway/usage/rest-api/) · [Bria 模型说明](https://developers.cloudflare.com/ai/models/bria/remove-background/)
 
-新赛博头像使用仓库内置的 `cyber-lofi-print-v1` 配方，通过私有租约接口交给 `python-agent-v6` 执行。保存后随作品用于单文件 HTML 导出和正式分享。
+赛博风格 ID 为 `cyber-lofi-print-v1`。新任务使用 `python-agent-v13` 和配方 `2.0.0`，复用旧版的长摘要、Wibi 风格正文和对应供应商的完整提示词，仅上传用户肖像一张。已入队的 `python-agent-v6` 任务仍使用配方 `1.0.0`。保存项目后，预览、分享和单文件 HTML 使用已保存的头像。
+
+风格正文来自 @威比 Hunter Wei. 的 `lofi-print-anime` 1.0.2。应用内置了该正文，并在模型请求中加入 BuildURProfile 的肖像说明和摘要。原作者、来源及付费产品使用条款见 [NOTICE](../../packages/skills/third_party/lofi-print-anime/NOTICE) 和 [LICENSE](../../packages/skills/third_party/lofi-print-anime/LICENSE)。
 
 
 像素世界风基础作品由 `python-agent-v12` 生成。新的像素头像任务使用 `python-agent-v11` 和 `avatar.pixel.v5`。Cloudflare Workers AI Clef 分别识别发长、扎发、刘海、发色和可见配饰，并单独确认过肩发束、碎刘海和脸侧分层。确认有过肩发束时使用长发；确认有碎刘海可细化齐刘海或补足未确认的刘海。脸侧分层只应用于长发散发造型。Agent 使用固定图层和同一角色底稿，发色支持深色、暖棕、粉、红、紫、蓝、金、灰白。头颈配饰的显示取决于已打包素材。同一次识别还判断上半身外层衣服主色，覆盖肩部和胸前；外套优先于内搭，多色或花纹衣服只在有明确主色时选色，裁切、遮挡、暗光或不确定时保留默认白衣。支持黑、灰、白、米、棕、红、橙、黄、绿、青、蓝、藏蓝、紫、粉。Agent 只在固定服装蒙版内按原衣料明暗换色，皮肤、五官、透明轮廓和覆盖衣服的头发保持不变。蒙版位于 `resources/pixel-avatar-v4/allow-clothing.png`，由 v1 固定底稿 y≥823 的衣料色块生成，SHA-256 固定在合成模块中；旧保护蒙版不变。

@@ -7,11 +7,13 @@ import inspect
 import re
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Callable
 
 from .design import template_to_config
 from .resume import compose_resume_v5
 from .avatar import generate_cyber_avatar
+from ..providers.portrait_prompt import CLASSIC_CYBER_RECIPE_VERSION
 from .pixel_avatar_v2 import generate_clothed_pixel_avatar
 from .artifact import verify_artifact_v4
 from ..resume_dual.formatting import optimize_resume_entries
@@ -79,6 +81,8 @@ def default_registry() -> SkillRegistry:
     portrait_with_cutout = frozenset({"read_portrait", "load_recipe", "existing_output",
         "store_output", "store_cutout", "output_exists", "image_provider", "check_cancel"})
     registry.register(Skill("avatar.cyber.v1", "1.0.0", portrait_with_cutout, True, 30 * 60.0, generate_cyber_avatar))
+    registry.register(Skill("avatar.cyber.v2", "2.0.0", portrait_with_cutout, False, 30 * 60.0,
+                            partial(generate_cyber_avatar, recipe_version=CLASSIC_CYBER_RECIPE_VERSION)))
     layered_avatar = frozenset({"read_portrait", "classify_portrait", "compose_layers",
         "read_output_status", "store_output", "output_exists", "check_cancel"})
     registry.register(Skill("avatar.pixel.v5", "5.0.0", layered_avatar, False, 35.0, generate_clothed_pixel_avatar))

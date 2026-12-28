@@ -105,6 +105,7 @@ class NodeAgentClient:
         response = await self._request("POST", "/_internal/agent/lease", json={
             "workerId": worker_id, "waitMs": wait_ms,
             "supportsPixelClothingAvatar": supports_pixel_clothing_avatar,
+            "supportsCyberAvatarV2": True,
         })
         return None if response.status_code == 204 else AgentTask.from_json(response.json())
 

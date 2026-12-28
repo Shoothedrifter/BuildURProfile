@@ -25,3 +25,18 @@ export function loadCyberAvatarRecipe() {
     referencePaths: [] as string[]
   };
 }
+
+/** The historical request (bbbc751) sends the pinned Wibi prompt with its trailing newline. */
+export function loadCyberAvatarRecipeV2() {
+  return {
+    id: CYBER_AVATAR_STYLE_ID,
+    version: "2.0.0",
+    instructions: instructions + "\n",
+    localSummary: "将本人单人肖像转译为 1:1 低清印刷感动漫极近景头像。保留脸型、头向、视线、表情、发型和真实配饰；粉绿双色霓虹发束、浅粉肤色、蓝黑动漫眼睛，叠加全画面 CMYK 网点、纸感、轻微套印错位和低清扫描颗粒。几乎不留背景，不新增人物、道具、文字或 logo。",
+    referencePaths: [] as string[],
+    sourceCommit: "17880b82ea35c1fe1ec4b8f907a053d314df464f",
+    manifestVersion: "1.0.2",
+    license: "MIT AND LicenseRef-Wibi-Personal-NonCommercial-1.0",
+    attribution: "Visual Skill by @威比 Hunter Wei."
+  };
+}
