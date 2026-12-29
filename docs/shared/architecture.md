@@ -12,7 +12,7 @@ Next.js App Router 按 `/upload`、`/editor/:resumeId`、`/style/:resumeId`、`/
 Next.js Route Handlers（apps/web/src/app/api & src/server）
   ├─ 会话 / CSRF / 解析与生成队列 / 私有 PDF 和资产（PostgreSQL via packages/storage）
   ├─ ↕ 服务令牌 + 有效任务租约（/_internal/agent/*）
-  │    Python Agent（apps/agent）：简历解析图 → OpenAI 文本模型；生成图 → 可选图像 API
+  │    Python Agent（apps/agent）：简历解析图 → 硅基流动多模态模型；生成图 → 可选图像 API
   │      ↓ DesignConfig + 成图资产 ID
   └─ 预览与编辑 → 免费导出；或用户主动请求 → 核实支付 → 正式分享
 ```
@@ -68,7 +68,7 @@ Agent 以有界长轮询领取生成与解析任务。PostgreSQL 在入队事务
 | `GET /resume-tasks/:id/source` | `x-agent-lease` → 私有 PDF 字节 |
 | `POST /resume-tasks/:id/complete` | `{leaseToken,source,draft,warnings}` → `{ok}`，来源采用 `resume-source-v4` |
 
-除文件和图片传输外使用 JSON。解析队列只发放 v8 任务；显式声明其他版本的 Worker 领不到任务。生成队列只向声明 `supportsCyberAvatarV2: true` 的 Worker 发放赛博 v13 任务，像素头像任务则需要 `supportsPixelClothingAvatar: true`。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
+除文件和图片传输外使用 JSON。解析队列只发放 `resume-parse-v9` 任务；显式声明其他版本的 Worker 领不到任务。生成队列只向声明 `supportsCyberAvatarV2: true` 的 Worker 发放赛博 v13 任务，像素头像任务则需要 `supportsPixelClothingAvatar: true`。任务读写校验有效租约，取消后的租约只可续租确认取消或提交取消回执。
 
 ## 可靠性与存储
 

@@ -65,7 +65,7 @@
 `pixel-world-v1` 的已保存简历生成不接收照片。基础作品完成后，若 `GET /api/avatar-styles` 返回 `pixel-halfbody-v1`，可用 `{config, portraitAssetId, idempotencyKey}` 提交独立头像任务，服务端绑定 `pixel-halfbody-v1`。任务产物只能凭所属会话预览；保存项目时可提交 `pixelAvatarAssetId`，服务端核验当前会话的有效 v10 / v11 成图后内嵌进配置，正式分享、GitHub Pages 和单文件 HTML 复用已保存角色。章节标签的像素字体经公开 `GET /api/pixel-font?text=` 返回按需 woff2 子集，离线导出改内嵌 data URI。
 服务端投影已确认草稿为 `resume-v3`。旧 `brief` / `answers` 新建请求返回 `410 LEGACY_GENERATION_RETIRED`。修订号过期返回 `409`；链接、图片归属或格式无效时回滚入队与图片复制。
 
-符合大小、页数和加密规则的扫描件可上传并由视觉分支解析。首次解析与重解析候选统一使用 v8。提交新的 `ocrRequested:true` 请求返回 `410 OCR_RETIRED`。重解析候选独立执行，应用前当前草稿继续可用。
+符合大小、页数和加密规则的扫描件可上传并由视觉分支解析。首次解析与重解析候选统一使用 `resume-parse-v9`。提交新的 `ocrRequested:true` 请求返回 `410 OCR_RETIRED`。重解析候选独立执行，应用前当前草稿继续可用。
 
 `GET /api/resumes/:id/images` 列出尚未被已保存草稿引用的属主图片（稳定 ID、原条目 ID、MIME 和大小），供用户恢复或逐张删除，不执行批量回收。`POST /api/resumes/:id/images` 上传私有补充图片；新客户端携带 `x-resume-item` 以支持条目限额。`DELETE /api/resumes/:id/images/:imageId` 仅删除尚未被已保存草稿引用的图片；移除已保存图片须先保存草稿，服务端删除失去引用的旧图。限制与生命周期见[架构说明](../shared/architecture.md#简历图片与作品资产)。
 
