@@ -89,6 +89,7 @@ export function CyberSkillsDrum({ items, animate, resolveResumeImage }: {
   };
   return <div className="cyber-skills-layout" data-drum={animate && items.length > 1 ? "true" : undefined}>
     <div className="cyber-skills-heading">
+      <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> SKILL ENGINE</p>
       <h2>能力与专长</h2>
       {animate && items.length > 1 && <p className="cyber-skills-hint">滚动探索 · 拖动卡片切换</p>}
       <div className="cyber-skills-tabs" role="group" aria-label="选择专业技能">

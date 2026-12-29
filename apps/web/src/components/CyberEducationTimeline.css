@@ -1,0 +1,157 @@
+.cyber-education {
+  padding-block: clamp(64px, 8cqw, 112px);
+}
+
+.cyber-education-timeline {
+  --education-gutter: clamp(20px, 2.5cqw, 36px);
+  --education-node-top: clamp(26px, 2.6cqw, 38px);
+  --education-gap: 16px;
+  display: grid;
+  gap: var(--education-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cyber-education-stop {
+  position: relative;
+  padding-inline-start: var(--education-gutter);
+}
+.cyber-education-stop:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 5px;
+  inset-block-start: var(--education-node-top);
+  height: calc(100% + var(--education-gap));
+  width: 1px;
+  background: linear-gradient(#ad83cba6, #70b5c482);
+}
+.cyber-education-stop::after {
+  content: "";
+  position: absolute;
+  top: var(--education-node-top);
+  left: 1px;
+  width: 9px;
+  height: 9px;
+  transform: translateY(-50%) rotate(45deg);
+  border: 1px solid #bd9bd2;
+  border-radius: 2px;
+  background: #221b2d;
+}
+.cyber-education-stop:focus-within::after {
+  border-color: #9be3ea;
+  background: #25434e;
+}
+.cyber-education-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: clamp(18px, 3cqw, 48px);
+  align-items: start;
+  padding: clamp(20px, 2.1cqw, 32px) clamp(20px, 2.7cqw, 40px);
+  border: 1px solid var(--cyber-border);
+  border-radius: clamp(14px, 1.7cqw, 22px);
+  background: linear-gradient(115deg, rgb(36 25 47 / .89), rgb(16 16 24 / .92) 53%, rgb(16 23 31 / .88));
+  overflow-wrap: anywhere;
+}
+.cyber-education-record:focus-within {
+  border-color: #a185b8;
+}
+.cyber-education-identity:only-child {
+  grid-column: 1 / -1;
+}
+.cyber-education-identity h3 {
+  margin: 0;
+  color: #f2edf5;
+  font-size: clamp(21px, 2.2cqw, 32px);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.025em;
+}
+.cyber-education-title-tail {
+  display: block;
+  margin-top: 7px;
+  color: #cbb9db;
+  font-size: clamp(15px, 1.2cqw, 18px);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+.cyber-education-meta, .cyber-education-body .resume-supplement dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 20px;
+  margin: 14px 0 0;
+}
+.cyber-education-meta > div, .cyber-education-body .resume-supplement dl > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  min-width: 0;
+}
+.cyber-education-record dt { color: #b5a4c4; font-size: 13px; }
+.cyber-education-record dd { margin: 0; color: #e4dce9; font-size: 15px; }
+.cyber-education-body {
+  min-width: 0;
+  max-width: 72ch;
+  color: #d8d1df;
+  font-size: clamp(15px, 1.15cqw, 17px);
+  line-height: 1.8;
+}
+.cyber-education-body > :first-child,
+.cyber-education-body .resume-supplement > :first-child { margin-top: 0; }
+.cyber-education-summary { margin: 0; }
+.cyber-education-body .resume-supplement { color: inherit; }
+.cyber-education-body .resume-image-grid img { max-height: 280px; object-fit: contain; }
+.cyber-education-body .cyber-text-detail { margin: 14px 0 0; border: 0; }
+.cyber-education-body .cyber-text-detail summary { width: fit-content; }
+.cyber-education[data-layout="single"] > .cyber-education-record {
+  position: relative;
+  padding: clamp(22px, 2.8cqw, 42px);
+  border-radius: clamp(16px, 1.8cqw, 24px);
+  background: linear-gradient(115deg, #251d30f2, #14131cf5 53%, #121a22ee);
+}
+.cyber-education[data-layout="single"] > .cyber-education-record::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline: 1.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, #bb96d5ab, #73cbd587, transparent 85%);
+  pointer-events: none;
+}
+.cyber-education[data-layout="single"] .cyber-education-identity h3 {
+  font-size: clamp(24px, 2.7cqw, 38px);
+}
+.cyber-education[data-layout="single"] .cyber-education-summary {
+  text-wrap: balance;
+}
+.cyber-education[data-layout="single"] > .cyber-education-record:not(:has(.cyber-education-body)) {
+  grid-template-columns: minmax(0, 1fr);
+  width: fit-content;
+  max-width: 100%;
+  padding: clamp(16px, 1.7cqw, 24px) clamp(24px, 3cqw, 44px);
+}
+@container (min-width: 801px) {
+  .cyber-education[data-layout="single"]:has(.cyber-education-identity:only-child) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(32px, 5cqw, 80px);
+    padding-block: clamp(56px, 6cqw, 88px);
+  }
+  .cyber-education[data-layout="single"] > :is(.cyber-eyebrow, .cyber-section-rail) {
+    grid-column: 1 / -1;
+  }
+  .cyber-education[data-layout="single"]:has(.cyber-education-identity:only-child) > .cyber-section-rail {
+    order: 1;
+    margin-bottom: 0;
+  }
+}
+@container (max-width: 800px) {
+  .cyber-education-record { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cyber-education-title-tail { margin-top: 4px; }
+}
+@media (forced-colors: active) {
+  .cyber-education-stop::after { border-color: CanvasText; }
+  .cyber-education-stop:not(:last-child)::before { background: CanvasText; }
+}

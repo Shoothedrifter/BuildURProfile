@@ -113,22 +113,57 @@ describe("赛博科技固定模板", () => {
       { ...empty, itemId: "text-award", order: 1, title: "设计竞赛优胜奖", details: "2024 年获奖" },
       { ...empty, itemId: "evidence-award", order: 0, title: "", sourceText: "活动主办方发布的详细说明",
         supplement: { text: "", links: [{ label: "获奖名单", url: "https://example.test/results" }],
-          images: [{ imageId: "award-image", caption: "获奖证书" }] } }
+          images: [{ imageId: "award-image", caption: "获奖证书" }, { imageId: "award-back", caption: "证书背面" }] } }
     ] };
     render(<ShowcasePage config={{ ...base, content: { ...base.content, resume: {
       ...base.content.resume, sections: [...base.content.resume.sections, awards]
     } } }} resolveResumeImage={id => `/media/${id}`} />);
     const region = within(screen.getByRole("region", { name: "荣誉奖项" }));
     const [evidence, text] = region.getAllByRole("article");
-    expect(within(text).queryByText("查看补充资料")).not.toBeInTheDocument();
-    fireEvent.click(within(evidence).getByText("查看补充资料"));
-    expect(region.getByRole("img", { name: "获奖证书" })).toHaveAttribute("src", "/media/award-image");
+    expect(text).toHaveAttribute("data-award-layout", "compact");
+    expect(evidence).toHaveAttribute("data-award-layout", "evidence");
+    const cover = within(evidence).getByRole("button", { name: "查看大图：获奖证书" });
+    expect(cover.closest("details")).toBeNull();
+    expect(within(cover).getByRole("img")).toHaveAttribute("src", "/media/award-image");
+    fireEvent.click(cover);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("img", { name: "获奖证书" })).toBeVisible();
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(within(dialog).getByRole("img", { name: "证书背面" })).toHaveAttribute("src", "/media/award-back");
+    fireEvent.click(within(dialog).getByRole("button", { name: "上一张" }));
+    expect(within(dialog).getByRole("img", { name: "获奖证书" })).toBeVisible();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(cover).toHaveFocus();
     expect(within(evidence).getByRole("link", { name: "获奖名单" })).toHaveAttribute("href", "https://example.test/results");
     expect(within(text).getByRole("heading", { name: "设计竞赛优胜奖" })).toBeVisible();
     expect(within(text).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "校园经历" })).not.toBeInTheDocument();
     fireEvent.click(within(evidence).getByText("查看详情"));
     expect(within(evidence).getByText("活动主办方发布的详细说明")).toBeVisible();
+  });
+
+  it("counts award records independently of totals and draws exact proportions", () => {
+    const base = config();
+    const awards: StructuredResumeV3["sections"][number] = {
+      kind: "awards", order: 4, items: [{
+        itemId: "summary", order: 0, title: "获奖汇总", details: "", facts: [],
+        supplement: { text: "", links: [], images: [] },
+        presentationHighlights: [
+          { id: "total", type: "award-total", label: "总数", value: "100", unit: "项" },
+          { id: "national", type: "award-tier", label: "国家级", level: "国家级", value: "1", unit: "项" },
+          { id: "city", type: "award-tier", label: "市级", level: "市级", value: "0", unit: "项" }
+        ]
+      }]
+    };
+    render(<ShowcasePage config={{ ...base, content: { ...base.content, resume: {
+      ...base.content.resume, sections: [...base.content.resume.sections, awards]
+    } } }} />);
+    const region = within(screen.getByRole("region", { name: "荣誉奖项" }));
+    expect(region.getByRole("status")).toHaveTextContent(/1\s*条获奖记录/);
+    expect(region.getByText("100项")).toBeVisible();
+    expect(region.getByText("1项").parentElement?.style.getPropertyValue("--metric-share")).toBe("1%");
+    expect(region.getByText("0项").parentElement?.style.getPropertyValue("--metric-share")).toBe("0%");
   });
   it("ends with a contact CTA linked to confirmed email and projects", () => {
     const { container } = render(<ShowcasePage config={config()} />);
@@ -235,7 +270,7 @@ describe("赛博科技固定模板", () => {
     expect(screen.getByRole("heading", { level: 1, name: "你好，我是林青" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "赛博科技默认中性动漫形象" })).toHaveAttribute("src", "/cyber-neutral-print-anime.webp");
     expect(screen.queryByText(/CREATOR PORTFOLIO|PORTFOLIO\./)).not.toBeInTheDocument();
-    expect(Array.from(container.querySelectorAll("main > section[id]")).map(section => section.id))
+    expect(Array.from(container.querySelectorAll("main section[id]")).map(section => section.id))
       .toEqual(["top", "selfEvaluation", "skills", "projects"]);
     expect(screen.getByRole("heading", { name: "能力与专长" })).toBeInTheDocument();
     expect(screen.getByText("TypeScript 与 React")).toBeInTheDocument();
@@ -401,4 +436,34 @@ describe("赛博科技固定模板", () => {
     const rule = cyberCss.match(/(?:^|\n)\.cyber-lightbox\s*\{[^}]*\}/)?.[0] ?? "";
     expect(rule).toMatch(/;\s*margin:\s*auto\s*;/);
   });
+});
+
+it("tracks the actual reading section in a scrolled preview pane, including awards and a short footer", async () => {
+  const base = config();
+  const [basic, about, skills, projects] = base.content.resume.sections;
+  const sections: StructuredResumeV3["sections"] = [
+    basic, { ...skills, order: 4 }, { ...projects, order: 1 }, { ...about, order: 5 },
+    { ...about, kind: "awards", order: 2 }, { ...about, kind: "campusExperience", order: 3 },
+  ];
+  const { container } = render(<div data-showcase-scroll><ShowcasePage config={{ ...base, content: {
+    ...base.content, resume: { ...base.content.resume, sections }
+  } }} /></div>);
+  const pane = container.querySelector<HTMLElement>("[data-showcase-scroll]")!;
+  const header = within(container.querySelector("header")!);
+  expect(within(header.getByRole("navigation")).getAllByRole("link").map(link => link.getAttribute("href")))
+    .toEqual(["#projects", "#awards", "#skills", "#selfEvaluation", "#contact"]);
+
+  Object.defineProperties(pane, { clientHeight: { value: 300 }, scrollHeight: { value: 2250 } });
+  vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 185, 600, 300));
+  ["top", "projects", "awards", "campusExperience", "skills", "selfEvaluation", "contact"].forEach((id, i) => {
+    const section = pane.querySelector<HTMLElement>(`#${id}`)!;
+    vi.spyOn(section, "getBoundingClientRect").mockImplementation(() =>
+      new DOMRect(0, 185 + i * 360 - pane.scrollTop, 600, id === "contact" ? 90 : 360));
+  });
+  const stops = [[0, "#top"], [720, "#awards"], [1080, null], [1440, "#skills"], [1840, "#selfEvaluation"], [1950, "#contact"]] as const;
+  for (const [offset, expectedHref] of stops) {
+    pane.scrollTop = offset;
+    fireEvent.scroll(pane);
+    await waitFor(() => expect(pane.querySelector("header [aria-current]")?.getAttribute("href") ?? null).toBe(expectedHref));
+  }
 });

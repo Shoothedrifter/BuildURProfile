@@ -114,6 +114,7 @@ export function CyberWorkTimeline({ items, resolveResumeImage, animate }: {
 
   return (
     <section className="cyber-work cyber-page-width" id="workExperience" aria-labelledby={headingId}>
+      <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> CAREER LOG</p>
       <h2 id={headingId}>实习与工作经历</h2>
       <div className="cyber-work-sweep" ref={sweepRef} aria-hidden="true" />
       <ol className="cyber-work-timeline" ref={listRef} role="list">
