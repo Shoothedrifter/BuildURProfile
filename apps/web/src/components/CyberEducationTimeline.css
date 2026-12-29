@@ -1,52 +1,64 @@
 .cyber-education {
-  padding-block: clamp(64px, 8cqw, 112px);
+  padding-block: var(--cyber-section-space);
 }
 
-.cyber-education-timeline {
-  --education-gutter: clamp(20px, 2.5cqw, 36px);
-  --education-node-top: clamp(26px, 2.6cqw, 38px);
-  --education-gap: 16px;
+.cyber-education-runway[data-pinned]::after {
+  content: "";
+  display: block;
+  height: var(--education-travel);
+}
+.cyber-education-runway[data-pinned] > .cyber-education-stage { position: sticky; }
+.cyber-education-stage > .cyber-section-rail {
+  height: 3px;
+  margin-block: clamp(14px, 1.5cqw, 22px) clamp(18px, 2cqw, 30px);
+  background: #302c3c;
+}
+.cyber-education-stage > .cyber-section-rail::after {
+  display: block;
+  inset-inline-start: var(--education-offset, 0%);
+  width: var(--education-visible, 0%);
+  transform: none;
+  background: linear-gradient(90deg, #b18dcf, #8ac8d0);
+}
+.cyber-education-rail {
   display: grid;
-  gap: var(--education-gap);
+  grid-auto-flow: column;
+  grid-auto-columns: min(80%, 640px);
+  align-items: start;
+  gap: clamp(12px, 1.8cqw, 20px);
   margin: 0;
-  padding: 0;
+  padding: 0 0 14px;
   list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-color: #ac91c6 #282431;
 }
-.cyber-education-stop {
-  position: relative;
-  padding-inline-start: var(--education-gutter);
+.cyber-education-rail:focus-visible {
+  outline: 2px solid var(--cyber-cyan);
+  outline-offset: 4px;
 }
-.cyber-education-stop:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 5px;
-  inset-block-start: var(--education-node-top);
-  height: calc(100% + var(--education-gap));
-  width: 1px;
-  background: linear-gradient(#ad83cba6, #70b5c482);
+.cyber-education-rail > li {
+  --education-accent: #c7a0e5;
+  min-width: 0;
 }
-.cyber-education-stop::after {
-  content: "";
-  position: absolute;
-  top: var(--education-node-top);
-  left: 1px;
-  width: 9px;
-  height: 9px;
-  transform: translateY(-50%) rotate(45deg);
-  border: 1px solid #bd9bd2;
-  border-radius: 2px;
-  background: #221b2d;
+.cyber-education-rail > li:nth-child(even) { --education-accent: #84ced6; }
+.cyber-education-rail .cyber-education-record {
+  border-top: 2px solid var(--education-accent);
+  background:
+    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--education-accent) 12%, transparent), transparent 64%),
+    #14141d;
 }
-.cyber-education-stop:focus-within::after {
-  border-color: #9be3ea;
-  background: #25434e;
+.cyber-education-rail .cyber-education-title-tail { color: var(--education-accent); }
+.cyber-education-rail .cyber-education-meta > div {
+  display: grid;
+  gap: 2px;
 }
 .cyber-education-record {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: clamp(18px, 3cqw, 48px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  gap: clamp(14px, 1.8cqw, 22px);
   align-items: start;
-  padding: clamp(20px, 2.1cqw, 32px) clamp(20px, 2.7cqw, 40px);
+  padding: clamp(18px, 2cqw, 24px);
   border: 1px solid var(--cyber-border);
   border-radius: clamp(14px, 1.7cqw, 22px);
   background: linear-gradient(115deg, rgb(36 25 47 / .89), rgb(16 16 24 / .92) 53%, rgb(16 23 31 / .88));
@@ -61,7 +73,7 @@
 .cyber-education-identity h3 {
   margin: 0;
   color: #f2edf5;
-  font-size: clamp(21px, 2.2cqw, 32px);
+  font-size: clamp(21px, 2.2cqw, 27px);
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: -.025em;
@@ -102,11 +114,14 @@
 .cyber-education-summary { margin: 0; }
 .cyber-education-body .resume-supplement { color: inherit; }
 .cyber-education-body .resume-image-grid img { max-height: 280px; object-fit: contain; }
+.cyber-education-rail .resume-image-grid img { max-height: 164px; }
 .cyber-education-body .cyber-text-detail { margin: 14px 0 0; border: 0; }
 .cyber-education-body .cyber-text-detail summary { width: fit-content; }
 .cyber-education[data-layout="single"] > .cyber-education-record {
   position: relative;
-  padding: clamp(22px, 2.8cqw, 42px);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
   border-radius: clamp(16px, 1.8cqw, 24px);
   background: linear-gradient(115deg, #251d30f2, #14131cf5 53%, #121a22ee);
 }
@@ -120,38 +135,28 @@
   pointer-events: none;
 }
 .cyber-education[data-layout="single"] .cyber-education-identity h3 {
-  font-size: clamp(24px, 2.7cqw, 38px);
+  font-size: clamp(22px, 2.4cqw, 30px);
 }
 .cyber-education[data-layout="single"] .cyber-education-summary {
   text-wrap: balance;
 }
 .cyber-education[data-layout="single"] > .cyber-education-record:not(:has(.cyber-education-body)) {
   grid-template-columns: minmax(0, 1fr);
-  width: fit-content;
-  max-width: 100%;
-  padding: clamp(16px, 1.7cqw, 24px) clamp(24px, 3cqw, 44px);
+  padding: 16px 24px;
 }
 @container (min-width: 801px) {
-  .cyber-education[data-layout="single"]:has(.cyber-education-identity:only-child) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    column-gap: clamp(32px, 5cqw, 80px);
-    padding-block: clamp(56px, 6cqw, 88px);
-  }
-  .cyber-education[data-layout="single"] > :is(.cyber-eyebrow, .cyber-section-rail) {
-    grid-column: 1 / -1;
-  }
-  .cyber-education[data-layout="single"]:has(.cyber-education-identity:only-child) > .cyber-section-rail {
-    order: 1;
-    margin-bottom: 0;
+  .cyber-education-rail .cyber-education-body {
+    border-inline-start: 1px solid var(--cyber-border);
+    padding-inline-start: clamp(14px, 1.8cqw, 22px);
   }
 }
 @container (max-width: 800px) {
+  .cyber-education-rail { grid-auto-columns: 90%; }
   .cyber-education-record { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .cyber-education-title-tail { margin-top: 4px; }
 }
-@media (forced-colors: active) {
-  .cyber-education-stop::after { border-color: CanvasText; }
-  .cyber-education-stop:not(:last-child)::before { background: CanvasText; }
+@media print {
+  .cyber-education-runway[data-pinned]::after { display: none; }
+  .cyber-education-runway[data-pinned] > .cyber-education-stage { position: static; }
+  .cyber-education-rail { grid-auto-flow: row; grid-auto-columns: 100%; overflow: visible; }
 }

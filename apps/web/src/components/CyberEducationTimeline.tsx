@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ResumeDisplayItem, ResumeFact } from "../../../../packages/contracts/src/config";
 import { resumeItemHasContent } from "../../../../packages/contracts/src/resume-v2.mjs";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
@@ -61,20 +61,115 @@ export function CyberEducationTimeline({ items, resolveResumeImage }: {
   resolveResumeImage: ResumeImageResolver;
 }) {
   const headingId = useId();
+  const stageRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLOListElement>(null);
   const entries = items.filter(resumeItemHasContent);
+  useEffect(() => {
+    const stage = stageRef.current;
+    const rail = railRef.current;
+    const runway = stage?.parentElement;
+    if (!stage || !rail || !runway) return;
+
+    const pane = runway.closest<HTMLElement>("[data-showcase-scroll]");
+    const scrollRoot = pane ?? window;
+    const nav = runway.closest(".cyber-creator-page")?.querySelector(".cyber-nav");
+    const nativeMotion = window.matchMedia?.("(prefers-reduced-motion: reduce), (pointer: coarse)");
+    let zoom = 1;
+    let inset = 0;
+    let travel = 0;
+    let frame = 0;
+
+    // Rects include the editor's preview zoom; scrollLeft and sticky offsets use local CSS pixels.
+    const distanceFromStart = () =>
+      ((pane?.getBoundingClientRect().top ?? 0) + (pane?.clientTop ?? 0) - runway.getBoundingClientRect().top) / zoom + inset;
+    const syncFromPage = () => {
+      frame = 0;
+      if (travel) rail.scrollLeft = Math.max(0, Math.min(travel, distanceFromStart()));
+    };
+    const schedule = () => {
+      if (travel && !frame) frame = window.requestAnimationFrame(syncFromPage);
+    };
+    const updateIndicator = () => {
+      stage.style.setProperty("--education-offset", `${100 * rail.scrollLeft / (rail.scrollWidth || 1)}%`);
+    };
+    const measure = () => {
+      const previousDistance = travel ? distanceFromStart() : 0;
+      const previousTravel = travel;
+      const bounds = stage.getBoundingClientRect();
+      zoom = stage.offsetWidth ? bounds.width / stage.offsetWidth : 1;
+      const viewportHeight = pane?.clientHeight ?? window.innerHeight;
+      inset = ((nav?.getBoundingClientRect().height ?? 0) / zoom) + 12;
+      travel = !nativeMotion?.matches && bounds.height > 0 && bounds.height + (inset + 16) * zoom <= viewportHeight
+        ? Math.max(0, rail.scrollWidth - rail.clientWidth) : 0;
+      runway.style.setProperty("--education-travel", `${travel}px`);
+      stage.style.top = `${inset}px`;
+      stage.style.setProperty("--education-visible", `${100 * rail.clientWidth / (rail.scrollWidth || 1)}%`);
+      updateIndicator();
+      runway.toggleAttribute("data-pinned", travel > 0);
+      // Keep the open record in view when a disclosure or an image makes it too tall to pin.
+      if (!travel && previousDistance > 0 && previousDistance <= previousTravel) {
+        scrollRoot.scrollBy({ top: -previousDistance * zoom, behavior: "instant" });
+      }
+      schedule();
+    };
+    const syncFromRail = () => {
+      updateIndicator();
+      if (!travel || frame) return;
+      const distance = distanceFromStart();
+      const delta = rail.scrollLeft - distance;
+      if (distance >= -1 && distance <= travel + 1 && Math.abs(delta) > 1) {
+        scrollRoot.scrollBy({ top: delta * zoom, behavior: "instant" });
+      }
+    };
+    // In short viewports the cards stay in normal flow so even a tall record can be read in full.
+    const onWheel = (event: WheelEvent) => {
+      if (travel || event.ctrlKey || event.metaKey || event.shiftKey || !event.cancelable ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rail.clientWidth : 1 / zoom;
+      const next = Math.max(0, Math.min(rail.scrollWidth - rail.clientWidth, rail.scrollLeft + event.deltaY * unit));
+      if (Math.abs(next - rail.scrollLeft) < 0.5) return;
+      event.preventDefault();
+      rail.scrollLeft = next;
+    };
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(stage);
+    if (pane) observer?.observe(pane);
+    if (nav) observer?.observe(nav);
+    nativeMotion?.addEventListener("change", measure);
+    window.addEventListener("resize", measure);
+    scrollRoot.addEventListener("scroll", schedule, { passive: true });
+    rail.addEventListener("scroll", syncFromRail, { passive: true });
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    measure();
+    return () => {
+      observer?.disconnect();
+      nativeMotion?.removeEventListener("change", measure);
+      window.removeEventListener("resize", measure);
+      scrollRoot.removeEventListener("scroll", schedule);
+      rail.removeEventListener("scroll", syncFromRail);
+      rail.removeEventListener("wheel", onWheel);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [entries.length]);
   if (!entries.length) return null;
 
   const single = entries.length === 1;
-  return <section className="cyber-education cyber-page-width" id="education" aria-labelledby={headingId} data-layout={single ? "single" : "timeline"}>
+  const heading = <>
     <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> EDUCATION</p>
     <h2 id={headingId}>教育背景</h2>
     <div className="cyber-section-rail" aria-hidden="true" />
-    {single ? <EducationRecord item={entries[0]} index={0} resolveResumeImage={resolveResumeImage} /> : (
-      <ol className="cyber-education-timeline" role="list">
-        {entries.map((item, index) => <li className="cyber-education-stop" key={item.itemId}>
-          <EducationRecord item={item} index={index} resolveResumeImage={resolveResumeImage} />
-        </li>)}
-      </ol>
-    )}
+  </>;
+  return <section className="cyber-education cyber-page-width" id="education" aria-labelledby={headingId} data-layout={single ? "single" : "rail"}>
+    {single ? <>{heading}<EducationRecord item={entries[0]} index={0} resolveResumeImage={resolveResumeImage} /></> :
+      <div className="cyber-education-runway">
+        <div ref={stageRef} className="cyber-education-stage">
+          {heading}
+          <ol ref={railRef} className="cyber-education-rail" role="list" aria-labelledby={headingId} tabIndex={0}>
+            {entries.map((item, index) => <li key={item.itemId}>
+              <EducationRecord item={item} index={index} resolveResumeImage={resolveResumeImage} />
+            </li>)}
+          </ol>
+        </div>
+      </div>}
   </section>;
 }

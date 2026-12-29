@@ -159,7 +159,7 @@ test("Pixel World offline export opens project files in the continuous showcase 
 });
 
 
-test("cyber education export renders all records in order with embedded timeline styles", async () => {
+test("cyber education export renders all records in a horizontal scroll rail", async () => {
   const { expected } = JSON.parse(readFileSync("packages/contracts/fixtures/agent-golden.v3.json", "utf8"));
   const entry = (itemId, order, title, details) => ({ itemId, order, title, details, facts: [], supplement: { text: "", links: [], images: [] } });
   const config = { ...expected.config, templateId: "cyber-creator-v1", content: { ...expected.config.content,
@@ -173,10 +173,12 @@ test("cyber education export renders all records in order with embedded timeline
     const document = dom.window.document;
     const deadline = Date.now() + 2000;
     while (!document.querySelector("#education h3") && Date.now() < deadline) await delay(20);
-    const timeline = document.querySelector("#education .cyber-education-timeline");
-    assert.ok(timeline, "education timeline rendered");
-    assert.equal(dom.window.getComputedStyle(timeline).display, "grid");
-    const records = [...timeline.querySelectorAll("li > article")];
+    const rail = document.querySelector("#education .cyber-education-rail");
+    assert.ok(rail, "education rail rendered");
+    const style = dom.window.getComputedStyle(rail);
+    assert.equal(style.gridAutoFlow, "column");
+    assert.equal(style.overflowX, "auto");
+    const records = [...rail.querySelectorAll("li > article")];
     assert.deepEqual(records.map(record => record.querySelector("h3")?.textContent), ["明川大学", "知行理工大学"]);
     for (const [index, record] of records.entries()) {
       assert.ok(record.textContent.includes(config.content.resume.sections[0].items[index].details));

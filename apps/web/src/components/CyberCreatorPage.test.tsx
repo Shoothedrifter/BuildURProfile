@@ -119,8 +119,7 @@ describe("赛博科技固定模板", () => {
       ...base.content.resume, sections: [...base.content.resume.sections, awards]
     } } }} resolveResumeImage={id => `/media/${id}`} />);
     const region = within(screen.getByRole("region", { name: "荣誉奖项" }));
-    const [evidence, text] = region.getAllByRole("article");
-    expect(text).toHaveAttribute("data-award-layout", "compact");
+    const evidence = region.getByRole("article");
     expect(evidence).toHaveAttribute("data-award-layout", "evidence");
     const cover = within(evidence).getByRole("button", { name: "查看大图：获奖证书" });
     expect(cover.closest("details")).toBeNull();
@@ -136,11 +135,44 @@ describe("赛博科技固定模板", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(cover).toHaveFocus();
     expect(within(evidence).getByRole("link", { name: "获奖名单" })).toHaveAttribute("href", "https://example.test/results");
-    expect(within(text).getByRole("heading", { name: "设计竞赛优胜奖" })).toBeVisible();
-    expect(within(text).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "校园经历" })).not.toBeInTheDocument();
     fireEvent.click(within(evidence).getByText("查看详情"));
     expect(within(evidence).getByText("活动主办方发布的详细说明")).toBeVisible();
+    expect(region.getByRole("button", { name: "上一奖项" })).toBeDisabled();
+    fireEvent.click(region.getByRole("button", { name: "切换至设计竞赛优胜奖" }));
+    const text = region.getByRole("article");
+    expect(text).toHaveAttribute("data-award-layout", "compact");
+    expect(within(text).getByRole("heading", { name: "设计竞赛优胜奖" })).toBeVisible();
+    expect(region.queryByRole("link")).not.toBeInTheDocument();
+    expect(region.getByRole("button", { name: "下一奖项" })).toBeDisabled();
+    expect(region.getByLabelText("奖项页码")).toHaveTextContent("2 / 2");
+    fireEvent.keyDown(region.getByRole("group", { name: "横向浏览荣誉奖项" }), { key: "ArrowLeft" });
+    expect(region.getByRole("article")).toBe(evidence);
+    expect(within(evidence).getByText("活动主办方发布的详细说明")).toBeVisible();
+  });
+
+  it("starts each award level at its first record and omits paging for a single match", () => {
+    const base = config();
+    const items = ["校级", "省级", "校级"].map((level, order) => ({
+      itemId: `award-${order}`, order, title: `设计奖 ${order + 1}`, details: "",
+      facts: [{ key: "level", label: "级别", value: level }], supplement: { text: "", links: [], images: [] }
+    }));
+    render(<ShowcasePage config={{ ...base, content: { ...base.content, resume: { ...base.content.resume,
+      sections: [...base.content.resume.sections, { kind: "awards", order: 4, items }] } } }} />);
+    const awards = within(screen.getByRole("region", { name: "荣誉奖项" }));
+    const next = () => fireEvent.click(awards.getByRole("button", { name: "下一奖项" }));
+    next();
+    next();
+    fireEvent.click(awards.getByRole("button", { name: /校级/ }));
+    expect(awards.getByLabelText("奖项页码")).toHaveTextContent("1 / 2");
+    expect(awards.getByRole("heading", { name: "设计奖 1" })).toBeVisible();
+    next();
+    expect(awards.getByRole("heading", { name: "设计奖 3" })).toBeVisible();
+    fireEvent.click(awards.getByRole("button", { name: /省级/ }));
+    expect(awards.getByRole("heading", { name: "设计奖 2" })).toBeVisible();
+    expect(awards.queryByLabelText("奖项页码")).toBeNull();
+    fireEvent.click(awards.getByRole("button", { name: /全部/ }));
+    expect(awards.getByLabelText("奖项页码")).toHaveTextContent("1 / 3");
   });
 
   it("counts award records independently of totals and draws exact proportions", () => {

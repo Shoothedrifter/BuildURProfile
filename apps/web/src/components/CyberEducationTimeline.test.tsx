@@ -26,10 +26,12 @@ function educationSection() {
   return within(screen.getByRole("region", { name: "教育背景" }));
 }
 
-describe("赛博教育时间线", () => {
-  it("shows all confirmed records in order without switching cards", () => {
+describe("赛博教育背景横向栏", () => {
+  it("places all confirmed records in order in a keyboard-focusable rail", () => {
     render(<Portfolio entries={[items[1], items[0]]} />);
-    const records = educationSection().getAllByRole("article");
+    const rail = educationSection().getByRole("list", { name: "教育背景" });
+    expect(rail).toHaveAttribute("tabindex", "0");
+    const records = within(rail).getAllByRole("article");
     expect(records).toHaveLength(2);
     expect(within(records[0]).getByRole("heading", { level: 3, name: "明川大学" })).toBeVisible();
     expect(within(records[0]).getByText("自然语言处理 人机交互研究")).toBeVisible();
@@ -51,6 +53,25 @@ describe("赛博教育时间线", () => {
     expect(source).not.toBeVisible();
     fireEvent.click(record.getByText("查看完整原文"));
     expect(source).toBeVisible();
+  });
+
+  it("lets the page take over at either end of an unpinned rail and preserves zoom gestures", () => {
+    render(<Portfolio />);
+    const rail = educationSection().getByRole("list", { name: "教育背景" });
+    Object.defineProperties(rail, { clientWidth: { value: 360 }, scrollWidth: { value: 720 } });
+    const wheel = (deltaY: number, modifiers: WheelEventInit = {}) =>
+      fireEvent.wheel(rail, { deltaY, cancelable: true, ...modifiers });
+    expect(wheel(-80)).toBe(true);
+    expect(wheel(120, { ctrlKey: true })).toBe(true);
+    expect(wheel(10, { deltaX: 90 })).toBe(true);
+    expect(rail.scrollLeft).toBe(0);
+    expect(wheel(120)).toBe(false);
+    expect(rail.scrollLeft).toBe(120);
+    expect(wheel(500)).toBe(false);
+    expect(rail.scrollLeft).toBe(360);
+    expect(wheel(100)).toBe(true);
+    expect(wheel(-90)).toBe(false);
+    expect(rail.scrollLeft).toBe(270);
   });
 
   it("uses a confirmed school when the title is empty and exposes each metadata value once", () => {

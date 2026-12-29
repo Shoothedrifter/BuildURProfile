@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { CyberLightbox } from "./CyberLightbox";
+import { CyberAwardDeck } from "./CyberAwardDeck";
 import { PortfolioLinks } from "./PortfolioLinks";
 import { presentOptionalEntry, type OptionalSectionKind } from "../lib/cyber-optional-content";
 import { cyberCardPointerLeave, cyberCardPointerMove } from "../lib/cyber-pointer-fx";
@@ -231,6 +232,18 @@ function OptionalSection({ kind, title, eyebrow, items, resolveResumeImage, anim
 
   if (items.length === 0) return null;
   const variant = kind === "awards" ? "awards" : "campus";
+  let body;
+  if (visibleEntries.length === 1) {
+    body = renderItem(visibleEntries[0]);
+  } else if (kind === "awards") {
+    body = <CyberAwardDeck key={activeLevel} cards={visibleEntries.map(entry => ({
+      id: entry.item.itemId, title: entry.item.title, content: renderItem(entry)
+    }))} />;
+  } else {
+    body = <ol className="cyber-optional-list" role="list">
+      {visibleEntries.map(entry => <li key={entry.item.itemId}>{renderItem(entry)}</li>)}
+    </ol>;
+  }
   return (
     <section
       className={`cyber-optional-section cyber-optional-section--${variant} cyber-page-width`}
@@ -264,17 +277,7 @@ function OptionalSection({ kind, title, eyebrow, items, resolveResumeImage, anim
           })}
         </div>
       )}
-      {visibleEntries.length === 1 && items.length === 1
-        ? renderItem(visibleEntries[0])
-        : (
-          <ol className="cyber-optional-list" role="list">
-            {visibleEntries.map(entry => (
-              <li key={entry.item.itemId}>
-                {renderItem(entry)}
-              </li>
-            ))}
-          </ol>
-        )}
+      {body}
     </section>
   );
 }
