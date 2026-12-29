@@ -273,8 +273,7 @@ export async function dispatchWebRequest(request, handler) {
   const isPdfUpload = request.method === "POST" && route === "api/resumes/upload";
   const isImageUpload = request.method === "POST" && /^api\/resumes\/[^/]+\/images$/.test(route);
   const isResumeUpload = isPdfUpload || isImageUpload;
-  const isLayoutPlan = request.method === "POST" && /^_internal\/agent\/resume-tasks\/[^/]+\/layout-plan$/.test(route);
-  const streamBody = isResumeUpload || isLayoutPlan;
+  const streamBody = isResumeUpload;
   const uploadLimit = isPdfUpload ? PDF_MAX_BYTES : 5 * 1024 * 1024;
   if (isResumeUpload && headers["content-length"] && (!/^\d+$/.test(headers["content-length"]) || Number(headers["content-length"]) > uploadLimit)) {
     await request.body?.cancel();
@@ -318,11 +317,7 @@ export async function dispatchWebRequest(request, handler) {
       }
     }
   };
-  try {
-    await handler(req, res);
-  } finally {
-    if (isLayoutPlan) req.destroy();
-  }
+  await handler(req, res);
   if (endCallback) {
     try { await endCallback(); } catch { /* Ignore post-response callback errors */ }
   }
