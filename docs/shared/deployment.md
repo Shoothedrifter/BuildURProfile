@@ -23,8 +23,6 @@
 
 支付宝凭据只给 Next.js 服务端，图像与文本模型凭据只给 Python；共享 `AGENT_SERVICE_TOKEN` 只给服务进程，不暴露给客户端。联合解析使用 Agent 的硅基流动 Key 池 `SILICONFLOW_API_KEYS`（单 `SILICONFLOW_API_KEY` 仍兼容），在根 `.env.agent` 配置 `RESUME_PDF_MODEL` 和请求超时。升级时保留 Agent 的硅基流动凭据，并将自定义模型切换到联合解析变量。变量及默认值见 [Agent 样例](../../apps/agent/.env.example)。修改模型配置或 Key 列表后重启 Agent。Compose 部署需重新创建 Agent 容器以载入更新的环境。
 
-公开的 `GET /api/config` 在 `textProviders` 字段中返回硅基流动。Web 无需注入 Agent 的模型配置。
-
 PDF 首次解析和重解析使用 `resume-parse-v9`，由 Agent 的 `SILICONFLOW_API_KEYS` Key 池访问硅基流动。
 
 ## 本机开发

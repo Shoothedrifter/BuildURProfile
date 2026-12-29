@@ -563,7 +563,7 @@ test("free endpoints reject direct delivery; notification response is plain fail
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 
-test("HTTP handler serves healthz, readyz, offer and config endpoints", async () => {
+test("HTTP handler serves healthz, readyz, and offer endpoints", async () => {
   const server = createPaymentHttpServer({ db, service, paymentConfig: merchant, priceFen: 199, secret: Buffer.alloc(32, 5) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -574,10 +574,6 @@ test("HTTP handler serves healthz, readyz, offer and config endpoints", async ()
     const offer = await fetch(`${base}/api/offer`);
     assert.equal(offer.status, 200);
     assert.equal((await offer.json()).priceFen, 199);
-    // 上传前披露用的供应商名单：公开 GET，无会话要求，与 /api/offer 同为配置回显
-    const config = await fetch(`${base}/api/config`);
-    assert.equal(config.status, 200);
-    assert.deepEqual((await config.json()).textProviders, ["硅基流动"]);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 

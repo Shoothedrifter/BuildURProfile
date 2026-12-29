@@ -144,10 +144,6 @@ export function createRequestHandler({ db, service, generationService = null, re
         }
         sendJson(res, 200, { csrfToken: signature(secret, `csrf:${id}`) }); return;
       }
-      // 上传前披露用的文本模型供应商名单：公开 GET，无会话要求，与 /api/offer 同为配置回显
-      if (req.method === "GET" && url.pathname === "/api/config") {
-        sendJson(res, 200, { textProviders: ["硅基流动"] }); return;
-      }
       if (req.method === "GET" && url.pathname === "/api/offer") {
         sendJson(res, 200, { configured: Boolean(paymentConfig), mode: paymentConfig?.mode ?? null,
           configurationError, priceFen: priceFen ?? null,
