@@ -155,7 +155,7 @@ export function CyberEducationTimeline({ items, resolveResumeImage }: {
 
   const single = entries.length === 1;
   const heading = <>
-    <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> EDUCATION</p>
+    <p className="cyber-eyebrow">EDUCATION</p>
     <h2 id={headingId}>教育背景</h2>
     <div className="cyber-section-rail" aria-hidden="true" />
   </>;

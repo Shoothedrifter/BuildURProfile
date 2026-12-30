@@ -194,7 +194,7 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
   };
 
   return <div ref={pageRef} className="cyber-creator-page" data-testid="cyber-creator-page" data-skin="dark-tech" data-static={staticMode || staticDecorations ? "true" : undefined} onClickCapture={preserveHash}>
-    <header ref={navRef} className="cyber-nav"><a href="#top" aria-label="返回作品集首页">✦</a>
+    <header ref={navRef} className="cyber-nav"><a href="#top" aria-label="返回作品集首页">首页</a>
       <nav aria-label="作品集导航">
         {view.sections.map(({ kind }) => navigationLabels[kind] && <a key={kind} href={`#${kind}`}>{navigationLabels[kind]}</a>)}
         {hasContact && <a href="#contact">联系</a>}
@@ -237,11 +237,11 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
               || item.supplement.text.trim() || item.supplement.links.length || item.supplement.images.length);
             if (!items.length) return null;
             return <section className="cyber-generic cyber-page-width" id={section.kind} key={section.kind}>
-              <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> ROLE TARGET</p>
+              <p className="cyber-eyebrow">ROLE TARGET</p>
               <h2>{RESUME_LABELS[RESUME_KINDS.indexOf(section.kind)]}</h2><div className="cyber-entry-grid">{items.map(item => <ItemContent spotlight={!staticMode} item={{ ...item, facts: item.facts.filter(fact => !["name", "email", "location", "targetRole"].includes(fact.key)) }} resolveResumeImage={resolveResumeImage} key={item.itemId} />)}</div></section>;
           }
           if (section.kind === "selfEvaluation") return <section className="cyber-about cyber-page-width" id={section.kind} key={section.kind}>
-            <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> PROFILE / ABOUT</p>
+            <p className="cyber-eyebrow">PROFILE / ABOUT</p>
             <h2>关于我</h2>
             <div className="cyber-about-card"
               onPointerMove={event => cyberCardPointerMove(event, !staticMode, 1.4)}
@@ -255,12 +255,12 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
             <CyberSkillsDrum items={section.items} animate={!staticMode} resolveResumeImage={resolveResumeImage} />
           </div></section>;
           if (section.kind === "projects") return <section className="cyber-projects" id={section.kind} key={section.kind}><div className="cyber-page-width">
-            <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> SELECTED WORKS</p>
+            <p className="cyber-eyebrow">SELECTED WORKS</p>
             <h2>项目作品</h2>
             <div className="cyber-project-stack" ref={projectStackRef}>{view.projects.map(project => <ProjectCard project={project} resolveResumeImage={resolveResumeImage} animate={!staticMode} key={project.item.itemId} />)}</div>
           </div></section>;
           return <section className="cyber-generic cyber-page-width" id={section.kind} key={section.kind}>
-            <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> ADDITIONAL ARCHIVE</p>
+            <p className="cyber-eyebrow">ADDITIONAL ARCHIVE</p>
             <h2>{RESUME_LABELS[RESUME_KINDS.indexOf(section.kind)]}</h2><div className="cyber-entry-grid">{section.items.map(item => <ItemContent spotlight={!staticMode} item={item} resolveResumeImage={resolveResumeImage} key={item.itemId} />)}</div></section>;
         })}
       </div>

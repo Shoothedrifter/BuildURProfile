@@ -15,9 +15,9 @@ interface BinaryStream {
 }
 
 const DEPTH_CONFIG = [
-  { fontSize: 11, speedMin: 18, speedMax: 32, alpha: 0.22, cell: 17 },
-  { fontSize: 13, speedMin: 32, speedMax: 56, alpha: 0.34, cell: 19 },
-  { fontSize: 15, speedMin: 48, speedMax: 82, alpha: 0.44, cell: 21 }
+  { fontSize: 11, speedMin: 18, speedMax: 32, alpha: 0.30, cell: 17 },
+  { fontSize: 13, speedMin: 32, speedMax: 56, alpha: 0.44, cell: 19 },
+  { fontSize: 15, speedMin: 48, speedMax: 82, alpha: 0.56, cell: 21 }
 ] as const;
 
 const FONT_STACK = `"SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", monospace`;
@@ -185,7 +185,7 @@ export function CyberMatrixBackdrop({ staticDecorations = false }: { staticDecor
           if (gy > height + stream.cellHeight) gy -= height + stream.length * stream.cellHeight;
           if (gy < -stream.cellHeight || gy > height + stream.cellHeight) continue;
 
-          const tailFade = Math.pow(1 - i / stream.length, 1.55);
+          const tailFade = Math.pow(1 - i / stream.length, 1.2);
           let prox = 0;
           if (pointer.active) {
             const dx = stream.x - pointer.x;

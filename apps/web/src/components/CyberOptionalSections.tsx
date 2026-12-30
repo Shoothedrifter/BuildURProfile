@@ -254,7 +254,7 @@ function OptionalSection({ kind, title, eyebrow, items, resolveResumeImage, anim
     >
       <div className="cyber-optional-header">
         <div>
-          <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> {eyebrow}</p>
+          <p className="cyber-eyebrow">{eyebrow}</p>
           <h2 id={headingId}>{title}</h2>
         </div>
         <div className="cyber-optional-status" role="status" aria-atomic="true">

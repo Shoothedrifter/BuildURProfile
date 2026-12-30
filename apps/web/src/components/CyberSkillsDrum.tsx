@@ -89,7 +89,7 @@ export function CyberSkillsDrum({ items, animate, resolveResumeImage }: {
   };
   return <div className="cyber-skills-layout" data-drum={animate && items.length > 1 ? "true" : undefined}>
     <div className="cyber-skills-heading">
-      <p className="cyber-eyebrow"><span aria-hidden="true">✦</span> SKILL ENGINE</p>
+      <p className="cyber-eyebrow">SKILL ENGINE</p>
       <h2>能力与专长</h2>
       {animate && items.length > 1 && <p className="cyber-skills-hint">滚动探索 · 拖动卡片切换</p>}
       <div className="cyber-skills-tabs" role="group" aria-label="选择专业技能">
@@ -112,7 +112,7 @@ export function CyberSkillsDrum({ items, animate, resolveResumeImage }: {
         {Array.from({ length: slots }, (_, index) => <div className="cyber-skill-face" key={index}
           style={{ transform: `rotateX(${-step * index}deg) translateZ(${radius}px)` }}>
           <span>{String(index % items.length + 1).padStart(2, "0")}</span>
-          <strong>{items[index % items.length].title || "专业技能"}</strong><i>✦</i>
+          <strong>{items[index % items.length].title || "专业技能"}</strong>
         </div>)}
       </div>
     </div>}
