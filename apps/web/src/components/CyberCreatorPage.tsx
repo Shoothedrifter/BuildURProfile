@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import {ResumeDownload} from "./ResumeDownload";
 import { useEffect, useRef, useState } from "react";
 import "./CyberCreatorPage.css";
@@ -65,21 +66,21 @@ function ProjectCard({ project, resolveResumeImage, animate }: { project: CyberP
     onPointerMove={event => cyberCardPointerMove(event, animate, 0)}
     onPointerLeave={cyberCardPointerLeave}>
     <span className="cyber-card-corners" aria-hidden="true" />
-    <div className="cyber-project-top"><span>{String(project.index).padStart(2, "0")}</span><h3>{item.title || `项目 ${project.index}`}</h3>
+    <div className="cyber-project-top"><span>{String(project.index).padStart(2, "0")}</span><h3>{portfolioLinkedText(item.title || `项目 ${project.index}`)}</h3>
       {link && <a className="cyber-project-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label.trim() || "查看项目"} <span aria-hidden="true">↗</span></a>}</div>
     <div className={`cyber-project-content${layout === "text" ? " cyber-project-content--text" : ""}`}>
       <div className="cyber-project-copy">
-        {item.details && <p className="cyber-preserve-lines">{item.details}</p>}
-        {item.supplement.text && <p className="cyber-preserve-lines">{item.supplement.text}</p>}
-        {item.facts.length > 0 && <dl>{item.facts.filter(fact => fact.value.trim()).map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
+        {item.details && <p className="cyber-preserve-lines">{portfolioLinkedText(item.details)}</p>}
+        {item.supplement.text && <p className="cyber-preserve-lines">{portfolioLinkedText(item.supplement.text)}</p>}
+        {item.facts.length > 0 && <dl>{item.facts.filter(fact => fact.value.trim()).map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}</dl>}
         <PortfolioLinks links={item.supplement.links.filter(extra => extra !== link)} />
       </div>
       {primary.length > 0 && <div className={`cyber-project-mosaic cyber-project-mosaic--${layout}`}>
-        {primary.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}
+        {primary.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{portfolioLinkedText(image.caption)}</figcaption>}</figure>)}
       </div>}
     </div>
-    {detailText.trim() && <details className="cyber-text-detail cyber-project-detail"><summary>查看项目详情</summary><div className="cyber-detail-body"><p>{detailText}</p></div></details>}
-    {remaining.length > 0 && <details className="cyber-project-more"><summary>查看其余图片</summary><div>{remaining.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}</div></details>}
+    {detailText.trim() && <details className="cyber-text-detail cyber-project-detail"><summary>查看项目详情</summary><div className="cyber-detail-body"><p>{portfolioLinkedText(detailText)}</p></div></details>}
+    {remaining.length > 0 && <details className="cyber-project-more"><summary>查看其余图片</summary><div>{remaining.map(image => <figure key={image.imageId}>{imageButton(image)}{image.caption && <figcaption>{portfolioLinkedText(image.caption)}</figcaption>}</figure>)}</div></details>}
     {zoom && <CyberLightbox {...zoom} onClose={() => setZoom(null)} />}
   </article>;
 }
@@ -89,8 +90,8 @@ function ItemContent({ item, resolveResumeImage, spotlight = false }: { item: Re
   return <article className="cyber-entry"
     onPointerMove={spotlight ? event => cyberCardPointerMove(event, true, 0) : undefined}
     onPointerLeave={spotlight ? cyberCardPointerLeave : undefined}>
-    {item.title && <h3>{item.title}</h3>}{item.details && <p className="cyber-preserve-lines">{item.details}</p>}
-    {detailText.trim() && <details className="cyber-text-detail"><summary>查看详情</summary><div className="cyber-detail-body"><p>{detailText}</p></div></details>}
+    {item.title && <h3>{portfolioLinkedText(item.title)}</h3>}{item.details && <p className="cyber-preserve-lines">{portfolioLinkedText(item.details)}</p>}
+    {detailText.trim() && <details className="cyber-text-detail"><summary>查看详情</summary><div className="cyber-detail-body"><p>{portfolioLinkedText(detailText)}</p></div></details>}
     <ResumeSupplement item={item} resolveImage={resolveResumeImage} />
   </article>;
 }
@@ -204,13 +205,13 @@ export function CyberCreatorPage({ config, resolveResumeImage, preserveShareHash
     <main className="cyber-main">
       <section className={`cyber-hero${hasCutout ? " cyber-hero--cutout" : hasArtwork ? " cyber-hero--poster" : ""}`} id="top" aria-labelledby="cyber-hero-title">
         <CyberGlassBackdrop hero />
-        {profile.role && <p className="cyber-hero-kicker">{profile.role}</p>}
+        {profile.role && <p className="cyber-hero-kicker">{portfolioLinkedText(profile.role)}</p>}
         <h1 id="cyber-hero-title">{greetingName(profile.name)}</h1>
         <div className={`cyber-hero-figure${hasCutout ? " cyber-hero-figure--cutout" : hasArtwork ? " cyber-hero-figure--poster" : ""}`}>{hasArtwork
           ? <img src={hasCutout ? config.heroArtwork?.cutoutAssetUrl : config.heroArtwork?.assetUrl} alt={config.heroArtwork?.alt || "用户肖像"}
               onError={hasCutout ? () => setCutoutFailed(true) : undefined} />
           : !defaultPortraitFailed && <img src={defaultPortraitUrl} alt="赛博科技默认中性动漫形象" onError={() => setDefaultPortraitFailed(true)} />}</div>
-        <div className="cyber-hero-bottom">{heroIntro && <p>{heroIntro}</p>}
+        <div className="cyber-hero-bottom">{heroIntro && <p>{portfolioLinkedText(heroIntro)}</p>}
           <div className="cyber-hero-actions">
             {hasProjects ? <a href="#projects" className="cyber-contact-button cyber-hero-primary">查看项目 ↗</a>
               : exploreSection && <a href={`#${exploreSection.kind}`} className="cyber-contact-button cyber-hero-primary">探索作品集 ↓</a>}

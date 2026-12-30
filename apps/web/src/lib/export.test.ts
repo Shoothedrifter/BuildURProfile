@@ -17,8 +17,10 @@ it.each(['cyber-creator-v1', 'pixel-world-v1', 'warm-macaron-v1'] as const)(
     for (const section of draft.sections) {
       if (!kinds.includes(section.kind)) continue;
       section.visible = true;
+      const description = `个人主页：https://example.test/profile/${section.kind}/。`;
       section.items = [{...structuredClone(draft.sections[0].items[0]),itemId:`linked-${section.kind}`,
-        title:`合成${section.kind}`,details:'已确认的展示正文',sourceText:'',facts:[],needsReview:false,
+        title:`合成${section.kind}`,details:description,sourceText:'',needsReview:false,
+        facts:section.kind === 'jobIntent' ? [{key:'website',label:'网站',value:description,included:true}] : [],
         included:false,supplements:{text:'',images:[],links:[{
           label:`材料-${section.kind}`,url:`https://example.test/${section.kind}`
         }]}}];
@@ -29,6 +31,12 @@ it.each(['cyber-creator-v1', 'pixel-world-v1', 'warm-macaron-v1'] as const)(
       await new Promise(resolve => setTimeout(resolve,150));
       const doc = page.window.document;
       for (const kind of kinds) {
+        const inline = doc.querySelector<HTMLAnchorElement>(`a[href="https://example.test/profile/${kind}/"]`);
+        expect(inline, `${templateId}: inline ${kind}`).not.toBeNull();
+        expect(inline!.textContent).toBe(`https://example.test/profile/${kind}/`);
+        expect(inline!.parentElement!.textContent).toContain(`个人主页：https://example.test/profile/${kind}/。`);
+        expect(inline!.target).toBe('_blank');
+        expect(inline!.relList.contains('noopener')).toBe(true);
         const link = doc.querySelector<HTMLAnchorElement>(`a[href="https://example.test/${kind}"]`)!;
         expect(link, `${templateId}: ${kind}`).not.toBeNull();
         const drawer = link.closest<HTMLDetailsElement>('details.macaron-supplement');

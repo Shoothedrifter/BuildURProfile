@@ -1502,6 +1502,13 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 /* Preserve paragraph boundaries and keep supplemental media within each entry. */
 .resume-entry-body,.resume-supplement dd{white-space:pre-wrap;overflow-wrap:anywhere}
+a.portfolio-inline-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+  overflow-wrap: anywhere;
+}
+a.portfolio-inline-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .portfolio-links {
   --portfolio-link-border: color-mix(in srgb, currentColor 26%, transparent);
   --portfolio-link-bg: color-mix(in srgb, currentColor 4%, transparent);

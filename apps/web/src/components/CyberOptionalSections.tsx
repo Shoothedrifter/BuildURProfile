@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { CyberLightbox } from "./CyberLightbox";
@@ -85,7 +86,7 @@ function AwardEvidence({ item, resolveResumeImage }: { item: ResumeDisplayItem; 
           </svg>
         </span>
       </button>
-      {cover.caption.trim() && cover.caption.trim() !== item.title.trim() && <figcaption>{cover.caption}</figcaption>}
+      {cover.caption.trim() && cover.caption.trim() !== item.title.trim() && <figcaption>{portfolioLinkedText(cover.caption)}</figcaption>}
     </figure>
     {selected && zoomIndex !== null && <CyberLightbox src={resolveResumeImage(selected.imageId)} caption={caption(zoomIndex)}
       onClose={() => setZoomIndex(null)}
@@ -131,10 +132,10 @@ function OptionalEntry({ item, presentation, index, kind, resolveResumeImage, an
         {isAward ? <AwardEmblem featured={hasTotal} /> : <CampusEmblem />}
       </div>}
 
-      {item.title.trim() && <h3>{item.title}</h3>}
+      {item.title.trim() && <h3>{portfolioLinkedText(item.title)}</h3>}
       {(metadata.length > 0 || period) && <dl className="cyber-optional-meta">
-        {metadata.map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
-        {period && <div><dt>时间</dt><dd>{period}</dd></div>}
+        {metadata.map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}
+        {period && <div><dt>时间</dt><dd>{portfolioLinkedText(period)}</dd></div>}
       </dl>}
 
       {highlights.length > 0 && <dl
@@ -167,13 +168,13 @@ function OptionalEntry({ item, presentation, index, kind, resolveResumeImage, an
         })}
       </dl>}
 
-      {summary.trim() && <p className="cyber-optional-summary cyber-preserve-lines">{summary}</p>}
+      {summary.trim() && <p className="cyber-optional-summary cyber-preserve-lines">{portfolioLinkedText(summary)}</p>}
       {(text.trim() || supplementalFacts.length > 0) && <ResumeSupplement
         item={{ ...item, facts: supplementalFacts, supplement: { text, links: [], images: [] } }}
         resolveImage={resolveResumeImage} />}
       {source && source !== item.details.trim() && <details className="cyber-text-detail">
         <summary>查看详情</summary>
-        <div className="cyber-detail-body"><p>{item.sourceText}</p></div>
+        <div className="cyber-detail-body"><p>{portfolioLinkedText(item.sourceText)}</p></div>
       </details>}
       <PortfolioLinks links={item.supplement.links} />
       {!isAward && images.length > 0 && <details className="cyber-text-detail cyber-optional-evidence">

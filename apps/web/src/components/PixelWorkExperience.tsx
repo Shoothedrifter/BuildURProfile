@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ResumeDisplayItem } from '../../../../packages/contracts/src/config';
 import { dateField } from '../lib/pixelWorldPresentation';
@@ -92,7 +93,7 @@ export function PixelWorkExperience({ items, title, renderEntry }: {
             ref={node=>{if(node)records.current.set(item.itemId,node);else records.current.delete(item.itemId);}}
             className="pixel-work-record" data-current={active===item.itemId || undefined}>
             <div className="pixel-work-record-head"><span className="pixel-label">RECORD {number(index)}</span>
-              {date && <span className="pixel-work-date">{date.value}</span>}</div>
+              {date && <span className="pixel-work-date">{portfolioLinkedText(date.value)}</span>}</div>
             {renderEntry(entry)}
           </div>;
         })}

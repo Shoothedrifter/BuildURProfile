@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useEffect, useRef, useState } from "react";
 import "./CyberSkillsDrum.css";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
@@ -99,10 +100,10 @@ export function CyberSkillsDrum({ items, animate, resolveResumeImage }: {
     </div>
     <div className="cyber-skills-copy">
       <article className="cyber-entry cyber-skill-detail" aria-live="polite">
-        <h3>{item.title}</h3>
-        {item.details && <p className="cyber-preserve-lines">{item.details}</p>}
+        <h3>{portfolioLinkedText(item.title)}</h3>
+        {item.details && <p className="cyber-preserve-lines">{portfolioLinkedText(item.details)}</p>}
         {item.sourceText?.trim() && item.sourceText.trim() !== item.details.trim() && <details className="cyber-text-detail">
-          <summary>查看详情</summary><div className="cyber-detail-body"><p>{item.sourceText}</p></div>
+          <summary>查看详情</summary><div className="cyber-detail-body"><p>{portfolioLinkedText(item.sourceText)}</p></div>
         </details>}
         <ResumeSupplement item={item} resolveImage={resolveResumeImage} />
       </article>

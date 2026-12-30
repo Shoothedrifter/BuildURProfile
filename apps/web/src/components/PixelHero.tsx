@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import {PixelPointerTrail} from "./PixelPointerTrail";
 import {usePixelFont} from "../lib/usePixelFont";
 import {pixelFontHeadingText} from "../lib/pixelFontLabels.mjs";
@@ -21,7 +22,7 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
     /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(portrait)) && failedPortrait !== portrait;
   return <section ref={interactionRef} id="top" data-pixel-chapter="top" className="pixel-hero pixel-width">
     <div className="pixel-hero-copy">
-      {role && <p className="pixel-role">{role}</p>}
+      {role && <p className="pixel-role">{portfolioLinkedText(role)}</p>}
       <h1 tabIndex={-1}>{name}</h1>
       <PixelEnglishLabel text="Personal Portfolio" />
     </div>
@@ -33,7 +34,7 @@ export function PixelHero({ name, role, intro, artwork, defaultPortraitUrl, chil
         alt={showPortrait ? artwork?.alt || "个人像素头像" : "像素世界风默认角色"}
         onError={showPortrait ? () => setFailedPortrait(portrait) : undefined} />
     </div>
-    {intro && <p className="pixel-hero-intro pixel-copy">{intro}</p>}
+    {intro && <p className="pixel-hero-intro pixel-copy">{portfolioLinkedText(intro)}</p>}
     <p className="pixel-press pixel-label" aria-hidden="true">▼ 向下滚动</p>
   </section>;
 }

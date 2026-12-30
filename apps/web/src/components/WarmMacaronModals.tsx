@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { macaronImageAlt, type WarmMacaronCard, type WarmMacaronHero, type WarmMacaronModel } from "../lib/warmMacaron";
 import type { ResumeImageResolver } from "./ResumeDisplay";
@@ -130,7 +131,7 @@ export function MacaronLightbox({ src, caption, onClose }: Readonly<{
     }}>
     <figure className="macaron-lightbox-figure">
       <img src={src} alt={alt} />
-      {caption.trim() && <figcaption>{caption}</figcaption>}
+      {caption.trim() && <figcaption>{portfolioLinkedText(caption)}</figcaption>}
     </figure>
     <button ref={closeRef} type="button" className="macaron-lightbox-close" onClick={onClose}>关闭图片预览 <span aria-hidden="true">×</span></button>
   </dialog>;
@@ -162,12 +163,12 @@ export function MacaronDetailDialog({ card, resolveResumeImage, onOpenImage, onC
       <button ref={closeRef} type="button" onClick={onClose}>关闭详情 <span aria-hidden="true">×</span></button>
     </div>
     <div className="macaron-case-content">
-      <h2 id={titleId}>{card.title}</h2>
+      <h2 id={titleId}>{portfolioLinkedText(card.title)}</h2>
       {(card.time || card.facts.length > 0) && <div className="macaron-case-meta">
-        {card.time && <p className="macaron-card-time">{card.time}</p>}
+        {card.time && <p className="macaron-card-time">{portfolioLinkedText(card.time)}</p>}
         {card.facts.length > 0 && <ul className="macaron-chips">
           {card.facts.map((fact, index) => <li key={`${fact.key}:${index}`} className="macaron-chip"
-            data-tone={index % 2 === 0 ? "rose" : "sky"}>{fact.value}</li>)}
+            data-tone={index % 2 === 0 ? "rose" : "sky"}>{portfolioLinkedText(fact.value)}</li>)}
         </ul>}
       </div>}
       {card.images.length > 0 && <div className="macaron-case-gallery">
@@ -181,8 +182,8 @@ export function MacaronDetailDialog({ card, resolveResumeImage, onOpenImage, onC
         })}
       </div>}
       {(card.paragraphs.length > 0 || card.supplementText) && <div className="macaron-case-body">
-        {card.paragraphs.map((line, index) => <p key={index}>{line}</p>)}
-        {card.supplementText && <p className="macaron-case-supplement">{card.supplementText}</p>}
+        {card.paragraphs.map((line, index) => <p key={index}>{portfolioLinkedText(line)}</p>)}
+        {card.supplementText && <p className="macaron-case-supplement">{portfolioLinkedText(card.supplementText)}</p>}
       </div>}
       {card.links.length > 0 && <ul className="macaron-case-links">
         {card.links.map((link, index) => <li key={`${link.url}:${index}`}>
@@ -232,14 +233,14 @@ export function MacaronShowcaseDialog({ card, resolveResumeImage, onClose }: Rea
       <span className="macaron-case-label">作品展示</span>
       <button ref={closeRef} type="button" onClick={onClose}>关闭作品展示 <span aria-hidden="true">×</span></button>
     </div>
-    <h2 id={titleId} className="macaron-carousel-title">{card.title}</h2>
+    <h2 id={titleId} className="macaron-carousel-title">{portfolioLinkedText(card.title)}</h2>
     <div className="macaron-carousel" aria-roledescription="轮播" aria-label={card.title.trim() || "作品轮播"}>
       <button type="button" className="macaron-carousel-arrow" aria-label="上一张" onClick={() => step(-1)}>
         <span aria-hidden="true">‹</span>
       </button>
       <figure className="macaron-carousel-figure">
         <img src={resolveResumeImage(image.imageId)} alt={macaronImageAlt(image.caption, card.title)} />
-        {image.caption.trim() && <figcaption>{image.caption}</figcaption>}
+        {image.caption.trim() && <figcaption>{portfolioLinkedText(image.caption)}</figcaption>}
       </figure>
       <button type="button" className="macaron-carousel-arrow" aria-label="下一张" onClick={() => step(1)}>
         <span aria-hidden="true">›</span>

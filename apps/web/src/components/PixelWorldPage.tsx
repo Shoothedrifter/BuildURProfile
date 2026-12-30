@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import {PixelPointerTrail} from "./PixelPointerTrail";
 import {PixelExperienceIntro} from "./PixelExperienceIntro";
 import {PixelAwardArchive} from "./PixelAwardArchive";
@@ -41,14 +42,14 @@ function PixelEntry({ item, resolveImage, Title = "h4", expandDetails = false }:
   const highlights = item.presentationHighlights ?? [];
   const { text, links, images } = item.supplement;
   return <article className="pixel-entry">
-    {item.title.trim() && <Title>{item.title}</Title>}
+    {item.title.trim() && <Title>{portfolioLinkedText(item.title)}</Title>}
     {summary && (long && !expandDetails ? <details className="pixel-entry-details"><summary>展开内容</summary>
-      <p className="pixel-copy">{summary}</p></details> : <p className="pixel-copy">{summary}</p>)}
+      <p className="pixel-copy">{portfolioLinkedText(summary)}</p></details> : <p className="pixel-copy">{portfolioLinkedText(summary)}</p>)}
     {highlights.length > 0 && <PixelDataCard highlights={highlights} />}
     {(item.facts.length > 0 || text.trim() || links.length > 0 || images.length > 0) &&
       <ResumeSupplement item={item} resolveImage={resolveImage} />}
     {source && source !== summary && <details className="pixel-entry-details">
-      <summary>查看条目原文</summary><p className="pixel-copy">{source}</p>
+      <summary>查看条目原文</summary><p className="pixel-copy">{portfolioLinkedText(source)}</p>
     </details>}
   </article>;
 }
@@ -68,7 +69,7 @@ function ResumeSection({ section, resolveImage }: { section: VisibleSection; res
       const date = chronological ? item.facts.find(fact => dateField.test(fact.key.trim()) || dateField.test(fact.label.trim())) : undefined;
       const entry = date ? { ...item, facts: item.facts.filter(fact => fact !== date) } : item;
       return <div className="pixel-resume-item" key={item.itemId}>
-        {date && <dl className="pixel-resume-date"><dt>{date.label}</dt><dd>{date.value}</dd></dl>}
+        {date && <dl className="pixel-resume-date"><dt>{date.label}</dt><dd>{portfolioLinkedText(date.value)}</dd></dl>}
         <PixelEntry item={entry} resolveImage={resolveImage} />
       </div>;
     })}</div>

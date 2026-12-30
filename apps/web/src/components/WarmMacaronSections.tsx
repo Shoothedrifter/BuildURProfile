@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import type { MouseEvent } from "react";
 import { macaronImageAlt, type WarmMacaronCard, type WarmMacaronModel, type WarmMacaronSection } from "../lib/warmMacaron";
 import type { ResumeImageResolver } from "./ResumeDisplay";
@@ -24,15 +25,15 @@ function MacaronEntry({ card, index, sectionId, onOpenProject, onOpenShowcase }:
     <div className="macaron-entry-head">
       <div className="macaron-card-copy">
         <p className="macaron-entry-index">ENTRY {String(index + 1).padStart(2, "0")}</p>
-        <h3 className="macaron-card-title">{card.title}</h3>
+        <h3 className="macaron-card-title">{portfolioLinkedText(card.title)}</h3>
       </div>
-      {card.time && <p className="macaron-card-time">{card.time}</p>}
+      {card.time && <p className="macaron-card-time">{portfolioLinkedText(card.time)}</p>}
     </div>
     {card.paragraphs.length > 0 && <ul className="macaron-dot-list">
-      {card.paragraphs.map((line, i) => <li key={i}>{line}</li>)}
+      {card.paragraphs.map((line, i) => <li key={i}>{portfolioLinkedText(line)}</li>)}
     </ul>}
     {card.facts.length > 0 && <dl className="macaron-facts">
-      {card.facts.map((fact, i) => <div key={`${fact.key}:${i}`}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+      {card.facts.map((fact, i) => <div key={`${fact.key}:${i}`}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}
     </dl>}
     {card.highlights.length > 0 && <dl className="macaron-highlights">
       {card.highlights.map(highlight => <div key={highlight.id}>
@@ -75,13 +76,13 @@ function MacaronSupplement({ card, resolveResumeImage, onOpenImage }: {
             const img = <img src={src} alt={alt} loading="lazy" decoding="async" />;
             return <figure key={`${image.imageId}:${index}`} className="macaron-supp-figure">
               {onOpenImage ? <button type="button" onClick={() => onOpenImage(src, image.caption)}>{img}</button> : img}
-              {image.caption.trim() && <figcaption>{image.caption}</figcaption>}
+              {image.caption.trim() && <figcaption>{portfolioLinkedText(image.caption)}</figcaption>}
             </figure>;
           })}</div>
         </div>}
         {card.supplementText && <div className="macaron-supplement-group">
           <h4 className="macaron-material-label">文字说明</h4>
-          <div className="macaron-note"><p>{card.supplementText}</p></div>
+          <div className="macaron-note"><p>{portfolioLinkedText(card.supplementText)}</p></div>
         </div>}
         {card.links.length > 0 && <div className="macaron-supplement-group">
           <h4 className="macaron-material-label">相关链接</h4>

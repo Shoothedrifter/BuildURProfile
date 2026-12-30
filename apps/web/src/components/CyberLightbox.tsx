@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useLayoutEffect, useRef } from "react";
 
 type Props = {
@@ -44,7 +45,7 @@ export function CyberLightbox({ src, caption, onClose, gallery }: Props) {
       }
     }}>
     <button ref={closeRef} type="button" className="cyber-lightbox-close" aria-label="关闭图片预览" onClick={onClose}>关闭 ✕</button>
-    <figure className="cyber-lightbox-figure"><img src={src} alt={caption} />{caption && <figcaption>{caption}</figcaption>}</figure>
+    <figure className="cyber-lightbox-figure"><img src={src} alt={caption} />{caption && <figcaption>{portfolioLinkedText(caption)}</figcaption>}</figure>
     {gallery && <div className="cyber-lightbox-pager">
       <button type="button" onClick={() => navigate(-1)}>上一张</button>
       <span aria-live="polite" aria-atomic="true">{gallery.index + 1} / {gallery.count}</span>

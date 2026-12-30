@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useEffect, useId, useRef } from "react";
 import type { ResumeDisplayItem, ResumeFact } from "../../../../packages/contracts/src/config";
 import { resumeItemHasContent } from "../../../../packages/contracts/src/resume-v2.mjs";
@@ -37,20 +38,20 @@ function EducationRecord({ item, index, resolveResumeImage }: {
 
   return <article className="cyber-education-record" data-item-id={item.itemId}>
     <header className="cyber-education-identity">
-      <h3>{leadingTitle}{separator && <span className="cyber-education-title-tail">{separator[0]}{trailingTitle}</span>}</h3>
+      <h3>{portfolioLinkedText(leadingTitle)}{separator && <span className="cyber-education-title-tail">{separator[0]}{portfolioLinkedText(trailingTitle)}</span>}</h3>
       {metadata.length > 0 && <dl className="cyber-education-meta">
-        {metadata.map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+        {metadata.map(fact => <div key={fact.key}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}
       </dl>}
     </header>
     {hasBody && <div className="cyber-education-body">
-      {details && <p className="cyber-education-summary cyber-preserve-lines">{item.details}</p>}
+      {details && <p className="cyber-education-summary cyber-preserve-lines">{portfolioLinkedText(item.details)}</p>}
       {hasSupplement && <ResumeSupplement item={{ ...item, facts: otherFacts }} resolveImage={resolveResumeImage} />}
       {!!presentationHighlights?.length && <dl className="cyber-education-meta" aria-label="学习成果">
         {presentationHighlights.map(highlight => <div key={highlight.id}><dt>{highlight.label}</dt><dd>{highlight.value}{highlight.unit}</dd></div>)}
       </dl>}
       {showSource && <details className="cyber-text-detail">
         <summary>查看完整原文</summary>
-        <div className="cyber-detail-body"><p>{item.sourceText}</p></div>
+        <div className="cyber-detail-body"><p>{portfolioLinkedText(item.sourceText)}</p></div>
       </details>}
     </div>}
   </article>;

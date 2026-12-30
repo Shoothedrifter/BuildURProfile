@@ -1,4 +1,5 @@
 import type { DesignConfigV4, ResumeDisplayItem, ResumeFact, ResumeModuleKindV2, StructuredResumeV3 } from "../../../../packages/contracts/src/config";
+import { portfolioTextExcerpt } from "./portfolio-text-links";
 import { RESUME_KINDS, RESUME_LABELS, resumeDisplayContent, resumeItemHasContent, validHttpUrl } from "../../../../packages/contracts/src/resume-v2.mjs";
 
 type Item = StructuredResumeV3["sections"][number]["items"][number];
@@ -32,14 +33,12 @@ export function pixelWorldPresentation(config: DesignConfigV4) {
     .map(item => ({ ...item, title: aboutHeading.test(item.title.trim()) ? "" : item.title }))
     .filter(resumeItemHasContent) ?? [];
   const firstLine = about.find(item => item.details.trim())?.details.trim().split(/\r?\n/)[0] ?? "";
-  const introCharacters = Array.from(firstLine);
-  const introExcerpt = introCharacters.length > 100 ? introCharacters.slice(0, 100).join("").trimEnd() + "…" : firstLine;
   const phone = resume.sections.filter(section => section.kind === "basicInfo").flatMap(section => section.items)
     .flatMap(item => item.facts).find(fact => fact.key === "phone" && fact.value.trim())?.value.trim();
   return {
     name: profile.name || "作品集",
     role: profile.role.trim() || config.content.profile.role.trim(),
-    intro: config.content.profile.intro.trim() || introExcerpt,
+    intro: config.content.profile.intro.trim() || portfolioTextExcerpt(firstLine, 100),
     email: profile.email,
     phone,
     phoneNumber: phone?.replace(/[^+\d]/g, ""),
@@ -112,6 +111,5 @@ export function pixelProjectExcerpt(item: ResumeDisplayItem): string {
   const excerpt = pixelCaseBody(item)[0]?.text.split(/\r?\n/).find(line => line.trim())?.trim()
     || item.supplement.text.trim().split(/\r?\n/)[0]
     || "";
-  const characters = Array.from(excerpt);
-  return characters.length > 110 ? characters.slice(0, 110).join("").trimEnd() + "…" : excerpt;
+  return portfolioTextExcerpt(excerpt, 110);
 }

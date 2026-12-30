@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { isPixelProjectMeta, pixelCaseBody, pixelProjectExcerpt } from "../lib/pixelWorldPresentation";
@@ -25,7 +26,7 @@ export function PixelProjectArchive({ projects, name, role, homeHref, onHome, ca
     <PixelEnglishLabel text="Project archive" />
     <div className="pixel-archive">
       <div className="pixel-archive-sidebar">
-        <div><p className="pixel-archive-name">{name}</p>{role && <p className="pixel-archive-role">{role}</p>}</div>
+        <div><p className="pixel-archive-name">{name}</p>{role && <p className="pixel-archive-role">{portfolioLinkedText(role)}</p>}</div>
         <p className="pixel-count pixel-label">{projects.length} 个项目</p>
         <a className="pixel-text-link pixel-label" href={homeHref} onClick={onHome}>回到起点 <span aria-hidden="true">↑</span></a>
       </div>
@@ -38,17 +39,17 @@ export function PixelProjectArchive({ projects, name, role, homeHref, onHome, ca
           return <article className="pixel-project-row" key={item.itemId}>
             <div className="pixel-project-summary">
               <p className="pixel-slot pixel-label" aria-hidden="true">存档 {String(index + 1).padStart(2, "0")}</p>
-              <h3>{title}</h3>
-              {excerpt && <p className="pixel-project-excerpt">{excerpt}</p>}
+              <h3>{portfolioLinkedText(title)}</h3>
+              {excerpt && <p className="pixel-project-excerpt">{portfolioLinkedText(excerpt)}</p>}
               {metadata.length > 0 && <dl className="pixel-project-meta">{metadata.map(fact =>
-                <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
+                <div key={fact.key}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}</dl>}
               <a className="pixel-text-link pixel-label" id={pixelProjectLinkId(item.itemId)} data-pixel-ripple="" aria-haspopup="dialog" aria-label={`进入项目 ${title}`}
                 href={caseHref(item.itemId)} onClick={event => onProject(event, item.itemId)}>进入项目 <span aria-hidden="true">▶</span></a>
               <PortfolioLinks links={item.supplement.links} />
             </div>
             {cover && <figure className="pixel-project-cover">
               <img loading="lazy" src={resolveImage(cover.imageId)} alt={cover.caption || `${title}封面`} />
-              {cover.caption && <figcaption>{cover.caption}</figcaption>}
+              {cover.caption && <figcaption>{portfolioLinkedText(cover.caption)}</figcaption>}
             </figure>}
           </article>;
         })}
@@ -103,9 +104,9 @@ export function PixelProjectDialog({ item, resolveImage, onDismiss }: {
       <span>项目详情</span><button ref={close} type="button" data-pixel-ripple="" onClick={onDismiss}>关闭项目详情 <span aria-hidden="true">×</span></button>
     </div>
     <div className="pixel-case-content">
-      <h2 id={titleId}>{title}</h2>
+      <h2 id={titleId}>{portfolioLinkedText(title)}</h2>
       {metadata.length > 0 && <dl className="pixel-project-meta">{metadata.map(fact =>
-        <div key={fact.key}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
+        <div key={fact.key}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}</dl>}
       {images.length > 0 && <div className="pixel-case-gallery">{images.map((image, index) => {
         const caption = image.caption || `作品图 ${index + 1}`;
         const zoomed = zoomedImage === index;
@@ -114,14 +115,14 @@ export function PixelProjectDialog({ item, resolveImage, onDismiss }: {
             onClick={() => setZoomedImage(zoomed ? null : index)}>
             <img src={resolveImage(image.imageId)} alt={caption} loading={index === 0 ? "eager" : "lazy"} />
           </button>
-          {image.caption && <figcaption>{image.caption}</figcaption>}
+          {image.caption && <figcaption>{portfolioLinkedText(image.caption)}</figcaption>}
         </figure>;
       })}</div>}
       {body.length > 0 && <div className="pixel-case-body">{body.map((block, index) =>
-        <div key={index}>{block.heading && <h3>{block.heading}</h3>}<p className="pixel-copy">{block.text}</p></div>)}</div>}
+        <div key={index}>{block.heading && <h3>{block.heading}</h3>}<p className="pixel-copy">{portfolioLinkedText(block.text)}</p></div>)}</div>}
       {(facts.length > 0 || text.trim() || links.length > 0) && <ResumeSupplement item={{ ...item, facts,
         supplement: { text, links, images: [] } }} resolveImage={resolveImage} />}
-      {excerpt && <details className="pixel-entry-details"><summary>查看项目原文</summary><p className="pixel-copy">{excerpt}</p></details>}
+      {excerpt && <details className="pixel-entry-details"><summary>查看项目原文</summary><p className="pixel-copy">{portfolioLinkedText(excerpt)}</p></details>}
     </div>
   </dialog>;
 }

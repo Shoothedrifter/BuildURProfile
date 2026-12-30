@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import { useEffect, useId, useRef } from "react";
 import type { ResumeDisplayItem } from "../../../../packages/contracts/src/config";
 import { ResumeSupplement, type ResumeImageResolver } from "./ResumeDisplay";
@@ -35,15 +36,15 @@ function WorkEntry({ item, resolveResumeImage }: { item: ResumeDisplayItem; reso
       <article className="cyber-work-entry">
         {(company || date) && <header className="cyber-work-entry-header">
           {company && <div>
-            <h3>{company}</h3>
-            {role && <p className="cyber-work-role">{role}</p>}
+            <h3>{portfolioLinkedText(company)}</h3>
+            {role && <p className="cyber-work-role">{portfolioLinkedText(role)}</p>}
           </div>}
-          {date && <p className="cyber-work-date">{date.value.trim()}</p>}
+          {date && <p className="cyber-work-date">{portfolioLinkedText(date.value.trim())}</p>}
         </header>}
-        {item.details && <p className="cyber-work-summary cyber-preserve-lines">{item.details}</p>}
+        {item.details && <p className="cyber-work-summary cyber-preserve-lines">{portfolioLinkedText(item.details)}</p>}
         {source && source !== item.details.trim() && <details className="cyber-text-detail">
           <summary>查看详情</summary>
-          <div className="cyber-detail-body"><p>{item.sourceText}</p></div>
+          <div className="cyber-detail-body"><p>{portfolioLinkedText(item.sourceText)}</p></div>
         </details>}
         <ResumeSupplement item={{ ...item, facts }} resolveImage={resolveResumeImage} />
       </article>

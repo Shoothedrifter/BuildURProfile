@@ -1,3 +1,4 @@
+import { portfolioLinkedText } from "./portfolioLinkedText";
 import {ResumeDownload} from "./ResumeDownload";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import "./WarmMacaronPage.css";
@@ -62,14 +63,14 @@ function MacaronHero({ model, publicResume, defaultPhotoUrl = "/warm-macaron-def
           </div>}
           {(hero.role || Boolean(hero.intentFacts?.length)) && <div className="macaron-hero-block">
             <p className="macaron-info-label">求职意向</p>
-            {hero.role && <p className="macaron-role">{hero.role}</p>}
+            {hero.role && <p className="macaron-role">{portfolioLinkedText(hero.role)}</p>}
             {Boolean(hero.intentFacts?.length) && <dl className="macaron-intent-facts">
-              {hero.intentFacts?.map((fact, index) => <div key={`${fact.key}:${index}`}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+              {hero.intentFacts?.map((fact, index) => <div key={`${fact.key}:${index}`}><dt>{fact.label}</dt><dd>{portfolioLinkedText(fact.value)}</dd></div>)}
             </dl>}
           </div>}
           {introLines.length > 0 && <div className="macaron-hero-block">
             <p className="macaron-info-label">自我评价</p>
-            <div className="macaron-intro">{introLines.map((line, index) => <p key={index}>{line}</p>)}</div>
+            <div className="macaron-intro">{introLines.map((line, index) => <p key={index}>{portfolioLinkedText(line)}</p>)}</div>
           </div>}
         </div>}
         {hero.relatedLinks?.map(group => <div className="macaron-hero-link-group" key={group.itemId}>
